@@ -30,9 +30,9 @@ type bootState struct {
 	seq, active, state, pending, rejected uint32
 }
 
-func (s bootState) encode() []byte {
-	b := make([]byte, stateLen)
-	for i, v := range []uint32{stateMagic, s.seq, s.active, s.state, s.pending, s.rejected, 0} {
+func (s bootState) encode() [stateLen]byte {
+	var b [stateLen]byte
+	for i, v := range [...]uint32{stateMagic, s.seq, s.active, s.state, s.pending, s.rejected, 0} {
 		binary.LittleEndian.PutUint32(b[i*4:], v)
 	}
 	binary.LittleEndian.PutUint32(b[28:], crc32.ChecksumIEEE(b[:28]))
@@ -40,6 +40,9 @@ func (s bootState) encode() []byte {
 }
 
 func decodeState(b []byte) (bootState, bool) {
+	if len(b) < stateLen {
+		return bootState{}, false
+	}
 	u := func(i int) uint32 { return binary.LittleEndian.Uint32(b[i*4:]) }
 	if u(0) != stateMagic || u(7) != crc32.ChecksumIEEE(b[:28]) {
 		return bootState{}, false
