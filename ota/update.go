@@ -132,11 +132,13 @@ func Check(fetch Fetcher, current uint32) error {
 	if publicKey == [ed25519.PublicKeySize]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
+	println("OTA: fetching manifest")
 	var rawBuf [256]byte
 	rawLen, err := fetchSmall(fetch, "latest/manifest.txt", rawBuf[:])
 	if err != nil {
 		return err
 	}
+	println("OTA: fetching signature")
 	var sigText [130]byte
 	sigLen, err := fetchSmall(fetch, "latest/manifest.sig", sigText[:])
 	if err != nil {
@@ -157,6 +159,7 @@ func Check(fetch Fetcher, current uint32) error {
 		}
 		sigBytes = sigBytes[1:]
 	}
+	println("OTA: verifying signature")
 	var sig [ed25519.SignatureSize]byte
 	if len(sigBytes) != ed25519.SignatureSize*2 {
 		return errors.New("manifest signature has an invalid length")
