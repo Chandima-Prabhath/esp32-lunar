@@ -127,12 +127,21 @@ type manifest struct {
 }
 
 func fetchSmall(fetch Fetcher, path string) ([]byte, error) {
+	println("OTA fetchSmall: opening", path)
 	r, err := fetch(path)
 	if err != nil {
+		println("OTA fetchSmall: open failed")
 		return nil, err
 	}
+	println("OTA fetchSmall: response opened", path)
 	defer r.Close()
-	return io.ReadAll(io.LimitReader(r, 1024))
+	data, err := io.ReadAll(io.LimitReader(r, 1024))
+	if err != nil {
+		println("OTA fetchSmall: read failed", path)
+		return nil, err
+	}
+	println("OTA fetchSmall: read complete", path, len(data))
+	return data, nil
 }
 
 func parseManifest(b []byte) (m manifest, err error) {
@@ -166,17 +175,21 @@ func parseManifest(b []byte) (m manifest, err error) {
 // The manifest must be signed by the owner of publicKey, so the transport does
 // not need to be trusted.
 func Check(fetch Fetcher, current uint32) error {
+	println("OTA Check: enter")
 	running, ok := runningSlot()
 	if !ok {
 		return nil
 	}
+	println("OTA Check: running slot", running)
 	if publicKey == [ed25519.PublicKeySize]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
+	println("OTA Check: fetching manifest")
 	raw, err := fetchSmall(fetch, "latest/manifest.txt")
 	if err != nil {
 		return err
 	}
+	println("OTA Check: fetching signature")
 	sigText, err := fetchSmall(fetch, "latest/manifest.sig")
 	if err != nil {
 		return err
