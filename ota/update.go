@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"machine"
+	"runtime"
 	"machine/watchdog"
 	"strconv"
 	"strings"
@@ -134,11 +135,26 @@ func fetchSmall(fetch Fetcher, path string) ([]byte, error) {
 		return nil, err
 	}
 	println("OTA fetchSmall: response opened", path)
-	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, 1024))
-	if err != nil {
+	data, readErr := io.ReadAll(io.LimitReader(r, 1024))
+	closeErr := r.Close()
+
+	// A completed request is a natural memory-reclamation boundary on this
+	// constrained target. Drop the response/connection before collecting; the
+	// returned data remains reachable by the caller across this collection.
+	r = nil
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	println("OTA fetchSmall: GC alloc", before.Alloc, "->", after.Alloc)
+
+	if readErr != nil {
 		println("OTA fetchSmall: read failed", path)
-		return nil, err
+		return nil, readErr
+	}
+	if closeErr != nil {
+		println("OTA fetchSmall: close failed", path)
+		return nil, closeErr
 	}
 	println("OTA fetchSmall: read complete", path, len(data))
 	return data, nil
