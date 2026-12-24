@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -33,8 +34,10 @@ func main() {
 	// Wait a moment for the serial monitor to connect
 	time.Sleep(2 * time.Second)
 	println("Firmware version", version)
+	heapReport("after startup")
 
 	cfg, err := ota.LoadConfig()
+	heapReport("after LoadConfig")
 	// A new image on trial must not wait for a person: it restarts instead,
 	// and the bootloader rolls it back.
 	if !ota.Trying() {
@@ -52,6 +55,7 @@ func main() {
 		failure("Config: " + err.Error())
 	}
 
+	heapReport("before radio init")
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
 	netdev.UseNetdev(&link)
@@ -98,13 +102,37 @@ func buttonPressed() bool {
 	button := machine.GPIO0
 	button.Configure(machine.PinConfig{Mode: machine.PinInputPullup})
 	println("Press BOOT now to open Wi-Fi setup")
-	for range 30 {
+	heapReport("before button wait")
+
+	// Avoid creating 30 separate runtime timers with repeated time.Sleep calls.
+	// The TinyGo ESP32 heap is constrained, so poll GPIO0 against one deadline.
+	deadline := time.Now().Add(3 * time.Second)
+	nextReport := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
 		if !button.Get() {
+			heapReport("button pressed")
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
+		if !time.Now().Before(nextReport) {
+			heapReport("during button wait")
+			nextReport = nextReport.Add(time.Second)
+		}
 	}
+	heapReport("after button wait")
 	return false
+}
+
+// heapReport exposes TinyGo's allocator state at boot checkpoints. This helps
+// distinguish a small heap from a leak or an unexpectedly large static image.
+func heapReport(stage string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	println("HEAP", stage,
+		"alloc", stats.Alloc,
+		"inuse", stats.HeapInuse,
+		"sys", stats.HeapSys,
+		"total", stats.TotalAlloc,
+		"objects", stats.HeapObjects)
 }
 
 // An RTC register keeps its value across a software restart.
