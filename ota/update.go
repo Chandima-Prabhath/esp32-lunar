@@ -61,6 +61,27 @@ func LoadConfig() (Config, error) {
 	return decodeConfig(b)
 }
 
+// SaveConfig replaces the stored Wi-Fi and server settings.
+func SaveConfig(c Config) error {
+	b, err := encodeConfig(c)
+	if err != nil {
+		return err
+	}
+	if err := flashErase(configAddr); err != nil {
+		return err
+	}
+	return flashWrite(configAddr, b)
+}
+
+// Trying reports whether this is the unconfirmed first boot of a new image.
+func Trying() bool {
+	if _, ok := runningSlot(); !ok {
+		return false
+	}
+	s, _ := readState()
+	return s.state == stateTrying
+}
+
 // Start must be called first in main. On the first boot of a new image it arms a
 // watchdog: if Confirm is not called in time the chip resets and the bootloader
 // goes back to the previous image.

@@ -77,3 +77,21 @@ func decodeConfig(b []byte) (Config, error) {
 	}
 	return c, nil
 }
+
+const maxConfigLen = 1000
+
+func encodeConfig(c Config) ([]byte, error) {
+	for _, v := range []string{c.SSID, c.Password, c.URL} {
+		if strings.ContainsAny(v, "\r\n") {
+			return nil, errors.New("settings must not contain line breaks")
+		}
+	}
+	body := "ssid=" + c.SSID + "\npassword=" + c.Password + "\nurl=" + c.URL + "\n"
+	if len(body) > maxConfigLen {
+		return nil, errors.New("settings are too long")
+	}
+	b := []byte("MLCF")
+	b = binary.LittleEndian.AppendUint32(b, uint32(len(body)))
+	b = append(b, body...)
+	return binary.LittleEndian.AppendUint32(b, crc32.ChecksumIEEE([]byte(body))), nil
+}

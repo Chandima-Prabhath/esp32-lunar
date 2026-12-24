@@ -95,20 +95,23 @@ esptool --port /dev/ttyUSB0 flash-id     # expect ESP32 and 4MB or more
 On Linux, if the port gives "permission denied", add yourself to the `dialout`
 group and log in again. Some boards need the BOOT button held while connecting.
 
-### 4. Store your Wi-Fi details and relay address
+### 4. Enter your Wi-Fi details on your phone
 
-The network must be 2.4 GHz.
+A board without settings opens its own setup network:
 
-```
-export WIFI_SSID='your network'
-read -rs -p 'Wi-Fi password: ' WIFI_PASSWORD; export WIFI_PASSWORD; echo
-go run ./tools/ota config -url http://esp32-lunar-ota.YOURNAME.workers.dev
-esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0xA000 config.bin
-rm config.bin
-unset WIFI_PASSWORD
-```
+1. Join the Wi-Fi **esp32-lunar-setup**, password **lunarsetup**.
+2. The setup page should open by itself. If not, open <http://192.168.4.1>.
+   Turning mobile data off can help.
+3. Enter your Wi-Fi name (2.4 GHz only), password and the relay address, then
+   press **Save and restart**.
 
-This is kept across updates. Repeat it only to change the settings.
+The settings are kept across updates. To change them, restart the board and
+press **BOOT** when the serial log asks (don't hold it during reset). If the
+board cannot join your network, the setup network opens for 5 minutes, then it
+tries again.
+
+Anyone nearby who knows the setup password can use the page while it is open.
+Change `APPassword` in `portal/radio.go` to use your own.
 
 ### 5. Watch the first update
 
@@ -139,8 +142,8 @@ files or `relay/` do not make a release.
 
 | Serial log says | Do this |
 |---|---|
-| `Config: no config in flash` | Do step 4 |
-| `Wi-Fi connect failed` | Check the name, password and 2.4 GHz, then repeat step 4 |
+| `setup: join Wi-Fi ...` | No settings yet: do step 4 |
+| `Wi-Fi connect failed` | Join the setup network and check the name and password (step 4) |
 | `ota: GET ...` or a connection error | Run the `curl` check in step 2 |
 | `manifest signature is not valid` | The board's `ota/pubkey.go` and the GitHub secret differ, or a release was published mid-check. If it repeats, flash over USB again |
 | `update N was not confirmed, rolling back` | That version failed. Fix it and push again |
