@@ -125,8 +125,14 @@ func main() {
 		if !time.Now().Before(nextCheck) {
 			wait := checkEvery
 			// The HTTP fetcher applies a deadline to each network operation.
-			if err := ota.Check(fetch, uint32(current)); err != nil {
-				println("ota:", err.Error())
+			heapReport("before OTA check")
+			otaErr := ota.Check(fetch, uint32(current))
+			heapReport("after OTA check")
+			// Reclaim short-lived HTTP and manifest allocations at the transaction boundary.
+			runtime.GC()
+			heapReport("after OTA check GC")
+			if otaErr != nil {
+				println("ota:", otaErr.Error())
 				wait = 15 * time.Second
 			}
 			nextCheck = time.Now().Add(wait)
@@ -232,7 +238,7 @@ func appLoop() {
 type httpResponseBody struct {
 	conn      net.Conn
 	header    httpraw.HeaderV1
-	headerBuf [512]byte
+	headerBuf [1024]byte
 	prefix    []byte
 	remaining int64
 }
