@@ -2,7 +2,7 @@ name: firmware
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
     paths-ignore: ["**.md", "relay/**"]
   pull_request:
   workflow_dispatch:
@@ -30,7 +30,9 @@ jobs:
           curl -sSfL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
       - name: Test OTA cryptography and parsing
-        run: go test ./ota/...
+        run: |
+          go test ./ota/...
+          go test ./portal/...
       - name: Audit OTA verifier heap allocations
         run: |
           set +e
