@@ -138,15 +138,10 @@ func Check(fetch Fetcher, current uint32) error {
 	if err != nil {
 		return err
 	}
-	if bundleLen < 2+1+ed25519.SignatureSize*2 {
-		return errors.New("OTA metadata bundle is truncated")
+	rawManifest, sigText, err := splitMetadataBundle(bundle[:bundleLen])
+	if err != nil {
+		return err
 	}
-	rawLen := int(bundle[0]) | int(bundle[1])<<8
-	if rawLen == 0 || rawLen > 256 || bundleLen != 2+rawLen+ed25519.SignatureSize*2 {
-		return errors.New("OTA metadata bundle has an invalid length")
-	}
-	rawManifest := bundle[2 : 2+rawLen]
-	sigText := bundle[2+rawLen : bundleLen]
 	println("OTA: verifying signature")
 	var sig [ed25519.SignatureSize]byte
 	if _, err := hex.Decode(sig[:], sigText); err != nil ||
