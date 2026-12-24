@@ -46,9 +46,7 @@ func form(c ota.Config, problem string) string {
 <label for="p">Wi-Fi password</label>
 <input id="p" name="password" type="password" maxlength="64">
 <p>Leave empty for an open network, or to keep the saved password.</p>
-<label for="u">Update server</label>
-<input id="u" name="url" type="url" required value="` + html.EscapeString(c.URL) + `">
-<button>Save and restart</button></form></main></body></html>`
+<<button>Save and restart</button></form></main></body></html>`
 }
 
 // settings checks the submitted form against the current settings.
@@ -56,24 +54,19 @@ func settings(v url.Values, current ota.Config) (ota.Config, error) {
 	c := ota.Config{
 		SSID:     v.Get("ssid"),
 		Password: v.Get("password"),
-		URL:      strings.TrimRight(strings.TrimSpace(v.Get("url")), "/"),
-	}
-	// The board has no TLS; accept a pasted https address anyway.
-	if rest, ok := strings.CutPrefix(c.URL, "https://"); ok {
-		c.URL = "http://" + rest
-	} else if !strings.Contains(c.URL, "://") && c.URL != "" {
-		c.URL = "http://" + c.URL
+		URL:      current.URL,
 	}
 	if c.Password == "" && c.SSID == current.SSID {
 		c.Password = current.Password
+	}
+	if c.URL == "" {
+		c.URL = DefaultURL
 	}
 	switch {
 	case c.SSID == "" || len(c.SSID) > 32:
 		return c, errors.New("Enter a Wi-Fi name of up to 32 characters.")
 	case c.Password != "" && (len(c.Password) < 8 || len(c.Password) > 64):
 		return c, errors.New("A Wi-Fi password has 8 to 64 characters.")
-	case !strings.HasPrefix(c.URL, "http://") || len(c.URL) <= len("http://") || len(c.URL) > 200:
-		return c, errors.New("Enter the update server address, starting with http://")
 	}
 	return c, nil
 }
