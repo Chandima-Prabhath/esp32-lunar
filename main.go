@@ -62,7 +62,7 @@ func main() {
 
 	heapReport("before radio init")
 	println("Initializing Wi-Fi radio...")
-link := netlink.Esplink{}
+	link := netlink.Esplink{}
 	// This firmware makes one outbound TCP request at a time and never accepts
 	// inbound connections. Size the upstream lneto TCP pool for that workload
 	// instead of reserving its general-purpose defaults (4 KiB TX + 1 KiB RX
