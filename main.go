@@ -39,10 +39,7 @@ func main() {
 	// Wait a moment for the serial monitor to connect
 	time.Sleep(2 * time.Second)
 	println("Firmware version", version)
-	heapReport("after startup")
-
 	cfg, err := ota.LoadConfig()
-	heapReport("after LoadConfig")
 	// A new image on trial must not wait for a person: it restarts instead,
 	// and the bootloader rolls it back.
 	if !ota.Trying() {
@@ -60,7 +57,6 @@ func main() {
 		failure("Config: " + err.Error())
 	}
 
-	heapReport("before radio init")
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
 	// This firmware makes one outbound TCP request at a time and never accepts
@@ -82,14 +78,12 @@ func main() {
 		println("Radio Enable failed:", err.Error())
 		machine.CPUReset()
 	}
-	radioReport("after Enable")
 
 	println("Radio stage: Start")
 	if err := espradio.Start(); err != nil {
 		println("Radio Start failed:", err.Error())
 		machine.CPUReset()
 	}
-	radioReport("after Start")
 
 	println("Connecting to", cfg.SSID, "...")
 	if err := link.NetConnect(&nl.ConnectParams{Ssid: cfg.SSID, Passphrase: cfg.Password}); err != nil {
@@ -100,20 +94,16 @@ func main() {
 		machine.CPUReset()
 	}
 	println("Connected!")
-	heapReport("before post-connect GC")
-	// DHCP and stack setup create short-lived objects. Collect once at this
-	// lifecycle boundary before the long-running application and OTA client.
+	// DHCP and stack setup create short-lived objects. Reclaim them once at
+	// this lifecycle boundary, before the OTA transport is initialized.
 	runtime.GC()
-	heapReport("after post-connect GC")
 
 	// The application runs on the foreground task. It must return promptly;
 	// the loop below calls it repeatedly without allocating another task stack.
 	appInit()
 
 	current, _ := strconv.ParseUint(version, 10, 32)
-	println("Creating OTA HTTP fetcher")
 	fetch := httpFetcher(cfg.URL)
-	heapReport("after OTA HTTP fetcher")
 
 	// Check immediately on boot, then periodically. Application callbacks run
 	// between checks; an OTA check itself is synchronous and temporarily pauses
@@ -125,12 +115,8 @@ func main() {
 		if !time.Now().Before(nextCheck) {
 			wait := checkEvery
 			// The HTTP fetcher applies a deadline to each network operation.
-			heapReport("before OTA check")
+			println("OTA: checking release")
 			otaErr := ota.Check(fetch, uint32(current))
-			heapReport("after OTA check")
-			// Reclaim short-lived HTTP and manifest allocations at the transaction boundary.
-			runtime.GC()
-			heapReport("after OTA check GC")
 			if otaErr != nil {
 				println("ota:", otaErr.Error())
 				wait = 15 * time.Second
@@ -178,29 +164,6 @@ func buttonPressed() bool {
 	return false
 }
 
-// radioReport includes both the Go heap and espradio's separate DMA arena.
-func radioReport(stage string) {
-	heapReport(stage)
-	used, capacity := espradio.ArenaStats()
-	println("RADIO", stage, "arena", used, "of", capacity)
-	var stats espradio.Stats
-	espradio.ReadStats(&stats)
-	stats.Print()
-}
-
-// heapReport exposes TinyGo's allocator state at boot checkpoints. This helps
-// distinguish a small heap from a leak or an unexpectedly large static image.
-func heapReport(stage string) {
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	println("HEAP", stage,
-		"alloc", stats.Alloc,
-		"inuse", stats.HeapInuse,
-		"sys", stats.HeapSys,
-		"total", stats.TotalAlloc,
-		"objects", stats.HeapObjects)
-}
-
 // An RTC register keeps its value across a software restart.
 const setupMagic = 0x53455455
 
@@ -212,29 +175,17 @@ func takeSetupRequest() bool {
 	return wanted
 }
 
-// appInit is called once after Wi-Fi is connected. Initialize application
+// appInit is called once after Wi-Fi connects. Initialize application
 // state here; do not start a goroutine.
-var appNextLog time.Time
-
-func appInit() {
-	appNextLog = time.Now()
-}
+func appInit() {}
 
 // appLoop is called repeatedly from the foreground loop. Keep each call
-// short and non-blocking: preserve state between calls instead of sleeping,
-// waiting for network I/O, or running an infinite loop. This keeps OTA
-// maintenance schedulable without a second goroutine stack.
-func appLoop() {
-	if time.Now().Before(appNextLog) {
-		return
-	}
-	println("Application running; firmware version", version)
-	appNextLog = time.Now().Add(5 * time.Second)
-}
+// short and non-blocking so OTA maintenance remains schedulable.
+func appLoop() {}
 
-// httpResponseBody streams a Content-Length-delimited response from one TCP
-// connection. Its header parser uses a fixed buffer; unlike net/http.ReadResponse
-// this path does not allocate a Transport, bufio.Reader, Request, or Response.
+// One OTA request is active at a time. Keep the response parser and request
+// bytes in static storage so opening the next request does not allocate a
+// 1 KiB response object or temporary request strings.
 type httpResponseBody struct {
 	conn      net.Conn
 	header    httpraw.HeaderV1
@@ -242,6 +193,17 @@ type httpResponseBody struct {
 	prefix    []byte
 	remaining int64
 }
+
+var (
+	otaHTTPBody    httpResponseBody
+	otaHTTPRequest [512]byte
+	errHTTPHeaderTooLarge = errors.New("OTA HTTP response headers exceed 1024 bytes")
+	errHTTPStatus         = errors.New("OTA server returned a non-200 HTTP status")
+	errHTTPTransfer       = errors.New("OTA server must use Content-Length, not transfer encoding")
+	errHTTPContentLength  = errors.New("OTA response requires a valid Content-Length")
+	errHTTPBodyLength     = errors.New("OTA response body exceeds Content-Length")
+	errHTTPShortWrite     = errors.New("short write while sending OTA request")
+)
 
 func (b *httpResponseBody) Read(p []byte) (int, error) {
 	if len(p) == 0 {
@@ -256,6 +218,9 @@ func (b *httpResponseBody) Read(p []byte) (int, error) {
 		b.remaining -= int64(n)
 		return n, nil
 	}
+	if b.conn == nil {
+		return 0, io.ErrClosedPipe
+	}
 	if int64(len(p)) > b.remaining {
 		p = p[:int(b.remaining)]
 	}
@@ -265,67 +230,99 @@ func (b *httpResponseBody) Read(p []byte) (int, error) {
 }
 
 func (b *httpResponseBody) Close() error {
-	return b.conn.Close()
+	if b.conn == nil {
+		return nil
+	}
+	err := b.conn.Close()
+	b.conn = nil
+	b.prefix = nil
+	b.remaining = 0
+	return err
 }
 
-// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. The relay
-// serves immutable release assets with Content-Length; chunked responses are
-// rejected rather than silently misframing a firmware image.
+func appendRequestString(dst []byte, value string) ([]byte, bool) {
+	if len(value) > cap(dst)-len(dst) {
+		return dst, false
+	}
+	return append(dst, value...), true
+}
+
+func closeHTTPError(conn net.Conn, err error) (io.ReadCloser, error) {
+	_ = conn.Close()
+	return nil, err
+}
+
+// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. DNS,
+// authority parsing, and URL path preparation happen once; request and response
+// storage is reused for each sequential metadata or firmware request.
 func httpFetcher(base string) ota.Fetcher {
 	u, parseErr := url.Parse(strings.TrimRight(base, "/"))
-	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "") {
-		parseErr = fmt.Errorf("unsupported update URL %q: use http://host", base)
+	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "") {
+		parseErr = errors.New("unsupported update URL: use http://host with no query or fragment")
+	}
+	var dialAddress, hostHeader, pathPrefix string
+	if parseErr == nil {
+		port := u.Port()
+		if port == "" {
+			port = "80"
+		}
+		dialAddress = net.JoinHostPort(u.Hostname(), port)
+		hostHeader = u.Host
+		pathPrefix = strings.TrimRight(u.EscapedPath(), "/")
 	}
 	return func(path string) (io.ReadCloser, error) {
 		if parseErr != nil {
 			return nil, parseErr
 		}
-
-		port := u.Port()
-		if port == "" {
-			port = "80"
-		}
-		println("HTTP fetch: before TCP dial")
-		conn, err := net.Dial("tcp", net.JoinHostPort(u.Hostname(), port))
+		conn, err := net.Dial("tcp", dialAddress)
 		if err != nil {
-			println("HTTP fetch: TCP dial failed")
 			return nil, err
 		}
-		println("HTTP fetch: TCP connected")
-		fail := func(err error) (io.ReadCloser, error) {
-			_ = conn.Close()
-			return nil, err
-		}
-		// Bound DNS/connect/read/write operations. The OTA caller does not need
-		// a separate timer task: each connection owns its own deadline.
+		body := &otaHTTPBody
+		body.conn = conn
+		body.prefix = nil
+		body.remaining = 0
 		if err := conn.SetDeadline(time.Now().Add(10 * time.Minute)); err != nil {
-			return fail(err)
+			return closeHTTPError(conn, err)
 		}
 
-		requestPath := strings.TrimRight(u.EscapedPath(), "/") + "/" + path
-		if requestPath == "" {
-			requestPath = "/" + path
+		request := otaHTTPRequest[:0]
+		var ok bool
+		for _, part := range [...]string{"GET ", pathPrefix, "/", path, " HTTP/1.1\r\nHost: ", hostHeader,
+			"\r\nUser-Agent: esp32-lunar\r\nConnection: close\r\n\r\n"} {
+			request, ok = appendRequestString(request, part)
+			if !ok {
+				return closeHTTPError(conn, errors.New("OTA request exceeds fixed buffer"))
+			}
 		}
-		request := "GET " + requestPath + " HTTP/1.1\r\nHost: " + u.Host +
-			"\r\nUser-Agent: esp32-lunar\r\nConnection: close\r\n\r\n"
-		if _, err := io.WriteString(conn, request); err != nil {
-			return fail(err)
+		for len(request) > 0 {
+			n, writeErr := conn.Write(request)
+			if writeErr != nil {
+				return closeHTTPError(conn, writeErr)
+			}
+			if n == 0 {
+				return closeHTTPError(conn, errHTTPShortWrite)
+			}
+			request = request[n:]
 		}
 
-		body := &httpResponseBody{conn: conn}
 		body.header.ConfigBufferGrowth(false)
 		body.header.Reset(body.headerBuf[:0], 12)
 		for {
-			_, readErr := body.header.ReadFromLimited(conn, len(body.headerBuf)-body.header.BufferUsed())
+			if body.header.BufferFree() == 0 {
+				return closeHTTPError(conn, errHTTPHeaderTooLarge)
+			}
+			_, readErr := body.header.ReadFromLimited(conn, body.header.BufferFree())
 			if readErr != nil {
-				return fail(readErr)
+				return closeHTTPError(conn, readErr)
 			}
 			needMore, parseErr := body.header.TryParse(true)
 			if parseErr != nil {
 				if parseErr == httpraw.ErrNeedMoreData && needMore {
 					continue
 				}
-				return fail(parseErr)
+				return closeHTTPError(conn, parseErr)
 			}
 			if !needMore {
 				break
@@ -334,21 +331,21 @@ func httpFetcher(base string) ota.Fetcher {
 
 		status, _ := body.header.Status()
 		if !bytes.Equal(status, []byte("200")) {
-			return fail(errors.New("OTA server returned a non-200 HTTP status"))
+			return closeHTTPError(conn, errHTTPStatus)
 		}
 		if len(body.header.GetFold("Transfer-Encoding")) != 0 {
-			return fail(errors.New("OTA server must use Content-Length, not transfer encoding"))
+			return closeHTTPError(conn, errHTTPTransfer)
 		}
 		length, present, err := body.header.ContentLength()
 		if err != nil || !present || length < 0 {
-			return fail(errors.New("OTA response requires a valid Content-Length"))
+			return closeHTTPError(conn, errHTTPContentLength)
 		}
 		body.prefix, err = body.header.Body()
 		if err != nil {
-			return fail(err)
+			return closeHTTPError(conn, err)
 		}
 		if int64(len(body.prefix)) > length {
-			return fail(errors.New("OTA response body exceeds Content-Length"))
+			return closeHTTPError(conn, errHTTPBodyLength)
 		}
 		body.remaining = length
 		return body, nil
