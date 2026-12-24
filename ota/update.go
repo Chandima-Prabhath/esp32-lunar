@@ -13,7 +13,6 @@ import (
 	"io"
 	"machine"
 	"machine/watchdog"
-	"strconv"
 	"time"
 )
 
@@ -30,7 +29,7 @@ func readState() (s bootState, sector int) {
 		if flashRead(stateAddr+uint32(i)*sectorSize, b[:]) != nil {
 			continue
 		}
-		if r, ok := decodeState(b); ok && (sector < 0 || r.seq > s.seq) {
+		if r, ok := decodeState(b[:]); ok && (sector < 0 || r.seq > s.seq) {
 			s, sector = r, i
 		}
 	}
@@ -48,7 +47,7 @@ func writeState(s bootState) error {
 	if err := flashErase(addr); err != nil {
 		return err
 	}
-	return encoded := s.encode()
+	encoded := s.encode()
 	return flashWrite(addr, encoded[:])
 }
 
@@ -219,14 +218,16 @@ func parseManifest(b []byte) (m manifest, err error) {
 		switch {
 		case bytes.Equal(key, []byte("version")):
 			bit = seenVersion
-			m.version, _ = parseUint32(value)
-			if _, ok := parseUint32(value); !ok {
+			var ok bool
+			m.version, ok = parseUint32(value)
+			if !ok {
 				return manifest{}, errors.New("bad manifest version")
 			}
 		case bytes.Equal(key, []byte("a.size")):
 			bit = seenASize
-			m.size[0], _ = parseUint32(value)
-			if _, ok := parseUint32(value); !ok {
+			var ok bool
+			m.size[0], ok = parseUint32(value)
+			if !ok {
 				return manifest{}, errors.New("bad manifest size")
 			}
 		case bytes.Equal(key, []byte("a.sha256")):
@@ -239,8 +240,9 @@ func parseManifest(b []byte) (m manifest, err error) {
 			}
 		case bytes.Equal(key, []byte("b.size")):
 			bit = seenBSize
-			m.size[1], _ = parseUint32(value)
-			if _, ok := parseUint32(value); !ok {
+			var ok bool
+			m.size[1], ok = parseUint32(value)
+			if !ok {
 				return manifest{}, errors.New("bad manifest size")
 			}
 		case bytes.Equal(key, []byte("b.sha256")):
@@ -376,7 +378,7 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 		}
 		h.Write(chunk[:n])
 	}
-	if !bytes.Equal(h.Sum(nil), m.sum[slot]) {
+	if !bytes.Equal(h.Sum(nil), m.sum[slot][:]) {
 		return errors.New("downloaded image does not match the signed hash")
 	}
 
