@@ -176,13 +176,37 @@ func takeSetupRequest() bool {
 	return wanted
 }
 
+// The application blinks the board's built-in LED without blocking the
+// foreground loop. A deadline-based state machine lets OTA maintenance run
+// between LED transitions and naturally resumes after a synchronous OTA check.
+var (
+	appLED       = machine.LED
+	appLEDOn     bool
+	nextLEDChange time.Time
+)
+
 // appInit is called once after Wi-Fi connects. Initialize application
 // state here; do not start a goroutine.
-func appInit() {}
+func appInit() {
+	appLED.Configure(machine.PinConfig{Mode: machine.PinOutput})
+	appLEDOn = false
+	appLED.Set(false)
+	nextLEDChange = time.Now().Add(500 * time.Millisecond)
+}
 
 // appLoop is called repeatedly from the foreground loop. Keep each call
 // short and non-blocking so OTA maintenance remains schedulable.
-func appLoop() {}
+func appLoop() {
+	now := time.Now()
+	if now.Before(nextLEDChange) {
+		return
+	}
+
+	appLEDOn = !appLEDOn
+	appLED.Set(appLEDOn)
+	// Schedule from now rather than trying to catch up after an OTA pause.
+	nextLEDChange = now.Add(500 * time.Millisecond)
+}
 
 // One OTA request is active at a time. Keep the response parser and request
 // bytes in static storage so opening the next request does not allocate a
