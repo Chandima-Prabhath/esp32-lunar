@@ -22,7 +22,6 @@ import (
 	nl "tinygo.org/x/drivers/netlink"
 	"tinygo.org/x/espradio"
 	"tinygo.org/x/espradio/netlink"
-
 )
 
 // version is set by the release build: -ldflags="-X main.version=12"
@@ -327,6 +326,9 @@ func httpFetcher(base string) ota.Fetcher {
 		status, _ := body.header.Status()
 		if !bytes.Equal(status, []byte("200")) {
 			return fail(errors.New("OTA server returned a non-200 HTTP status"))
+		}
+		if len(body.header.GetFold("Transfer-Encoding")) != 0 {
+			return fail(errors.New("OTA server must use Content-Length, not transfer encoding"))
 		}
 		length, present, err := body.header.ContentLength()
 		if err != nil || !present || length < 0 {
