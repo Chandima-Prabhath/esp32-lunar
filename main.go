@@ -145,13 +145,9 @@ func buttonPressed() bool {
 	// Avoid creating 30 separate runtime timers with repeated time.Sleep calls.
 	// The TinyGo ESP32 heap is constrained, so poll GPIO0 against one deadline.
 	deadline := time.Now().Add(3 * time.Second)
-	nextReport := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		if !button.Get() {
 			return true
-		}
-		if !time.Now().Before(nextReport) {
-			nextReport = nextReport.Add(time.Second)
 		}
 	}
 	return false
@@ -248,9 +244,9 @@ func closeHTTPError(conn net.Conn, err error) (io.ReadCloser, error) {
 	return nil, err
 }
 
-// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. DNS,
-// authority parsing, and URL path preparation happen once; request and response
-// storage is reused for each sequential metadata or firmware request.
+// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. URL
+// authority and path parsing happen once; request and response storage is
+// reused for each sequential metadata or firmware request.
 func httpFetcher(base string) ota.Fetcher {
 	u, parseErr := url.Parse(strings.TrimRight(base, "/"))
 	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "" ||
