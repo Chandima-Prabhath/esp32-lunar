@@ -104,8 +104,9 @@ A board without settings opens its own setup network:
 1. Join the Wi-Fi **esp32-lunar-setup**, password **lunarsetup**.
 2. The setup page should open by itself. If not, open <http://192.168.4.1>.
    Turning mobile data off can help.
-3. Enter your Wi-Fi name (2.4 GHz only), password and the relay address, then
-   press **Save and restart**.
+3. Enter your Wi-Fi name (2.4 GHz only) and password, then press
+   **Save and restart**. The update server is managed by the firmware and is
+   not exposed in the customer setup page.
 
 The settings are kept across updates. To change them, restart the board and
 press **BOOT** when the serial log asks (don't hold it during reset). If the
