@@ -35,7 +35,7 @@ jobs:
         run: |
           set +e
           tinygo build -target=esp32-coreboard-v2 -stack-size=16kb \
-            -print-allocs='verifyManifestSignature|edwards25519|crypto/sha512' \
+            -print-allocs='verifyManifestSignature|edwards25519|ota/sha512' \
             -o "$RUNNER_TEMP/alloc-audit.elf" . > "$RUNNER_TEMP/ota-allocs.log" 2>&1
           status=$?
           set -e
@@ -44,7 +44,7 @@ jobs:
             echo "::error::TinyGo allocation audit build failed"
             exit "$status"
           fi
-          if grep -E 'verifyManifestSignature|edwards25519|crypto/sha512' "$RUNNER_TEMP/ota-allocs.log"; then
+          if grep -E 'verifyManifestSignature|edwards25519|ota/sha512' "$RUNNER_TEMP/ota-allocs.log"; then
             echo "::error::OTA signature verification has heap allocations"
             exit 1
           fi
