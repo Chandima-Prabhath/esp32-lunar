@@ -1,13 +1,13 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
+	"errors"
 	"device/esp"
 	"fmt"
 	"io"
 	"machine"
 	"net"
-	"net/http"
 	"net/url"
 	"runtime"
 	"strconv"
@@ -21,6 +21,7 @@ import (
 	"tinygo.org/x/drivers/netdev"
 	nl "tinygo.org/x/drivers/netlink"
 	"tinygo.org/x/espradio/netlink"
+	"github.com/soypat/lneto/http/httpraw"
 )
 
 // version is set by the release build: -ldflags="-X main.version=12"
@@ -61,7 +62,17 @@ func main() {
 
 	heapReport("before radio init")
 	println("Initializing Wi-Fi radio...")
-	link := netlink.Esplink{}
+link := netlink.Esplink{}
+	// This firmware makes one outbound TCP request at a time and never accepts
+	// inbound connections. Size the upstream lneto TCP pool for that workload
+	// instead of reserving its general-purpose defaults (4 KiB TX + 1 KiB RX
+	// per pooled connection).
+	link.TCP = netlink.TCPConfig{
+		PoolSize:  1,
+		QueueSize: 2,
+		TxBufSize: 1024,
+		RxBufSize: 512,
+	}
 	netdev.UseNetdev(&link)
 
 	// Split radio bring-up into observable stages. NetConnect normally does
@@ -89,7 +100,11 @@ func main() {
 		machine.CPUReset()
 	}
 	println("Connected!")
-	heapReport("after NetConnect")
+	heapReport("before post-connect GC")
+	// DHCP and stack setup create short-lived objects. Collect once at this
+	// lifecycle boundary before the long-running application and OTA client.
+	runtime.GC()
+	heapReport("after post-connect GC")
 
 	// The application runs on the foreground task. It must return promptly;
 	// the loop below calls it repeatedly without allocating another task stack.
@@ -110,12 +125,10 @@ func main() {
 		if !time.Now().Before(nextCheck) {
 			wait := checkEvery
 			// Restart if a network operation hangs for too long.
-			stuck := time.AfterFunc(10*time.Minute, machine.CPUReset)
 			if err := ota.Check(fetch, uint32(current)); err != nil {
 				println("ota:", err.Error())
 				wait = 15 * time.Second
 			}
-			stuck.Stop()
 			nextCheck = time.Now().Add(wait)
 		}
 
@@ -213,25 +226,45 @@ func appLoop() {
 	appNextLog = time.Now().Add(5 * time.Second)
 }
 
-// connBody couples an HTTP response body to the TCP connection carrying it.
-// net/http.ReadResponse parses the response without using the allocating
-// net/http Client/Transport path.
-type connBody struct {
-	io.ReadCloser
-	conn net.Conn
+// httpResponseBody streams a Content-Length-delimited response from one TCP
+// connection. Its header parser uses a fixed buffer; unlike net/http.ReadResponse
+// this path does not allocate a Transport, bufio.Reader, Request, or Response.
+type httpResponseBody struct {
+	conn      net.Conn
+	header    httpraw.HeaderV1
+	headerBuf [512]byte
+	prefix    []byte
+	remaining int64
 }
 
-func (b *connBody) Close() error {
-	err := b.ReadCloser.Close()
-	if closeErr := b.conn.Close(); err == nil {
-		err = closeErr
+func (b *httpResponseBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return err
+	if b.remaining == 0 {
+		return 0, io.EOF
+	}
+	if len(b.prefix) > 0 {
+		n := copy(p, b.prefix)
+		b.prefix = b.prefix[n:]
+		b.remaining -= int64(n)
+		return n, nil
+	}
+	if int64(len(p)) > b.remaining {
+		p = p[:int(b.remaining)]
+	}
+	n, err := b.conn.Read(p)
+	b.remaining -= int64(n)
+	return n, err
 }
 
-// httpFetcher is a small streaming HTTP/1.1 client for the OTA fetcher. Using
-// http.Get creates the standard Transport and its substantial heap overhead;
-// this implementation dials one connection per request and streams the body.
+func (b *httpResponseBody) Close() error {
+	return b.conn.Close()
+}
+
+// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. The relay
+// serves immutable release assets with Content-Length; chunked responses are
+// rejected rather than silently misframing a firmware image.
 func httpFetcher(base string) ota.Fetcher {
 	u, parseErr := url.Parse(strings.TrimRight(base, "/"))
 	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "") {
@@ -250,8 +283,15 @@ func httpFetcher(base string) ota.Fetcher {
 		if err != nil {
 			return nil, err
 		}
-		// The outer watchdog resets the board if a transfer never completes.
-		_ = conn.SetDeadline(time.Now().Add(10 * time.Minute))
+		fail := func(err error) (io.ReadCloser, error) {
+			_ = conn.Close()
+			return nil, err
+		}
+		// Bound DNS/connect/read/write operations. The OTA caller does not need
+		// a separate timer task: each connection owns its own deadline.
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Minute)); err != nil {
+			return fail(err)
+		}
 
 		requestPath := strings.TrimRight(u.EscapedPath(), "/") + "/" + path
 		if requestPath == "" {
@@ -260,22 +300,46 @@ func httpFetcher(base string) ota.Fetcher {
 		request := "GET " + requestPath + " HTTP/1.1\r\nHost: " + u.Host +
 			"\r\nUser-Agent: esp32-lunar\r\nConnection: close\r\n\r\n"
 		if _, err := io.WriteString(conn, request); err != nil {
-			conn.Close()
-			return nil, err
+			return fail(err)
 		}
 
-		req := &http.Request{Method: http.MethodGet, Close: true}
-		resp, err := http.ReadResponse(bufio.NewReaderSize(conn, 512), req)
+		body := &httpResponseBody{conn: conn}
+		body.header.ConfigBufferGrowth(false)
+		body.header.Reset(body.headerBuf[:0], 12)
+		for {
+			_, readErr := body.header.ReadFromLimited(conn, len(body.headerBuf)-body.header.BufferUsed())
+			if readErr != nil {
+				return fail(readErr)
+			}
+			needMore, parseErr := body.header.TryParse(true)
+			if parseErr != nil {
+				if parseErr == httpraw.ErrNeedMoreData && needMore {
+					continue
+				}
+				return fail(parseErr)
+			}
+			if !needMore {
+				break
+			}
+		}
+
+		status, _ := body.header.Status()
+		if !bytes.Equal(status, []byte("200")) {
+			return fail(errors.New("OTA server returned a non-200 HTTP status"))
+		}
+		length, present, err := body.header.ContentLength()
+		if err != nil || !present || length < 0 {
+			return fail(errors.New("OTA response requires a valid Content-Length"))
+		}
+		body.prefix, err = body.header.Body()
 		if err != nil {
-			conn.Close()
-			return nil, err
+			return fail(err)
 		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			conn.Close()
-			return nil, fmt.Errorf("GET %s: %s", path, resp.Status)
+		if int64(len(body.prefix)) > length {
+			return fail(errors.New("OTA response body exceeds Content-Length"))
 		}
-		return &connBody{ReadCloser: resp.Body, conn: conn}, nil
+		body.remaining = length
+		return body, nil
 	}
 }
 
