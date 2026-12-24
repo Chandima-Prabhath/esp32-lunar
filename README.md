@@ -15,36 +15,136 @@ confirm itself, the previous one comes back.
 
 ## One-time setup
 
-You need TinyGo 0.45, Go, and `pip install esptool`.
+Do the parts in order. You need:
 
-1. **Change your Wi-Fi password.** The old one is in this repo's git history.
-2. **Make the signing key** and add it to GitHub:
-   ```
-   go run ./tools/ota keygen
-   gh secret set OTA_PRIVATE_KEY < ota_private_key.txt
-   ```
-   Commit `ota/pubkey.go`. Back up `ota_private_key.txt` somewhere safe and never
-   commit it. If you lose it, boards can only be updated over USB.
-3. **Deploy the relay:** `cd relay && npx wrangler deploy`. Then check that plain
-   HTTP is not redirected (there must be no `301` to https):
-   ```
-   curl -i http://esp32-lunar-ota.<your-subdomain>.workers.dev/nothing
-   ```
-   You want `404 not found`. If you get a redirect, use a custom domain with
-   "Always Use HTTPS" turned off.
-4. **Push to main** and wait for the release to appear.
-5. **Flash over USB** (bootloader and firmware): `./flash-esp32.sh /dev/ttyUSB0`
-6. **Store your Wi-Fi details** on the board:
-   ```
-   export WIFI_SSID='your network'
-   read -rs -p 'Wi-Fi password: ' WIFI_PASSWORD; export WIFI_PASSWORD; echo
-   go run ./tools/ota config -url http://esp32-lunar-ota.<your-subdomain>.workers.dev
-   esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0xA000 config.bin
-   rm config.bin
-   ```
+- TinyGo 0.45, Go, and esptool (`pip install esptool`)
+- Node.js 22.19 or newer (only for deploying the relay)
+- A free [Cloudflare account](https://dash.cloudflare.com/sign-up). No domain is needed.
+- This repository public, because the relay downloads releases without a login
 
-A USB build is version 0, so the board replaces it with the newest release. To
-keep a local build, give it a higher version: `./flash-esp32.sh /dev/ttyUSB0 100000`.
+Change your Wi-Fi password if you have not: an old one is in this repo's git history.
+
+### 1. Signing key
+
+Skip this if `ota/pubkey.go` already holds a key and releases are being
+published. Running `keygen` again would lock out boards you have flashed.
+
+```
+go run ./tools/ota keygen
+gh secret set OTA_PRIVATE_KEY < ota_private_key.txt
+```
+
+Without the `gh` tool, add the secret on GitHub under **Settings > Secrets and
+variables > Actions > New repository secret**. Commit `ota/pubkey.go` and push.
+Back up `ota_private_key.txt` and never commit it.
+
+Check the repository's **Releases** page: the latest one must have `app-a.bin`,
+`app-b.bin`, `manifest.sig` and `manifest.txt`.
+
+### 2. Cloudflare Worker (the relay)
+
+The board cannot do HTTPS and GitHub only serves HTTPS. The small program in
+`relay/worker.js` sits between them. It needs no secrets or settings.
+
+If you forked this repo, first change `REPO` at the top of `relay/worker.js`.
+
+```
+cd relay
+npx wrangler login    # opens a browser; click Allow
+npx wrangler deploy
+```
+
+- On a remote machine or container, use `npx wrangler login --device`.
+- If `npx` asks to install Wrangler, answer yes.
+- On a new account you may be asked to register a `workers.dev` subdomain. Pick
+  any free name. If the terminal does not ask, open **Workers & Pages** in the
+  Cloudflare dashboard to set it up, then deploy again.
+
+The deploy prints your address, like
+`https://esp32-lunar-ota.YOURNAME.workers.dev`. **Use it with `http://`** from
+here on.
+
+Check it (in PowerShell type `curl.exe`):
+
+```
+curl -i http://esp32-lunar-ota.YOURNAME.workers.dev/latest/manifest.txt
+```
+
+You should see `200 OK`, then `version=` and four more lines. A new address can
+take a few minutes to start working.
+
+| You see | Cause |
+|---|---|
+| `200 OK` and the manifest | Working |
+| `404` with `upstream error` | No release yet, the repo is private, or `REPO` is wrong |
+| `404` with `not found` | The path is mistyped |
+| `301` or `308` | HTTP is being redirected. On your own domain, turn off "Always Use HTTPS" |
+
+Pushing to GitHub does not redeploy the Worker. Run `npx wrangler deploy` again
+if you change `relay/worker.js`.
+
+### 3. Flash the board over USB
+
+From the repository root:
+
+```
+esptool --port /dev/ttyUSB0 flash-id     # expect ESP32 and 4MB or more
+./flash-esp32.sh /dev/ttyUSB0
+```
+
+On Linux, if the port gives "permission denied", add yourself to the `dialout`
+group and log in again. Some boards need the BOOT button held while connecting.
+
+### 4. Store your Wi-Fi details and relay address
+
+The network must be 2.4 GHz.
+
+```
+export WIFI_SSID='your network'
+read -rs -p 'Wi-Fi password: ' WIFI_PASSWORD; export WIFI_PASSWORD; echo
+go run ./tools/ota config -url http://esp32-lunar-ota.YOURNAME.workers.dev
+esptool --chip esp32 --port /dev/ttyUSB0 write-flash 0xA000 config.bin
+rm config.bin
+unset WIFI_PASSWORD
+```
+
+This is kept across updates. Repeat it only to change the settings.
+
+### 5. Watch the first update
+
+```
+tinygo monitor -port=/dev/ttyUSB0
+```
+
+A USB build is version 0, so the board installs the newest release right away:
+
+```
+ota-boot: starting slot A
+Firmware version 0
+Connected!
+ota: installing version 3 (... bytes) into slot b
+ota: installed, restarting
+ota-boot: starting slot B
+ota: trying new firmware
+ota: new firmware confirmed
+```
+
+Your version number will differ. To keep a local build instead, give it a higher
+number: `./flash-esp32.sh /dev/ttyUSB0 100000`.
+
+From now on, pushing code to `main` updates the board. Changes only to `.md`
+files or `relay/` do not make a release.
+
+## Troubleshooting
+
+| Serial log says | Do this |
+|---|---|
+| `Config: no config in flash` | Do step 4 |
+| `Wi-Fi connect failed` | Check the name, password and 2.4 GHz, then repeat step 4 |
+| `ota: GET ...` or a connection error | Run the `curl` check in step 2 |
+| `manifest signature is not valid` | The board's `ota/pubkey.go` and the GitHub secret differ, or a release was published mid-check. If it repeats, flash over USB again |
+| `update N was not confirmed, rolling back` | That version failed. Fix it and push again |
+| `not started by the OTA bootloader` | It was flashed with `tinygo flash`. Use `./flash-esp32.sh` |
 
 ## Writing your application
 
