@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"device/esp"
+	"errors"
 	"fmt"
 	"io"
 	"machine"
@@ -16,12 +16,12 @@ import (
 
 	"esp32-wifi/ota"
 	"esp32-wifi/portal"
-
-	"tinygo.org/x/espradio"
+	"github.com/soypat/lneto/http/httpraw"
 	"tinygo.org/x/drivers/netdev"
 	nl "tinygo.org/x/drivers/netlink"
+	"tinygo.org/x/espradio"
 	"tinygo.org/x/espradio/netlink"
-	"github.com/soypat/lneto/http/httpraw"
+
 )
 
 // version is set by the release build: -ldflags="-X main.version=12"
@@ -124,7 +124,7 @@ func main() {
 
 		if !time.Now().Before(nextCheck) {
 			wait := checkEvery
-			// Restart if a network operation hangs for too long.
+			// The HTTP fetcher applies a deadline to each network operation.
 			if err := ota.Check(fetch, uint32(current)); err != nil {
 				println("ota:", err.Error())
 				wait = 15 * time.Second
