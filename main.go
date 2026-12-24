@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"device/esp"
 	"fmt"
 	"io"
 	"machine"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"esp32-wifi/ota"
@@ -69,7 +73,7 @@ func main() {
 	fetch := httpFetcher(cfg.URL)
 	for {
 		wait := checkEvery
-		// http.Get has no timeout here, so restart if a transfer hangs.
+		// Restart if a network operation hangs for too long.
 		stuck := time.AfterFunc(10*time.Minute, machine.CPUReset)
 		if err := ota.Check(fetch, uint32(current)); err != nil {
 			println("ota:", err.Error())
@@ -121,17 +125,69 @@ func app() {
 	}
 }
 
+// connBody couples an HTTP response body to the TCP connection carrying it.
+// net/http.ReadResponse parses the response without using the allocating
+// net/http Client/Transport path.
+type connBody struct {
+	io.ReadCloser
+	conn net.Conn
+}
+
+func (b *connBody) Close() error {
+	err := b.ReadCloser.Close()
+	if closeErr := b.conn.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// httpFetcher is a small streaming HTTP/1.1 client for the OTA fetcher. Using
+// http.Get creates the standard Transport and its substantial heap overhead;
+// this implementation dials one connection per request and streams the body.
 func httpFetcher(base string) ota.Fetcher {
+	u, parseErr := url.Parse(strings.TrimRight(base, "/"))
+	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "") {
+		parseErr = fmt.Errorf("unsupported update URL %q: use http://host", base)
+	}
 	return func(path string) (io.ReadCloser, error) {
-		resp, err := http.Get(base + "/" + path)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+
+		port := u.Port()
+		if port == "" {
+			port = "80"
+		}
+		conn, err := net.Dial("tcp", net.JoinHostPort(u.Hostname(), port))
 		if err != nil {
+			return nil, err
+		}
+		// The outer watchdog resets the board if a transfer never completes.
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Minute))
+
+		requestPath := strings.TrimRight(u.EscapedPath(), "/") + "/" + path
+		if requestPath == "" {
+			requestPath = "/" + path
+		}
+		request := "GET " + requestPath + " HTTP/1.1\r\nHost: " + u.Host +
+			"\r\nUser-Agent: esp32-lunar\r\nConnection: close\r\n\r\n"
+		if _, err := io.WriteString(conn, request); err != nil {
+			conn.Close()
+			return nil, err
+		}
+
+		req := &http.Request{Method: http.MethodGet, Close: true}
+		resp, err := http.ReadResponse(bufio.NewReaderSize(conn, 512), req)
+		if err != nil {
+			conn.Close()
 			return nil, err
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
+			conn.Close()
 			return nil, fmt.Errorf("GET %s: %s", path, resp.Status)
 		}
-		return resp.Body, nil
+		return &connBody{ReadCloser: resp.Body, conn: conn}, nil
 	}
 }
 
