@@ -23,18 +23,29 @@ export default {
       if (!manifest.ok || !signature.ok) {
         return new Response("release metadata unavailable", { status: 502 });
       }
-      const [manifestBytes, signatureBytes] = await Promise.all([
+      const [manifestBytes, signatureBuffer] = await Promise.all([
         manifest.arrayBuffer(),
         signature.arrayBuffer(),
       ]);
-      if (manifestBytes.byteLength === 0 || manifestBytes.byteLength > 256 ||
-          signatureBytes.byteLength !== 128) {
+      // Older releases were written with a trailing LF by the signing tool.
+      // Accept exactly that legacy representation, but put only the canonical
+      // 128 ASCII hex characters on the wire.
+      let signatureBytes = new Uint8Array(signatureBuffer);
+      if (signatureBytes.length === 129 && signatureBytes[128] === 0x0a) {
+        signatureBytes = signatureBytes.subarray(0, 128);
+      }
+      const isHex = signatureBytes.length === 128 &&
+        signatureBytes.every((byte) =>
+          (byte >= 0x30 && byte <= 0x39) ||
+          (byte >= 0x61 && byte <= 0x66) ||
+          (byte >= 0x41 && byte <= 0x46));
+      if (manifestBytes.byteLength === 0 || manifestBytes.byteLength > 256 || !isHex) {
         return new Response("invalid release metadata", { status: 502 });
       }
       const bundle = new Uint8Array(2 + manifestBytes.byteLength + signatureBytes.byteLength);
       new DataView(bundle.buffer).setUint16(0, manifestBytes.byteLength, true);
       bundle.set(new Uint8Array(manifestBytes), 2);
-      bundle.set(new Uint8Array(signatureBytes), 2 + manifestBytes.byteLength);
+      bundle.set(signatureBytes, 2 + manifestBytes.byteLength);
       return new Response(bundle, {
         headers: {
           "content-type": "application/octet-stream",
