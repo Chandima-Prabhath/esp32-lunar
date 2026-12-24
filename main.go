@@ -17,6 +17,7 @@ import (
 	"esp32-wifi/ota"
 	"esp32-wifi/portal"
 
+	"tinygo.org/x/espradio"
 	"tinygo.org/x/drivers/netdev"
 	nl "tinygo.org/x/drivers/netlink"
 	"tinygo.org/x/espradio/netlink"
@@ -59,6 +60,22 @@ func main() {
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
 	netdev.UseNetdev(&link)
+
+	// Split radio bring-up into observable stages. NetConnect normally does
+	// Enable, Start, Connect, then creates the net device and IP stack.
+	println("Radio stage: Enable")
+	if err := espradio.Enable(link.Config); err != nil && err != espradio.ErrAlreadyEnabled {
+		println("Radio Enable failed:", err.Error())
+		machine.CPUReset()
+	}
+	radioReport("after Enable")
+
+	println("Radio stage: Start")
+	if err := espradio.Start(); err != nil {
+		println("Radio Start failed:", err.Error())
+		machine.CPUReset()
+	}
+	radioReport("after Start")
 
 	println("Connecting to", cfg.SSID, "...")
 	if err := link.NetConnect(&nl.ConnectParams{Ssid: cfg.SSID, Passphrase: cfg.Password}); err != nil {
@@ -120,6 +137,16 @@ func buttonPressed() bool {
 	}
 	heapReport("after button wait")
 	return false
+}
+
+// radioReport includes both the Go heap and espradio's separate DMA arena.
+func radioReport(stage string) {
+	heapReport(stage)
+	used, capacity := espradio.ArenaStats()
+	println("RADIO", stage, "arena", used, "of", capacity)
+	var stats espradio.Stats
+	espradio.ReadStats(&stats)
+	stats.Print()
 }
 
 // heapReport exposes TinyGo's allocator state at boot checkpoints. This helps
