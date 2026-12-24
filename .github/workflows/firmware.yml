@@ -1,0 +1,45 @@
+name: firmware
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore: ["**.md", "relay/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time, so a slower older run cannot become "latest".
+concurrency:
+  group: firmware-${{ github.ref }}
+
+env:
+  TINYGO_VERSION: "0.45.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Install TinyGo
+        run: |
+          curl -sSfL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: ./build.sh "${{ github.run_number }}"
+      - name: Sign and release
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        env:
+          OTA_PRIVATE_KEY: ${{ secrets.OTA_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$OTA_PRIVATE_KEY" ]; then
+            echo "::error::Add the OTA_PRIVATE_KEY repository secret (see README)"
+            exit 1
+          fi
+          go run ./tools/ota release -bin build/app.bin -elf build/app.elf -version "${{ github.run_number }}" -o dist
+          gh release create "v${{ github.run_number }}" dist/* --latest --title "Firmware ${{ github.run_number }}" --notes "Built from ${{ github.sha }}"
