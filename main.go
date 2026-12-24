@@ -26,7 +26,10 @@ import (
 // version is set by the release build: -ldflags="-X main.version=12"
 var version = "0"
 
-const checkEvery = 5 * time.Minute
+const (
+	checkEvery      = 5 * time.Minute
+	appPollInterval = 10 * time.Millisecond
+)
 
 func main() {
 	// On the first boot after an update this starts the rollback watchdog.
@@ -118,7 +121,7 @@ func main() {
 
 		// Sleep yields to TinyGo's cooperative scheduler and bounds the
 		// application callback rate without creating another goroutine.
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(appPollInterval)
 	}
 }
 
