@@ -4,7 +4,6 @@ package ota
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"device/esp"
 	"encoding/hex"
@@ -133,7 +132,7 @@ func Check(fetch Fetcher, current uint32) error {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
 	println("OTA: fetching signed metadata in one request")
-	var bundle [2 + 256 + ed25519.SignatureSize*2]byte
+	var bundle [2 + 256 + 128]byte
 	bundleLen, err := fetchSmall(fetch, "latest/metadata.bin", bundle[:])
 	if err != nil {
 		return err
@@ -143,9 +142,9 @@ func Check(fetch Fetcher, current uint32) error {
 		return err
 	}
 	println("OTA: verifying signature")
-	var sig [ed25519.SignatureSize]byte
+	var sig [64]byte
 	if _, err := hex.Decode(sig[:], sigText); err != nil ||
-		!ed25519.Verify(publicKey[:], rawManifest, sig[:]) {
+		!verifyManifestSignature(&publicKey, rawManifest, &sig) {
 		return errors.New("manifest signature is not valid")
 	}
 	m, err := parseManifest(rawManifest)
