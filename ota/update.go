@@ -13,25 +13,20 @@ import (
 	"io"
 	"machine"
 	"machine/watchdog"
-	"strconv"
-	"strings"
 	"time"
 )
-
-// Fetcher opens one file below the update URL, for example "latest/manifest.txt".
-type Fetcher func(path string) (io.ReadCloser, error)
 
 // How long a freshly installed image has to call Confirm.
 const confirmTimeoutMillis = 120_000
 
 func readState() (s bootState, sector int) {
 	sector = -1
-	b := make([]byte, stateLen)
+	var b [stateLen]byte
 	for i := 0; i < 2; i++ {
-		if flashRead(stateAddr+uint32(i)*sectorSize, b) != nil {
+		if flashRead(stateAddr+uint32(i)*sectorSize, b[:]) != nil {
 			continue
 		}
-		if r, ok := decodeState(b); ok && (sector < 0 || r.seq > s.seq) {
+		if r, ok := decodeState(b[:]); ok && (sector < 0 || r.seq > s.seq) {
 			s, sector = r, i
 		}
 	}
@@ -49,16 +44,17 @@ func writeState(s bootState) error {
 	if err := flashErase(addr); err != nil {
 		return err
 	}
-	return flashWrite(addr, s.encode())
+	encoded := s.encode()
+	return flashWrite(addr, encoded[:])
 }
 
 // LoadConfig reads the Wi-Fi and server settings from flash.
 func LoadConfig() (Config, error) {
-	b := make([]byte, 1024)
-	if err := flashRead(configAddr, b); err != nil {
+	var b [1024]byte
+	if err := flashRead(configAddr, b[:]); err != nil {
 		return Config{}, err
 	}
-	return decodeConfig(b)
+	return decodeConfig(b[:])
 }
 
 // SaveConfig replaces the stored Wi-Fi and server settings.
@@ -120,45 +116,6 @@ func Confirm() error {
 	return nil
 }
 
-type manifest struct {
-	version uint32
-	size    [2]uint32
-	sum     [2][]byte
-}
-
-func fetchSmall(fetch Fetcher, path string) ([]byte, error) {
-	r, err := fetch(path)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	return io.ReadAll(io.LimitReader(r, 1024))
-}
-
-func parseManifest(b []byte) (m manifest, err error) {
-	kv := map[string]string{}
-	for _, line := range strings.Split(string(b), "\n") {
-		k, v, _ := strings.Cut(line, "=")
-		kv[k] = v
-	}
-	num := func(k string) uint32 {
-		n, e := strconv.ParseUint(kv[k], 10, 32)
-		if e != nil {
-			err = errors.New("bad manifest")
-		}
-		return uint32(n)
-	}
-	m.version = num("version")
-	for i, p := range []string{"a", "b"} {
-		m.size[i] = num(p + ".size")
-		m.sum[i], _ = hex.DecodeString(kv[p+".sha256"])
-		if len(m.sum[i]) != sha256.Size || m.size[i] == 0 || m.size[i] > slotSize {
-			err = errors.New("bad manifest")
-		}
-	}
-	return m, err
-}
-
 // Check asks the server for the latest release and installs it if it is newer
 // than current. After a successful install it restarts the chip. A nil return
 // means the server was reached and there was nothing to do.
@@ -166,26 +123,32 @@ func parseManifest(b []byte) (m manifest, err error) {
 // The manifest must be signed by the owner of publicKey, so the transport does
 // not need to be trusted.
 func Check(fetch Fetcher, current uint32) error {
+	println("OTA Check: enter")
 	running, ok := runningSlot()
 	if !ok {
 		return nil
 	}
+	println("OTA Check: running slot", running)
 	if publicKey == [ed25519.PublicKeySize]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
-	raw, err := fetchSmall(fetch, "latest/manifest.txt")
+	println("OTA: fetching signed metadata in one request")
+	var bundle [2 + 256 + ed25519.SignatureSize*2]byte
+	bundleLen, err := fetchSmall(fetch, "latest/metadata.bin", bundle[:])
 	if err != nil {
 		return err
 	}
-	sigText, err := fetchSmall(fetch, "latest/manifest.sig")
+	rawManifest, sigText, err := splitMetadataBundle(bundle[:bundleLen])
 	if err != nil {
 		return err
 	}
-	sig, err := hex.DecodeString(strings.TrimSpace(string(sigText)))
-	if err != nil || !ed25519.Verify(publicKey[:], raw, sig) {
+	println("OTA: verifying signature")
+	var sig [ed25519.SignatureSize]byte
+	if _, err := hex.Decode(sig[:], sigText); err != nil ||
+		!ed25519.Verify(publicKey[:], rawManifest, sig[:]) {
 		return errors.New("manifest signature is not valid")
 	}
-	m, err := parseManifest(raw)
+	m, err := parseManifest(rawManifest)
 	if err != nil {
 		return err
 	}
@@ -223,7 +186,9 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 		return err
 	}
 	defer r.Close()
-	chunk := make([]byte, sectorSize)
+	// Reuse the flash driver's aligned 4 KiB staging buffer for network input
+	// and flash readback; allocating a second sector-sized buffer is wasteful.
+	chunk := buffer()
 	for off := uint32(0); off < size; {
 		n := int(min(size-off, sectorSize))
 		if _, err := io.ReadFull(r, chunk[:n]); err != nil {
@@ -233,6 +198,9 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 			return err
 		}
 		off += uint32(n)
+	}
+	if err := r.Close(); err != nil {
+		return err
 	}
 
 	// Hash what is really in flash, not what arrived over the network.
@@ -244,7 +212,8 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 		}
 		h.Write(chunk[:n])
 	}
-	if !bytes.Equal(h.Sum(nil), m.sum[slot]) {
+	var digest [sha256.Size]byte
+	if !bytes.Equal(h.Sum(digest[:0]), m.sum[slot][:]) {
 		return errors.New("downloaded image does not match the signed hash")
 	}
 

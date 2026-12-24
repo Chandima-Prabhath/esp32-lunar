@@ -2,25 +2,33 @@ package main
 
 import (
 	"device/esp"
-	"fmt"
+	"errors"
 	"io"
 	"machine"
-	"net/http"
+	"net"
+	"net/url"
+	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"esp32-wifi/ota"
 	"esp32-wifi/portal"
 
+	"github.com/soypat/lneto/http/httpraw"
 	"tinygo.org/x/drivers/netdev"
 	nl "tinygo.org/x/drivers/netlink"
+	"tinygo.org/x/espradio"
 	"tinygo.org/x/espradio/netlink"
 )
 
 // version is set by the release build: -ldflags="-X main.version=12"
 var version = "0"
 
-const checkEvery = 5 * time.Minute
+const (
+	checkEvery      = 5 * time.Minute
+	appPollInterval = 10 * time.Millisecond
+)
 
 func main() {
 	// On the first boot after an update this starts the rollback watchdog.
@@ -29,7 +37,6 @@ func main() {
 	// Wait a moment for the serial monitor to connect
 	time.Sleep(2 * time.Second)
 	println("Firmware version", version)
-
 	cfg, err := ota.LoadConfig()
 	// A new image on trial must not wait for a person: it restarts instead,
 	// and the bootloader rolls it back.
@@ -50,7 +57,29 @@ func main() {
 
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
+	// This firmware makes one outbound TCP request at a time and never accepts
+	// inbound connections. MaxActiveTCPPorts is set by Esplink to one; these
+	// buffer settings apply to active dials as well as pooled listeners.
+	link.TCP = netlink.TCPConfig{
+		QueueSize: 2,
+		TxBufSize: 1024,
+		RxBufSize: 512,
+	}
 	netdev.UseNetdev(&link)
+
+	// Split radio bring-up into observable stages. NetConnect normally does
+	// Enable, Start, Connect, then creates the net device and IP stack.
+	println("Radio stage: Enable")
+	if err := espradio.Enable(link.Config); err != nil && err != espradio.ErrAlreadyEnabled {
+		println("Radio Enable failed:", err.Error())
+		machine.CPUReset()
+	}
+
+	println("Radio stage: Start")
+	if err := espradio.Start(); err != nil {
+		println("Radio Start failed:", err.Error())
+		machine.CPUReset()
+	}
 
 	println("Connecting to", cfg.SSID, "...")
 	if err := link.NetConnect(&nl.ConnectParams{Ssid: cfg.SSID, Passphrase: cfg.Password}); err != nil {
@@ -61,22 +90,45 @@ func main() {
 		machine.CPUReset()
 	}
 	println("Connected!")
+	// DHCP and stack setup create short-lived objects. Reclaim them once at
+	// this lifecycle boundary, before the OTA transport is initialized.
+	runtime.GC()
+	heapReport("after Wi-Fi")
 
-	// Put your application here, in its own goroutine.
-	go app()
+	// The application runs on the foreground task. It must return promptly;
+	// the loop below calls it repeatedly without allocating another task stack.
+	appInit()
 
 	current, _ := strconv.ParseUint(version, 10, 32)
 	fetch := httpFetcher(cfg.URL)
+
+	// Check immediately on boot, then periodically. Application callbacks run
+	// between checks; an OTA check itself is synchronous and temporarily pauses
+	// appLoop while network and flash maintenance are in progress.
+	nextCheck := time.Now()
 	for {
-		wait := checkEvery
-		// http.Get has no timeout here, so restart if a transfer hangs.
-		stuck := time.AfterFunc(10*time.Minute, machine.CPUReset)
-		if err := ota.Check(fetch, uint32(current)); err != nil {
-			println("ota:", err.Error())
-			wait = 15 * time.Second
+		appLoop()
+
+		if !time.Now().Before(nextCheck) {
+			wait := checkEvery
+			// The HTTP fetcher applies a deadline to each network operation.
+			println("OTA: checking release")
+			heapReport("before OTA")
+			otaErr := ota.Check(fetch, uint32(current))
+			// Release temporary parser, hash, and failed-transfer state before
+			// returning to the application loop or retrying an OTA transaction.
+			runtime.GC()
+			heapReport("after OTA")
+			if otaErr != nil {
+				println("ota:", otaErr.Error())
+				wait = 15 * time.Second
+			}
+			nextCheck = time.Now().Add(wait)
 		}
-		stuck.Stop()
-		time.Sleep(wait)
+
+		// Sleep yields to TinyGo's cooperative scheduler and bounds the
+		// application callback rate without creating another goroutine.
+		time.Sleep(appPollInterval)
 	}
 }
 
@@ -94,13 +146,23 @@ func buttonPressed() bool {
 	button := machine.GPIO0
 	button.Configure(machine.PinConfig{Mode: machine.PinInputPullup})
 	println("Press BOOT now to open Wi-Fi setup")
-	for range 30 {
+
+	// Avoid creating 30 separate runtime timers with repeated time.Sleep calls.
+	// The TinyGo ESP32 heap is constrained, so poll GPIO0 against one deadline.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
 		if !button.Get() {
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	return false
+}
+
+// Keep one compact heap snapshot at each major OTA lifecycle boundary.
+func heapReport(stage string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	println("HEAP", stage, "alloc", stats.Alloc, "sys", stats.HeapSys, "objects", stats.HeapObjects)
 }
 
 // An RTC register keeps its value across a software restart.
@@ -114,24 +176,183 @@ func takeSetupRequest() bool {
 	return wanted
 }
 
-func app() {
-	for {
-		println("Still alive and connected! version", version)
-		time.Sleep(5 * time.Second)
-	}
+// appInit is called once after Wi-Fi connects. Initialize application
+// state here; do not start a goroutine.
+func appInit() {}
+
+// appLoop is called repeatedly from the foreground loop. Keep each call
+// short and non-blocking so OTA maintenance remains schedulable.
+func appLoop() {}
+
+// One OTA request is active at a time. Keep the response parser and request
+// bytes in static storage so opening the next request does not allocate a
+// 1 KiB response object or temporary request strings.
+type httpResponseBody struct {
+	conn      net.Conn
+	header    httpraw.HeaderV1
+	headerBuf [1024]byte
+	prefix    []byte
+	remaining int64
 }
 
+var (
+	otaHTTPBody    httpResponseBody
+	otaHTTPRequest [512]byte
+	errHTTPHeaderTooLarge = errors.New("OTA HTTP response headers exceed 1024 bytes")
+	errHTTPStatus         = errors.New("OTA server returned a non-200 HTTP status")
+	errHTTPTransfer       = errors.New("OTA server must use Content-Length, not transfer encoding")
+	errHTTPContentLength  = errors.New("OTA response requires a valid Content-Length")
+	errHTTPBodyLength     = errors.New("OTA response body exceeds Content-Length")
+	errHTTPShortWrite     = errors.New("short write while sending OTA request")
+)
+
+func (b *httpResponseBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if b.remaining == 0 {
+		return 0, io.EOF
+	}
+	if len(b.prefix) > 0 {
+		n := copy(p, b.prefix)
+		b.prefix = b.prefix[n:]
+		b.remaining -= int64(n)
+		return n, nil
+	}
+	if b.conn == nil {
+		return 0, io.ErrClosedPipe
+	}
+	if int64(len(p)) > b.remaining {
+		p = p[:int(b.remaining)]
+	}
+	n, err := b.conn.Read(p)
+	b.remaining -= int64(n)
+	return n, err
+}
+
+func (b *httpResponseBody) Close() error {
+	if b.conn == nil {
+		return nil
+	}
+	err := b.conn.Close()
+	b.conn = nil
+	b.prefix = nil
+	b.remaining = 0
+	return err
+}
+
+func appendRequestString(dst []byte, value string) ([]byte, bool) {
+	if len(value) > cap(dst)-len(dst) {
+		return dst, false
+	}
+	return append(dst, value...), true
+}
+
+func closeHTTPError(conn net.Conn, err error) (io.ReadCloser, error) {
+	_ = conn.Close()
+	otaHTTPBody.conn = nil
+	otaHTTPBody.prefix = nil
+	otaHTTPBody.remaining = 0
+	return nil, err
+}
+
+// httpFetcher is a bounded-memory HTTP/1.1 client for the OTA relay. URL
+// authority and path parsing happen once; request and response storage is
+// reused for each sequential metadata or firmware request.
 func httpFetcher(base string) ota.Fetcher {
+	u, parseErr := url.Parse(strings.TrimRight(base, "/"))
+	if parseErr == nil && (u.Scheme != "http" || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "") {
+		parseErr = errors.New("unsupported update URL: use http://host with no query or fragment")
+	}
+	var dialAddress, hostHeader, pathPrefix string
+	if parseErr == nil {
+		port := u.Port()
+		if port == "" {
+			port = "80"
+		}
+		dialAddress = net.JoinHostPort(u.Hostname(), port)
+		hostHeader = u.Host
+		pathPrefix = strings.TrimRight(u.EscapedPath(), "/")
+	}
 	return func(path string) (io.ReadCloser, error) {
-		resp, err := http.Get(base + "/" + path)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		conn, err := net.Dial("tcp", dialAddress)
 		if err != nil {
 			return nil, err
 		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			return nil, fmt.Errorf("GET %s: %s", path, resp.Status)
+		body := &otaHTTPBody
+		body.conn = conn
+		body.prefix = nil
+		body.remaining = 0
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Minute)); err != nil {
+			return closeHTTPError(conn, err)
 		}
-		return resp.Body, nil
+
+		request := otaHTTPRequest[:0]
+		var ok bool
+		for _, part := range [...]string{"GET ", pathPrefix, "/", path, " HTTP/1.1\r\nHost: ", hostHeader,
+			"\r\nUser-Agent: esp32-lunar\r\nConnection: close\r\n\r\n"} {
+			request, ok = appendRequestString(request, part)
+			if !ok {
+				return closeHTTPError(conn, errors.New("OTA request exceeds fixed buffer"))
+			}
+		}
+		for len(request) > 0 {
+			n, writeErr := conn.Write(request)
+			if writeErr != nil {
+				return closeHTTPError(conn, writeErr)
+			}
+			if n == 0 {
+				return closeHTTPError(conn, errHTTPShortWrite)
+			}
+			request = request[n:]
+		}
+
+		body.header.ConfigBufferGrowth(false)
+		body.header.Reset(body.headerBuf[:0], 12)
+		for {
+			if body.header.BufferFree() == 0 {
+				return closeHTTPError(conn, errHTTPHeaderTooLarge)
+			}
+			_, readErr := body.header.ReadFromLimited(conn, body.header.BufferFree())
+			if readErr != nil {
+				return closeHTTPError(conn, readErr)
+			}
+			needMore, parseErr := body.header.TryParse(true)
+			if parseErr != nil {
+				if parseErr == httpraw.ErrNeedMoreData && needMore {
+					continue
+				}
+				return closeHTTPError(conn, parseErr)
+			}
+			if !needMore {
+				break
+			}
+		}
+
+		status, _ := body.header.Status()
+		if len(status) != 3 || status[0] != '2' || status[1] != '0' || status[2] != '0' {
+			return closeHTTPError(conn, errHTTPStatus)
+		}
+		if len(body.header.GetFold("Transfer-Encoding")) != 0 {
+			return closeHTTPError(conn, errHTTPTransfer)
+		}
+		length, present, err := body.header.ContentLength()
+		if err != nil || !present || length < 0 {
+			return closeHTTPError(conn, errHTTPContentLength)
+		}
+		body.prefix, err = body.header.Body()
+		if err != nil {
+			return closeHTTPError(conn, err)
+		}
+		if int64(len(body.prefix)) > length {
+			return closeHTTPError(conn, errHTTPBodyLength)
+		}
+		body.remaining = length
+		return body, nil
 	}
 }
 

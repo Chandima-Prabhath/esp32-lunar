@@ -57,8 +57,10 @@ func Run(current ota.Config, timeout time.Duration) error {
 	}
 
 	stack := link.StackGo()
+	// Bind server sockets to the AP interface address. An unspecified local
+	// address is rejected by lneto as ErrZeroSource.
 	udp, err := stack.SocketNetip(context.Background(), "udp4", xnet.AF_INET, xnet.SOCK_DGRAM,
-		netip.AddrPortFrom(netip.Addr{}, 53), netip.AddrPort{})
+		netip.AddrPortFrom(addr, 53), netip.AddrPort{})
 	if err != nil {
 		return err
 	}
@@ -81,7 +83,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 	}()
 
 	tcp, err := stack.SocketNetip(context.Background(), "tcp4", xnet.AF_INET, xnet.SOCK_STREAM,
-		netip.AddrPortFrom(netip.Addr{}, 80), netip.AddrPort{})
+		netip.AddrPortFrom(addr, 80), netip.AddrPort{})
 	if err != nil {
 		return err
 	}
