@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"device/esp"
 	"errors"
-	"fmt"
 	"io"
 	"machine"
 	"net"
@@ -60,11 +59,9 @@ func main() {
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
 	// This firmware makes one outbound TCP request at a time and never accepts
-	// inbound connections. Size the upstream lneto TCP pool for that workload
-	// instead of reserving its general-purpose defaults (4 KiB TX + 1 KiB RX
-	// per pooled connection).
+	// inbound connections. MaxActiveTCPPorts is set by Esplink to one; these
+	// buffer settings apply to active dials as well as pooled listeners.
 	link.TCP = netlink.TCPConfig{
-		PoolSize:  1,
 		QueueSize: 2,
 		TxBufSize: 1024,
 		RxBufSize: 512,
@@ -144,7 +141,6 @@ func buttonPressed() bool {
 	button := machine.GPIO0
 	button.Configure(machine.PinConfig{Mode: machine.PinInputPullup})
 	println("Press BOOT now to open Wi-Fi setup")
-	heapReport("before button wait")
 
 	// Avoid creating 30 separate runtime timers with repeated time.Sleep calls.
 	// The TinyGo ESP32 heap is constrained, so poll GPIO0 against one deadline.
@@ -152,15 +148,12 @@ func buttonPressed() bool {
 	nextReport := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		if !button.Get() {
-			heapReport("button pressed")
 			return true
 		}
 		if !time.Now().Before(nextReport) {
-			heapReport("during button wait")
 			nextReport = nextReport.Add(time.Second)
 		}
 	}
-	heapReport("after button wait")
 	return false
 }
 
@@ -249,6 +242,9 @@ func appendRequestString(dst []byte, value string) ([]byte, bool) {
 
 func closeHTTPError(conn net.Conn, err error) (io.ReadCloser, error) {
 	_ = conn.Close()
+	otaHTTPBody.conn = nil
+	otaHTTPBody.prefix = nil
+	otaHTTPBody.remaining = 0
 	return nil, err
 }
 
