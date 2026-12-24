@@ -128,7 +128,7 @@ func Check(fetch Fetcher, current uint32) error {
 		return nil
 	}
 	println("OTA Check: running slot", running)
-	if publicKey == [ed25519.PublicKeySize]byte{} {
+	if publicKey == [32]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
 	println("OTA: fetching signed metadata in one request")
