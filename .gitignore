@@ -1,3 +1,6 @@
 build/
 config.bin
 ota_private_key.txt
+node_modules/
+bun.lock
+package.json
