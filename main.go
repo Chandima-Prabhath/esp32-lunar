@@ -86,12 +86,17 @@ func main() {
 		machine.CPUReset()
 	}
 	println("Connected!")
+	heapReport("after NetConnect")
 
 	// Put your application here, in its own goroutine.
+	println("Starting application goroutine")
 	go app()
+	heapReport("after app goroutine")
 
 	current, _ := strconv.ParseUint(version, 10, 32)
+	println("Creating OTA HTTP fetcher")
 	fetch := httpFetcher(cfg.URL)
+	heapReport("after OTA HTTP fetcher")
 	for {
 		wait := checkEvery
 		// Restart if a network operation hangs for too long.
