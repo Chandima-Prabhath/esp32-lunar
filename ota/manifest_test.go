@@ -21,7 +21,7 @@ func TestFetchSmallBoundedAndCloses(t *testing.T) {
 	body := &trackedReadCloser{Reader: strings.NewReader("manifest")}
 	var dst [8]byte
 	n, err := fetchSmall(func(path string) (io.ReadCloser, error) {
-		if path != "latest/manifest.txt" {
+		if path != "latest/metadata.bin" {
 			t.Fatalf("unexpected path %q", path)
 		}
 		return body, nil
@@ -98,4 +98,31 @@ func fmtHash(b []byte) string {
 		out[2*i+1] = digits[v&15]
 	}
 	return string(out)
+}
+
+func TestSplitMetadataBundle(t *testing.T) {
+	manifest := []byte("version=7\n")
+	bundle := make([]byte, 2+len(manifest)+128)
+	bundle[0] = byte(len(manifest))
+	copy(bundle[2:], manifest)
+	copy(bundle[2+len(manifest):], strings.Repeat("a", 128))
+	gotManifest, gotSignature, err := splitMetadataBundle(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotManifest) != string(manifest) || len(gotSignature) != 128 {
+		t.Fatalf("unexpected split: manifest=%q signature length=%d", gotManifest, len(gotSignature))
+	}
+}
+
+func TestSplitMetadataBundleRejectsInvalidLength(t *testing.T) {
+	for _, bundle := range [][]byte{
+		nil,
+		make([]byte, 2+1+127),
+		make([]byte, 2+257+128),
+	} {
+		if _, _, err := splitMetadataBundle(bundle); err == nil {
+			t.Fatalf("accepted invalid bundle of %d bytes", len(bundle))
+		}
+	}
 }
