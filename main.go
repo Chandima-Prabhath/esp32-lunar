@@ -114,6 +114,9 @@ func main() {
 			// The HTTP fetcher applies a deadline to each network operation.
 			println("OTA: checking release")
 			otaErr := ota.Check(fetch, uint32(current))
+			// Release temporary parser, hash, and failed-transfer state before
+			// returning to the application loop or retrying an OTA transaction.
+			runtime.GC()
 			if otaErr != nil {
 				println("ota:", otaErr.Error())
 				wait = 15 * time.Second
