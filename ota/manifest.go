@@ -65,21 +65,21 @@ func parseManifest(b []byte) (m manifest, err error) {
 		key, value := line[:eq], line[eq+1:]
 		var bit uint8
 		switch {
-		case bytes.Equal(key, []byte("version")):
+		case equalBytesString(key, "version"):
 			bit = seenVersion
 			var ok bool
 			m.version, ok = parseUint32(value)
 			if !ok || m.version == 0 {
 				return manifest{}, errors.New("bad manifest version")
 			}
-		case bytes.Equal(key, []byte("a.size")):
+		case equalBytesString(key, "a.size"):
 			bit = seenASize
 			var ok bool
 			m.size[0], ok = parseUint32(value)
 			if !ok {
 				return manifest{}, errors.New("bad manifest size")
 			}
-		case bytes.Equal(key, []byte("a.sha256")):
+		case equalBytesString(key, "a.sha256"):
 			bit = seenAHash
 			if len(value) != sha256.Size*2 {
 				return manifest{}, errors.New("bad manifest hash")
@@ -87,14 +87,14 @@ func parseManifest(b []byte) (m manifest, err error) {
 			if _, e := hex.Decode(m.sum[0][:], value); e != nil {
 				return manifest{}, errors.New("bad manifest hash")
 			}
-		case bytes.Equal(key, []byte("b.size")):
+		case equalBytesString(key, "b.size"):
 			bit = seenBSize
 			var ok bool
 			m.size[1], ok = parseUint32(value)
 			if !ok {
 				return manifest{}, errors.New("bad manifest size")
 			}
-		case bytes.Equal(key, []byte("b.sha256")):
+		case equalBytesString(key, "b.sha256"):
 			bit = seenBHash
 			if len(value) != sha256.Size*2 {
 				return manifest{}, errors.New("bad manifest hash")
