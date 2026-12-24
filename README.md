@@ -67,15 +67,17 @@ here on.
 Check it (in PowerShell type `curl.exe`):
 
 ```
-curl -i http://esp32-lunar-ota.YOURNAME.workers.dev/latest/manifest.txt
+curl -i http://esp32-lunar-ota.YOURNAME.workers.dev/latest/metadata.bin
 ```
 
-You should see `200 OK`, then `version=` and four more lines. A new address can
-take a few minutes to start working.
+You should see `200 OK` and a small binary response (about 320 bytes). This
+endpoint bundles the signed manifest into one response so the ESP32 only needs
+one TCP connection for an update check. A new address can take a few minutes
+to start working.
 
 | You see | Cause |
 |---|---|
-| `200 OK` and the manifest | Working |
+| `200 OK` and a small binary response | Working |
 | `404` with `upstream error` | No release yet, the repo is private, or `REPO` is wrong |
 | `404` with `not found` | The path is mistyped |
 | `301` or `308` | HTTP is being redirected. On your own domain, turn off "Always Use HTTPS" |
