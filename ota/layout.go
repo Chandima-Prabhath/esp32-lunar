@@ -2,6 +2,7 @@
 package ota
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -60,23 +61,56 @@ var errNoConfig = errors.New("no config in flash: see README, 'Store your Wi-Fi 
 
 func decodeConfig(b []byte) (Config, error) {
 	var c Config
-	if len(b) < 12 || string(b[:4]) != "MLCF" {
+	if len(b) < 12 || !bytes.Equal(b[:4], []byte("MLCF")) {
 		return c, errNoConfig
 	}
 	n := binary.LittleEndian.Uint32(b[4:])
 	if n > uint32(len(b)-12) || crc32.ChecksumIEEE(b[8:8+n]) != binary.LittleEndian.Uint32(b[8+n:]) {
 		return c, errNoConfig
 	}
-	for _, line := range strings.Split(string(b[8:8+n]), "\n") {
-		k, v, _ := strings.Cut(line, "=")
-		switch k {
-		case "ssid":
-			c.SSID = v
-		case "password":
-			c.Password = v
-		case "url":
-			c.URL = strings.TrimRight(v, "/")
+	const (
+		hasSSID = 1 << iota
+		hasPassword
+		hasURL
+	)
+	var seen uint8
+	body := b[8 : 8+n]
+	for len(body) > 0 {
+		line := body
+		if i := bytes.IndexByte(body, '\n'); i >= 0 {
+			line, body = body[:i], body[i+1:]
+		} else {
+			body = nil
 		}
+		if len(line) == 0 {
+			continue
+		}
+		eq := bytes.IndexByte(line, '=')
+		if eq < 0 {
+			return Config{}, errNoConfig
+		}
+		key, value := line[:eq], line[eq+1:]
+		var bit uint8
+		switch {
+		case bytes.Equal(key, []byte("ssid")):
+			bit = hasSSID
+			c.SSID = string(value)
+		case bytes.Equal(key, []byte("password")):
+			bit = hasPassword
+			c.Password = string(value)
+		case bytes.Equal(key, []byte("url")):
+			bit = hasURL
+			c.URL = strings.TrimRight(string(value), "/")
+		default:
+			return Config{}, errNoConfig
+		}
+		if seen&bit != 0 {
+			return Config{}, errNoConfig
+		}
+		seen |= bit
+	}
+	if seen != hasSSID|hasPassword|hasURL || c.SSID == "" || c.URL == "" {
+		return Config{}, errNoConfig
 	}
 	return c, nil
 }
