@@ -25,7 +25,7 @@ func TestFetchSmallBoundedAndCloses(t *testing.T) {
 			t.Fatalf("unexpected path %q", path)
 		}
 		return body, nil
-	}, "latest/manifest.txt", dst[:])
+	}, "latest/metadata.bin", dst[:])
 	if err != nil || n != len(dst) || string(dst[:]) != "manifest" {
 		t.Fatalf("n=%d body=%q err=%v", n, dst[:], err)
 	}

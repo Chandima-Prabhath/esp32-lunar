@@ -31,6 +31,16 @@ jobs:
           echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
       - name: Test OTA cryptography and parsing
         run: go test ./ota/...
+      - name: Audit OTA verifier heap allocations
+        run: |
+          tinygo build -target=esp32-coreboard-v2 -stack-size=16kb \
+            -print-allocs='verifyManifestSignature|edwards25519|crypto/sha512' \
+            -o "$RUNNER_TEMP/alloc-audit.elf" . > "$RUNNER_TEMP/ota-allocs.log" 2>&1
+          cat "$RUNNER_TEMP/ota-allocs.log"
+          if grep -E 'verifyManifestSignature|edwards25519|crypto/sha512' "$RUNNER_TEMP/ota-allocs.log"; then
+            echo "::error::OTA signature verification has heap allocations"
+            exit 1
+          fi
       - name: Build
         run: ./build.sh "${{ github.run_number }}"
       - name: Sign and release
