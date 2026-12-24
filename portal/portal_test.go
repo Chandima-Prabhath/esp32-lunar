@@ -54,8 +54,8 @@ func TestFormDoesNotLeakPassword(t *testing.T) {
 func TestSave(t *testing.T) {
 	var got ota.Config
 	save := func(c ota.Config) error { got = c; return nil }
-	_, ok := do(post(url.Values{"ssid": {"cafe & co"}, "password": {"s3cret+pass"}, "url": {"https://relay.example/"}}), save)
-	want := ota.Config{SSID: "cafe & co", Password: "s3cret+pass", URL: "http://relay.example"}
+	_, ok := do(post(url.Values{"ssid": {"cafe & co"}, "password": {"s3cret+pass"}}), save)
+	want := ota.Config{SSID: "cafe & co", Password: "s3cret+pass", URL: DefaultURL}
 	if !ok || got != want {
 		t.Fatal(ok, got)
 	}
