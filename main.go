@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"device/esp"
 	"errors"
 	"io"
@@ -325,7 +324,7 @@ func httpFetcher(base string) ota.Fetcher {
 		}
 
 		status, _ := body.header.Status()
-		if !bytes.Equal(status, []byte("200")) {
+		if len(status) != 3 || status[0] != '2' || status[1] != '0' || status[2] != '0' {
 			return closeHTTPError(conn, errHTTPStatus)
 		}
 		if len(body.header.GetFold("Transfer-Encoding")) != 0 {
