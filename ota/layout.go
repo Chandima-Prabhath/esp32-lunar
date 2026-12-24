@@ -40,6 +40,18 @@ func (s bootState) encode() [stateLen]byte {
 	return b
 }
 
+func equalBytesString(b []byte, s string) bool {
+	if len(b) != len(s) {
+		return false
+	}
+	for i := range b {
+		if b[i] != s[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func decodeState(b []byte) (bootState, bool) {
 	if len(b) < stateLen {
 		return bootState{}, false
@@ -61,7 +73,7 @@ var errNoConfig = errors.New("no config in flash: see README, 'Store your Wi-Fi 
 
 func decodeConfig(b []byte) (Config, error) {
 	var c Config
-	if len(b) < 12 || !bytes.Equal(b[:4], []byte("MLCF")) {
+	if len(b) < 12 || !equalBytesString(b[:4], "MLCF") {
 		return c, errNoConfig
 	}
 	n := binary.LittleEndian.Uint32(b[4:])
@@ -92,13 +104,13 @@ func decodeConfig(b []byte) (Config, error) {
 		key, value := line[:eq], line[eq+1:]
 		var bit uint8
 		switch {
-		case bytes.Equal(key, []byte("ssid")):
+		case equalBytesString(key, "ssid"):
 			bit = hasSSID
 			c.SSID = string(value)
-		case bytes.Equal(key, []byte("password")):
+		case equalBytesString(key, "password"):
 			bit = hasPassword
 			c.Password = string(value)
-		case bytes.Equal(key, []byte("url")):
+		case equalBytesString(key, "url"):
 			bit = hasURL
 			c.URL = strings.TrimRight(string(value), "/")
 		default:
