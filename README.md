@@ -151,11 +151,46 @@ files or `relay/` do not make a release.
 
 ## Writing your application
 
-Put it in `app()` in `main.go`. Each release's version is the workflow run number.
+Implement `appInit()` and `appLoop()` in `main.go`:
 
-A new image has 120 seconds to reach the server and verify the manifest, which
-confirms it. A crash, hang, power cut or reset before that rolls it back, and
-that version is not tried again. Push a new commit to retry.
+- `appInit()` runs once after Wi-Fi connects. Initialize your application state
+  here; do not start a background goroutine.
+- `appLoop()` is called repeatedly, approximately every 10 ms. Do a small
+  amount of work and return promptly. Keep state in package-level variables or
+  structs so work can continue over multiple calls.
+- Do not use an infinite loop, `time.Sleep`, blocking network calls, or waits
+  inside `appLoop()`. Represent long-running work as a state machine and
+  advance it a little on each call.
+
+For example, schedule periodic work by keeping a deadline:
+
+```go
+var nextSample time.Time
+
+func appInit() {
+    nextSample = time.Now()
+}
+
+func appLoop() {
+    if time.Now().Before(nextSample) {
+        return
+    }
+    readSensor() // Must itself return promptly.
+    nextSample = time.Now().Add(time.Second)
+}
+```
+
+The application runs on the foreground task rather than a separate goroutine.
+This avoids allocating another TinyGo task stack from the already constrained
+heap. The OTA check is synchronous, so `appLoop()` is paused while an update
+check or installation is in progress; design time-sensitive application work
+to tolerate that maintenance pause. The 10 ms loop sleep yields to TinyGo's
+cooperative scheduler so runtime and networking tasks can make progress.
+
+Each release's version is the workflow run number. A new image has 120 seconds
+to reach the server and verify the manifest, which confirms it. A crash, hang,
+power cut or reset before that rolls it back, and that version is not tried
+again. Push a new commit to retry.
 
 ## Flash layout
 
