@@ -1,25 +1,19 @@
 #!/bin/bash
-
-# Add the official TinyGo to the front of the PATH
+# USB install: bootloader, empty boot state and firmware in slot A.
+# Do not use "tinygo flash" any more: it would overwrite the bootloader.
+# Usage: ./flash-esp32.sh [port] [version]
+set -e
+cd "$(dirname "$0")"
 export PATH="$HOME/.local/tinygo/bin:$PATH"
+PORT="${1:-/dev/ttyUSB0}"
+VERSION="${2:-0}"
+ESPTOOL="${ESPTOOL:-esptool}" # pip install esptool
 
-TARGET_PORT="${1:-/dev/ttyUSB0}"
-
-# TinyGo 0.45.0 requires a specific board target. 
-# 'esp32-coreboard-v2' is the standard for generic ESP32 dev boards.
-TARGET_BOARD="esp32-coreboard-v2"
-
-echo "🔧 Using Go: $(go version)"
-echo "🔧 Using TinyGo: $(tinygo version)"
-echo "🚀 Flashing to $TARGET_BOARD on $TARGET_PORT..."
-
-tinygo flash -target="$TARGET_BOARD" -port="$TARGET_PORT" ./main.go
-
-if [ $? -eq 0 ]; then
-    echo ""
-    echo "✅ Flash successful!"
-    echo "You can now run: tinygo monitor -port=$TARGET_PORT"
-else
-    echo "❌ Flash failed."
-    echo "💡 Tip: Run 'tinygo targets | grep esp32' to see other available board targets."
-fi
+./build.sh "$VERSION"
+env -u OTA_PRIVATE_KEY go run ./tools/ota release -bin build/app.bin -elf build/app.elf -version "$VERSION" -o build/dist
+head -c 8192 /dev/zero | tr '\0' '\377' > build/blank-state.bin
+"$ESPTOOL" --chip esp32 --port "$PORT" --baud 460800 write-flash \
+    0x1000 bootloader/bootloader.bin \
+    0x8000 build/blank-state.bin \
+    0x11000 build/dist/app-a.bin
+echo "Done. Serial log: tinygo monitor -port=$PORT"
