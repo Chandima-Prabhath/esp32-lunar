@@ -132,43 +132,28 @@ func Check(fetch Fetcher, current uint32) error {
 	if publicKey == [ed25519.PublicKeySize]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
-	println("OTA: fetching manifest")
-	var rawBuf [256]byte
-	rawLen, err := fetchSmall(fetch, "latest/manifest.txt", rawBuf[:])
+	println("OTA: fetching signed metadata in one request")
+	var bundle [2 + 256 + ed25519.SignatureSize*2]byte
+	bundleLen, err := fetchSmall(fetch, "latest/metadata.bin", bundle[:])
 	if err != nil {
 		return err
 	}
-	println("OTA: fetching signature")
-	var sigText [130]byte
-	sigLen, err := fetchSmall(fetch, "latest/manifest.sig", sigText[:])
-	if err != nil {
-		return err
+	if bundleLen < 2+1+ed25519.SignatureSize*2 {
+		return errors.New("OTA metadata bundle is truncated")
 	}
-	sigBytes := sigText[:sigLen]
-	for len(sigBytes) > 0 {
-		c := sigBytes[len(sigBytes)-1]
-		if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
-			break
-		}
-		sigBytes = sigBytes[:len(sigBytes)-1]
+	rawLen := int(bundle[0]) | int(bundle[1])<<8
+	if rawLen == 0 || rawLen > 256 || bundleLen != 2+rawLen+ed25519.SignatureSize*2 {
+		return errors.New("OTA metadata bundle has an invalid length")
 	}
-	for len(sigBytes) > 0 {
-		c := sigBytes[0]
-		if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
-			break
-		}
-		sigBytes = sigBytes[1:]
-	}
+	rawManifest := bundle[2 : 2+rawLen]
+	sigText := bundle[2+rawLen : bundleLen]
 	println("OTA: verifying signature")
 	var sig [ed25519.SignatureSize]byte
-	if len(sigBytes) != ed25519.SignatureSize*2 {
-		return errors.New("manifest signature has an invalid length")
-	}
-	if _, err := hex.Decode(sig[:], sigBytes); err != nil ||
-		!ed25519.Verify(publicKey[:], rawBuf[:rawLen], sig[:]) {
+	if _, err := hex.Decode(sig[:], sigText); err != nil ||
+		!ed25519.Verify(publicKey[:], rawManifest, sig[:]) {
 		return errors.New("manifest signature is not valid")
 	}
-	m, err := parseManifest(rawBuf[:rawLen])
+	m, err := parseManifest(rawManifest)
 	if err != nil {
 		return err
 	}
