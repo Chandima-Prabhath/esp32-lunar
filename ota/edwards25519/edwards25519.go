@@ -849,12 +849,12 @@ func slide(r *[256]int8, a *[32]byte) {
 
 	for i := range r {
 		if r[i] != 0 {
-			for b := 1; b <= 6 && i+b < 256; b++ {
+			for b := 1; b <= 2 && i+b < 256; b++ {
 				if r[i+b] != 0 {
-					if r[i]+(r[i+b]<<uint(b)) <= 15 {
+					if r[i]+(r[i+b]<<uint(b)) <= 7 {
 						r[i] += r[i+b] << uint(b)
 						r[i+b] = 0
-					} else if r[i]-(r[i+b]<<uint(b)) >= -15 {
+					} else if r[i]-(r[i+b]<<uint(b)) >= -7 {
 						r[i] -= r[i+b] << uint(b)
 						for k := i + b; k < 256; k++ {
 							if r[k] == 0 {
@@ -878,7 +878,7 @@ func slide(r *[256]int8, a *[32]byte) {
 // B is the Ed25519 base point (x,4/5) with x positive.
 func GeDoubleScalarMultVartime(r *ProjectiveGroupElement, a *[32]byte, A *ExtendedGroupElement, b *[32]byte) {
 	var aSlide, bSlide [256]int8
-	var Ai [8]CachedGroupElement // A,3A,5A,7A,9A,11A,13A,15A
+	var Ai [4]CachedGroupElement // A,3A,5A,7A
 	var t CompletedGroupElement
 	var u, A2 ExtendedGroupElement
 	var i int
@@ -890,7 +890,7 @@ func GeDoubleScalarMultVartime(r *ProjectiveGroupElement, a *[32]byte, A *Extend
 	A.Double(&t)
 	t.ToExtended(&A2)
 
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 3; i++ {
 		geAdd(&t, &A2, &Ai[i])
 		t.ToExtended(&u)
 		u.ToCached(&Ai[i+1])

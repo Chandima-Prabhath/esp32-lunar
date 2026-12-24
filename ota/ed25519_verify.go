@@ -9,7 +9,7 @@
 package ota
 
 import (
-	"crypto/sha512"
+	"esp32-wifi/ota/sha512"
 
 	"esp32-wifi/ota/edwards25519"
 )
