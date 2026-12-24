@@ -10,15 +10,14 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
-
+	
 	"esp32-wifi/ota"
 )
 
 const (
 	// Addr is the board's address on its own setup network.
 	Addr = "192.168.4.1"
-	// DefaultURL pre-fills the update server field.
+	// DefaultURL is the firmware-managed update relay address.
 	DefaultURL = "http://esp32-lunar.princehans-private.workers.dev"
 )
 
@@ -46,7 +45,7 @@ func form(c ota.Config, problem string) string {
 <label for="p">Wi-Fi password</label>
 <input id="p" name="password" type="password" maxlength="64">
 <p>Leave empty for an open network, or to keep the saved password.</p>
-<<button>Save and restart</button></form></main></body></html>`
+<button>Save and restart</button></form></main></body></html>`
 }
 
 // settings checks the submitted form against the current settings.
