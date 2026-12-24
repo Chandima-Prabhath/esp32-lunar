@@ -88,25 +88,37 @@ func main() {
 	println("Connected!")
 	heapReport("after NetConnect")
 
-	// Put your application here, in its own goroutine.
-	println("Starting application goroutine")
-	go app()
-	heapReport("after app goroutine")
+	// The application runs on the foreground task. It must return promptly;
+	// the loop below calls it repeatedly without allocating another task stack.
+	appInit()
 
 	current, _ := strconv.ParseUint(version, 10, 32)
 	println("Creating OTA HTTP fetcher")
 	fetch := httpFetcher(cfg.URL)
 	heapReport("after OTA HTTP fetcher")
+
+	// Check immediately on boot, then periodically. Application callbacks run
+	// between checks; an OTA check itself is synchronous and temporarily pauses
+	// appLoop while network and flash maintenance are in progress.
+	nextCheck := time.Now()
 	for {
-		wait := checkEvery
-		// Restart if a network operation hangs for too long.
-		stuck := time.AfterFunc(10*time.Minute, machine.CPUReset)
-		if err := ota.Check(fetch, uint32(current)); err != nil {
-			println("ota:", err.Error())
-			wait = 15 * time.Second
+		appLoop()
+
+		if !time.Now().Before(nextCheck) {
+			wait := checkEvery
+			// Restart if a network operation hangs for too long.
+			stuck := time.AfterFunc(10*time.Minute, machine.CPUReset)
+			if err := ota.Check(fetch, uint32(current)); err != nil {
+				println("ota:", err.Error())
+				wait = 15 * time.Second
+			}
+			stuck.Stop()
+			nextCheck = time.Now().Add(wait)
 		}
-		stuck.Stop()
-		time.Sleep(wait)
+
+		// Sleep yields to TinyGo's cooperative scheduler and bounds the
+		// application callback rate without creating another goroutine.
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -178,11 +190,24 @@ func takeSetupRequest() bool {
 	return wanted
 }
 
-func app() {
-	for {
-		println("Still alive and connected! version", version)
-		time.Sleep(5 * time.Second)
+// appInit is called once after Wi-Fi is connected. Initialize application
+// state here; do not start a goroutine.
+var appNextLog time.Time
+
+func appInit() {
+	appNextLog = time.Now()
+}
+
+// appLoop is called repeatedly from the foreground loop. Keep each call
+// short and non-blocking: preserve state between calls instead of sleeping,
+// waiting for network I/O, or running an infinite loop. This keeps OTA
+// maintenance schedulable without a second goroutine stack.
+func appLoop() {
+	if time.Now().Before(appNextLog) {
+		return
 	}
+	println("Application running; firmware version", version)
+	appNextLog = time.Now().Add(5 * time.Second)
 }
 
 // connBody couples an HTTP response body to the TCP connection carrying it.
