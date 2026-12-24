@@ -16,9 +16,6 @@ import (
 	"time"
 )
 
-// Fetcher opens one file below the update URL, for example "latest/manifest.txt".
-type Fetcher func(path string) (io.ReadCloser, error)
-
 // How long a freshly installed image has to call Confirm.
 const confirmTimeoutMillis = 120_000
 
