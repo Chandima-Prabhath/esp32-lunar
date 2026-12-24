@@ -216,6 +216,9 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 		}
 		off += uint32(n)
 	}
+	if err := r.Close(); err != nil {
+		return err
+	}
 
 	// Hash what is really in flash, not what arrived over the network.
 	h := sha256.New()
@@ -226,7 +229,8 @@ func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
 		}
 		h.Write(chunk[:n])
 	}
-	if !bytes.Equal(h.Sum(nil), m.sum[slot][:]) {
+	var digest [sha256.Size]byte
+	if !bytes.Equal(h.Sum(digest[:0]), m.sum[slot][:]) {
 		return errors.New("downloaded image does not match the signed hash")
 	}
 
