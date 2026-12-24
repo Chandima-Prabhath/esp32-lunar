@@ -228,5 +228,5 @@ func release(args []string) error {
 		return errors.New("OTA_PRIVATE_KEY does not match ota/pubkey.go")
 	}
 	sig := ed25519.Sign(priv, []byte(manifest))
-	return os.WriteFile(filepath.Join(*dir, "manifest.sig"), []byte(hex.EncodeToString(sig)+"\n"), 0o644)
+	return os.WriteFile(filepath.Join(*dir, "manifest.sig"), []byte(hex.EncodeToString(sig)), 0o644)
 }
