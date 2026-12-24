@@ -285,10 +285,13 @@ func httpFetcher(base string) ota.Fetcher {
 		if port == "" {
 			port = "80"
 		}
+		println("HTTP fetch: before TCP dial")
 		conn, err := net.Dial("tcp", net.JoinHostPort(u.Hostname(), port))
 		if err != nil {
+			println("HTTP fetch: TCP dial failed")
 			return nil, err
 		}
+		println("HTTP fetch: TCP connected")
 		fail := func(err error) (io.ReadCloser, error) {
 			_ = conn.Close()
 			return nil, err
