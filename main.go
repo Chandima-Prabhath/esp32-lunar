@@ -1,6 +1,7 @@
 package main
 
 import (
+	"device/esp"
 	"fmt"
 	"io"
 	"machine"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"esp32-wifi/ota"
+	"esp32-wifi/portal"
 
 	"tinygo.org/x/drivers/netdev"
 	nl "tinygo.org/x/drivers/netlink"
@@ -29,7 +31,20 @@ func main() {
 	println("Firmware version", version)
 
 	cfg, err := ota.LoadConfig()
-	if err != nil {
+	// A new image on trial must not wait for a person: it restarts instead,
+	// and the bootloader rolls it back.
+	if !ota.Trying() {
+		switch {
+		case err != nil:
+			setup(cfg, 0)
+		case takeSetupRequest():
+			// Wi-Fi failed last time. Give up after a while and retry, in case
+			// the router was only off.
+			setup(cfg, 5*time.Minute)
+		case buttonPressed():
+			setup(cfg, 10*time.Minute)
+		}
+	} else if err != nil {
 		failure("Config: " + err.Error())
 	}
 
@@ -39,7 +54,11 @@ func main() {
 
 	println("Connecting to", cfg.SSID, "...")
 	if err := link.NetConnect(&nl.ConnectParams{Ssid: cfg.SSID, Passphrase: cfg.Password}); err != nil {
-		failure("Wi-Fi connect failed: " + err.Error())
+		println("Wi-Fi connect failed:", err.Error())
+		if !ota.Trying() {
+			requestSetup()
+		}
+		machine.CPUReset()
 	}
 	println("Connected!")
 
@@ -59,6 +78,40 @@ func main() {
 		stuck.Stop()
 		time.Sleep(wait)
 	}
+}
+
+// setup runs the captive portal, then restarts the board.
+func setup(cfg ota.Config, timeout time.Duration) {
+	if err := portal.Run(cfg, timeout); err != nil {
+		failure("Setup network: " + err.Error())
+	}
+	machine.CPUReset()
+}
+
+// buttonPressed gives three seconds to press BOOT to change the settings.
+// (Holding it during reset would start the ROM's USB download mode instead.)
+func buttonPressed() bool {
+	button := machine.GPIO0
+	button.Configure(machine.PinConfig{Mode: machine.PinInputPullup})
+	println("Press BOOT now to open Wi-Fi setup")
+	for range 30 {
+		if !button.Get() {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
+// An RTC register keeps its value across a software restart.
+const setupMagic = 0x53455455
+
+func requestSetup() { esp.RTC_CNTL.STORE0.Set(setupMagic) }
+
+func takeSetupRequest() bool {
+	wanted := esp.RTC_CNTL.STORE0.Get() == setupMagic
+	esp.RTC_CNTL.STORE0.Set(0)
+	return wanted
 }
 
 func app() {

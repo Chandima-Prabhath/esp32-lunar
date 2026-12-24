@@ -7,4 +7,4 @@ require (
 	tinygo.org/x/espradio v0.6.0
 )
 
-require github.com/soypat/lneto v0.4.0 // indirect
+require github.com/soypat/lneto v0.4.0
