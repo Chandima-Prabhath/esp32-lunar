@@ -39,7 +39,7 @@ Every firmware build and bootloader is built for one explicit board profile. The
 
 The generic board ID is a development-only identity, not a future production board identity. A production PCB must receive its own board ID even if it uses the same MCU.
 
-The canonical source is `boards/<board-id>/firmware-profile.json`. `go run ./tools/board generate` produces `ota/board_profile_esp32.go`, `bootloader/board_profile.h`, and the board's `flash-layout.env` (including the TinyGo target). CI regenerates and compares all three so application, bootloader, release tooling, and USB flashing cannot drift. Release tooling reads the same JSON profile directly. The current implementation reads the ESP32 package and silicon revision from eFuses. Its 4 MiB flash capacity is a verified board-profile value from read-only esptool discovery, not a live runtime JEDEC probe; this limitation must be closed or the flash component fixed by a verified production BOM before stable manufacturing releases.
+The canonical source is `boards/<board-id>/firmware-profile.json` (schema version 2). Each profile has an explicit `platform` (`esp32` or `esp32s3`) independent of the MCU family/variant identity. Generated Go, C, and shell outputs carry that platform selection. The current build and flash scripts intentionally fail closed for `esp32s3` until its application, bootloader, and emulator backends are implemented. `go run ./tools/board generate` produces `ota/board_profile_esp32.go`, `bootloader/board_profile.h`, and the board's `flash-layout.env` (including the TinyGo target). CI regenerates and compares all three so application, bootloader, release tooling, and USB flashing cannot drift. Release tooling reads the same JSON profile directly. The current classic ESP32 implementation reads the ESP32 package and silicon revision from eFuses. The S3 enum is currently a host-side descriptor/profile capability only; it does not claim an S3 runtime detector or bootloader exists. Its 4 MiB flash capacity is a verified board-profile value from read-only esptool discovery, not a live runtime JEDEC probe; this limitation must be closed or the flash component fixed by a verified production BOM before stable manufacturing releases.
 
 A board ID is a declared board identity, not proof that a particular PCB was physically manufactured correctly. GPIO/electrical verification remains a manufacturing and hardware-test responsibility.
 
@@ -100,8 +100,8 @@ The descriptor is exactly **192 bytes**. All integers are little-endian. Offsets
 | 10 | 2 | hardware revision maximum | Inclusive; must be >= minimum |
 | 12 | 2 | required bootloader ABI | Exact match |
 | 14 | 1 | release channel | 1 = stable, 2 = development |
-| 15 | 1 | MCU family | 1 = ESP32 |
-| 16 | 2 | MCU variant | 1 = ESP32-D0WD-V3 |
+| 15 | 1 | MCU family | 1 = classic ESP32; 2 = ESP32-S3 |
+| 16 | 2 | MCU variant | 1 = ESP32-D0WD-V3 (family 1); 2 = ESP32-S3R8 (family 2) |
 | 18 | 2 | MCU silicon revision minimum | Inclusive; major × 100 + minor |
 | 20 | 2 | MCU silicon revision maximum | Inclusive; must be >= minimum |
 | 22 | 24 | product ID | Fixed ASCII field |
@@ -116,7 +116,7 @@ The descriptor is exactly **192 bytes**. All integers are little-endian. Offsets
 
 Fixed ASCII identifiers are lowercase [a-z0-9-], non-empty, NUL-terminated when shorter than the field, and zero-filled after the first NUL. A field that fills its entire width need not contain a NUL. Any non-ASCII byte, uppercase character, invalid character, empty value, or non-zero byte after a NUL is rejected.
 
-The current prototype uses product ID moonlamp, board ID generic-esp32-devkit-30pin, flash-layout ID lunar-esp32-ab-v1, hardware revision 0 (explicitly development/unknown), MCU family 1, MCU variant 1, and MCU silicon revision 301 (v3.1). Stable production releases must not target hardware revision 0.
+The current prototype uses product ID moonlamp, board ID generic-esp32-devkit-30pin, flash-layout ID lunar-esp32-ab-v1, hardware revision 0 (explicitly development/unknown), MCU family 1, MCU variant 1, and MCU silicon revision 301 (v3.1). The second registered identity is family 2 / variant 2 for the ESP32-S3R8 candidate. Variant identifiers are validated together with their family; an ID from one family is never treated as a wildcard for another. Stable production releases must not target hardware revision 0.
 
 The complete metadata object is exactly **268 bytes**: 8-byte magic, 2-byte envelope version, 2-byte descriptor length, 192-byte descriptor, and 64-byte raw Ed25519 signature. Envelope version must equal 2. The signature is Ed25519 over the exact domain-separation bytes followed by the 192 descriptor bytes. No variable-length or trailing data is accepted.
 
