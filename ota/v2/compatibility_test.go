@@ -13,6 +13,7 @@ func matchingDevice(t *testing.T, d Descriptor) DeviceIdentity {
 	device.HardwareRevision = 0
 	device.MCUFamily = d.MCUFamily
 	device.MCUVariant = d.MCUVariant
+	device.MCURevision = d.MCURevisionMin
 	device.FlashCapacityBytes = d.MinimumFlashBytes
 	device.FlashLayoutID = d.FlashLayoutID
 	device.BootloaderABI = d.RequiredBootloaderABI
@@ -42,6 +43,7 @@ func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
 		{"hardware below minimum", func(v *DeviceIdentity) { v.HardwareRevision = 0 }},
 		{"MCU family", func(v *DeviceIdentity) { v.MCUFamily++ }},
 		{"MCU variant", func(v *DeviceIdentity) { v.MCUVariant++ }},
+		{"MCU revision below minimum", func(v *DeviceIdentity) { v.MCURevision-- }},
 		{"insufficient flash", func(v *DeviceIdentity) { v.FlashCapacityBytes-- }},
 		{"flash layout", func(v *DeviceIdentity) { v.FlashLayoutID[0] ^= 1 }},
 		{"bootloader ABI", func(v *DeviceIdentity) { v.BootloaderABI++ }},
