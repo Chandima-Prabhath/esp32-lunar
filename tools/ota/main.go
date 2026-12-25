@@ -15,6 +15,8 @@ import (
 	"hash/crc32"
 	"os"
 	"strings"
+
+	fwota "esp32-wifi/ota/v2"
 )
 
 func main() {
