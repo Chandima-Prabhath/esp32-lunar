@@ -16,6 +16,7 @@ struct boot_image_identity {
     uint16_t hardware_revision_max;
     uint8_t mcu_family;
     uint16_t mcu_variant;
+    uint16_t detected_mcu_variant;
     uint16_t mcu_revision;
     uint16_t mcu_revision_min;
     uint16_t mcu_revision_max;
