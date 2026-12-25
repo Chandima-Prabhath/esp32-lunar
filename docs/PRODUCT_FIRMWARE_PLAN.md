@@ -72,7 +72,7 @@ Introduce this structure incrementally; do not move working code simply for cosm
 └── .github/workflows/      # Build/test/release matrix
 ```
 
-This is a target structure, not a one-shot refactor. Keep the existing project compiling and keep the current bootloader stable while extracting responsibilities in small, testable steps.
+This is a target structure, not a one-shot cosmetic refactor. Keep the project compiling while extracting responsibilities in small, testable steps. The prototype OTA/bootloader contract is explicitly being replaced by OTA v2 because no production devices exist.
 
 ### 2.3 Keep shared code genuinely portable
 
@@ -126,11 +126,11 @@ Do not trust a board ID supplied by an unauthenticated customer portal or ordina
 
 ## 4. Signed OTA compatibility and release routing
 
-### 4.1 Extend the signed manifest
+### 4.1 Replace the prototype manifest with OTA v2
 
-The current signed manifest contains the version, two slot image sizes, and SHA-256 hashes. Extend it through a versioned format with target compatibility fields. The signature must cover every compatibility field and every artifact hash.
+The current five-field text manifest is prototype-only and will be removed. OTA v2 uses the fixed-layout binary descriptor and single-object metadata envelope defined in [HARDWARE_COMPATIBILITY.md](HARDWARE_COMPATIBILITY.md). The signature covers every compatibility field, release channel, version, artifact size, and artifact hash.
 
-The conceptual manifest should include:
+The OTA v2 descriptor includes:
 
 - Product ID.
 - Board ID or explicit compatible board IDs/ranges.
@@ -141,7 +141,7 @@ The conceptual manifest should include:
 - Artifact size and SHA-256 for each image/slot as applicable.
 - Manifest schema version and release channel.
 
-Do not silently reinterpret the existing five-field manifest. Add a new schema/version and preserve a deliberate migration path for already-flashed classic ESP32 devices. Unknown fields, duplicate fields, unsupported schema versions, malformed values, and missing required fields must fail closed.
+Do not implement a legacy parser, dual-format mode, or prototype-state migration. The current development unit will be reinstalled over USB after the complete OTA v2 stack is tested. Unknown schema versions, malformed values, unsupported identifiers, and invalid lengths fail closed.
 
 ### 4.2 Server-side routing and device-side enforcement
 
@@ -183,7 +183,7 @@ Each artifact is built with its own target compiler settings, linker layout, boo
 
 The bootloader is platform-specific and is part of the trusted computing base.
 
-- Keep the existing classic ESP32 bootloader and A/B layout stable while compatibility support is added.
+- Replace the prototype bootloader contract with the OTA v2 bootloader and explicitly version its ABI and boot-state format.
 - Define a bootloader ABI so an application can declare which bootloader contract it needs.
 - Bootloader verifies image structure, target identity, slot bounds, and integrity before jumping to an image.
 - Application OTA validation and bootloader validation are independent layers. The bootloader must not assume the application already checked compatibility.
@@ -272,7 +272,7 @@ Manufacturing tools should validate the exact board/MCU/flash target before writ
 
 ## 10. Implementation roadmap
 
-Work in small increments on `dev`. Every stage must keep the existing classic ESP32 build and OTA path working unless a deliberate migration stage says otherwise.
+Work in small, independently tested increments on `dev`. The current prototype OTA path is not a compatibility constraint; the new OTA v2 stack must be complete and tested before the development ESP32 is reinstalled over USB.
 
 ### Phase 0 — Establish branch/release discipline
 
@@ -284,27 +284,28 @@ Work in small increments on `dev`. Every stage must keep the existing classic ES
 ### Phase 1 — Inventory and compatibility specification
 
 - [x] Record the current ESP32 chip, generic 30-pin development-board class, TinyGo target, 4 MiB flash, partition map, bootloader ABI, and image layout as candidate MCU/board profiles. Exact vendor/model, PCB revision, GPIO map, and crystal marking remain unverified.
-- [ ] Document current manifest, metadata bundle, relay contract, signing keys, and boot state format.
-- [ ] Define the versioned hardware identity and manifest schema.
-- [ ] Define fail-closed compatibility rules and compatibility test cases.
-- [ ] Preserve backward compatibility for already-deployed classic ESP32 units or provide a safe, explicit migration/reflash plan.
+- [x] Document the prototype manifest, metadata bundle, relay contract, signing-key responsibilities, and boot-state format as part of the replacement design.
+- [x] Define the OTA v2 hardware identity, binary descriptor, metadata envelope, and bootloader image descriptor in `HARDWARE_COMPATIBILITY.md`.
+- [ ] Freeze exact binary field offsets/widths and publish golden vectors.
+- [ ] Implement fail-closed compatibility rules and compatibility test cases.
+- [x] Decide on a clean USB reinstallation; no legacy OTA or boot-state migration will be supported.
 
 ### Phase 2 — Host-testable compatibility layer
 
-- [ ] Add portable identity types and strict parsers.
+- [ ] Add shared OTA v2 descriptor types, encoder/decoder, and strict validation.
 - [ ] Add host tests for matching and mismatching product, board, MCU, revision, flash size/layout, and bootloader ABI.
-- [ ] Add malformed, duplicate, missing, unknown-schema and overflow tests.
-- [ ] Add manifest signing/verification tests proving compatibility fields are signed.
+- [ ] Add malformed magic/length/schema/enum/padding/reserved-byte and overflow tests.
+- [ ] Add metadata envelope and Ed25519 tests proving every compatibility field and artifact digest is signed.
 - [ ] Add release-tool validation so incompatible or incomplete metadata cannot be published.
 
 ### Phase 3 — Classic ESP32 enforcement
 
-- [ ] Add runtime chip/flash identification for the current classic ESP32 target.
+- [ ] Add runtime chip/flash identification and cross-check against the compiled board profile.
 - [ ] Compile the classic board identity and flash-layout ID into its firmware.
 - [ ] Check identity before any erase in OTA.
-- [ ] Add bootloader-side independent target/image checks.
+- [ ] Add bootloader-side image-descriptor, board identity, layout, ABI, flash-capacity and segment-bound checks before copying any segment.
 - [ ] Add tests for wrong-target image rejection and unchanged active slot.
-- [ ] Verify existing classic ESP32 A/B install, confirmation and rollback on physical hardware.
+- [ ] Verify OTA v2 A/B install, confirmation, rollback and USB recovery on the development ESP32 after the new stack passes automated checks.
 
 ### Phase 4 — Build and release matrix
 
