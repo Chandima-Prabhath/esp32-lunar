@@ -196,3 +196,54 @@ Required change:
 ## 6. Audit limitations
 
 This audit is based on source files on the `dev` branch at the time of writing. It does not certify external toolchain or emulator support for ESP32-S3, and it does not replace an authoritative review of Espressif's S3 technical reference manual, ROM API, boot process, or the exact pinned TinyGo target implementation. Those are explicit research tasks in the next milestone.
+
+
+## 7. Pinned toolchain and emulator research (2026-12-25)
+
+The following details were verified against the exact pinned versions and official project sources:
+
+### TinyGo v0.45.0
+
+- The exact board target exists as `targets/esp32s3-n16r8-devkit.json`.
+- It inherits `esp32s3`, adds build tags `esp32s3_n16r8_devkit` and `machine.psram`, and sets `__psram_size=8M`.
+- The underlying `esp32s3` target uses the `esp32s3` and `esp` build tags, an S3-specific linker script, S3 startup/interrupt assembly, and the `esp32s3` binary format.
+- The board mapping file is `src/machine/board_esp32s3-n16r8-devkit.go`, guarded by `esp32s3_n16r8_devkit`. It documents the ESP32-S3-WROOM-1-N16R8 pin mapping and identifies GPIO35-37 as connected to octal PSRAM.
+- The S3 target's build tags do **not** include the classic `esp32` tag.
+
+Sources:
+- [TinyGo v0.45.0 S3 N16R8 target](https://github.com/tinygo-org/tinygo/blob/v0.45.0/targets/esp32s3-n16r8-devkit.json)
+- [TinyGo v0.45.0 ESP32-S3 base target](https://github.com/tinygo-org/tinygo/blob/v0.45.0/targets/esp32s3.json)
+- [TinyGo v0.45.0 board mapping](https://github.com/tinygo-org/tinygo/blob/v0.45.0/src/machine/board_esp32s3-n16r8-devkit.go)
+- [TinyGo v0.45.0 Octal PSRAM implementation](https://github.com/tinygo-org/tinygo/blob/v0.45.0/src/runtime/psram_esp32s3.go)
+
+Repository impact:
+- Current `ota/flash_esp32.go`, `ota/update.go`, and `portal/radio.go` are explicitly guarded by `//go:build esp32`. They will not be selected by the pinned S3 target.
+- The application currently has no explicit shared `esp` abstraction that makes those three implementations automatically portable.
+- The target already contains a board mapping, so the Moon Lamp board profile should select the official TinyGo target rather than inventing a custom pin map. Do not assume its onboard WS2812 LED is the Moon Lamp output.
+
+### Espressif esp-emu v1.6.0
+
+The exact pinned emulator release lists ESP32-S3 as supported. Its README states that it boots the real chip ROM and bootloader. The v1.6.0 getting-started guide lists `esp32s3` as a valid `--chip` and ESP32-S3 revision 0 as the bundled ROM revision.
+
+- [esp-emu v1.6.0 README and supported-chip table](https://github.com/espressif/esp-emulator/blob/v1.6.0/README.md)
+- [esp-emu v1.6.0 getting-started and CLI options](https://github.com/espressif/esp-emulator/blob/v1.6.0/docs/guides/GETTING-STARTED.md)
+
+This supports a real ROM-to-application S3 emulation test. It does not prove that all peripherals or the exact N16R8 flash/PSRAM setup are already configured in our runner. Those must be tested explicitly.
+
+### Official board specification
+
+Espressif's current DevKitC-1 documentation lists the exact N16R8 ordering code with an ESP32-S3-WROOM-1 module, 16 MB flash, 8 MB PSRAM, and onboard PCB antenna.
+
+- [Espressif ESP32-S3-DevKitC-1 v1.1 user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)
+
+These are published board specifications, not physical observations of the user's unit. Record the actual chip revision, JEDEC flash ID/capacity, PSRAM bring-up result, crystal and board revision only after physical discovery.
+
+### Consequence for implementation
+
+The S3 path is technically feasible with the pinned TinyGo and emulator versions. The next engineering work should therefore focus on:
+1. making the profile/generator select the exact `esp32s3-n16r8-devkit` target and an explicit S3 platform;
+2. separating files guarded by `esp32` from common code and S3-specific implementations;
+3. extracting the classic bootloader backend without changing its behavior;
+4. building the S3 bootloader backend and testing it with `esp-emu --chip esp32s3`.
+
+No S3 bootloader or application backend is implemented by this research update.
