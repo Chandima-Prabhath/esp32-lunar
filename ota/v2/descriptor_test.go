@@ -2,6 +2,7 @@ package v2
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/binary"
 	"testing"
 )
@@ -172,5 +173,33 @@ func TestEncodeIDRejectsInvalidValues(t *testing.T) {
 	var dst [8]byte
 	if !EncodeID(dst[:], "abc-123") || string(dst[:7]) != "abc-123" || dst[7] != 0 {
 		t.Fatal("valid identifier was not zero-padded")
+	}
+}
+
+func TestSigningPayloadAuthenticatesCanonicalDescriptor(t *testing.T) {
+	d := testDescriptor(t)
+	payload, err := SigningPayload(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(payload[:], []byte(SignatureDomain)) {
+		t.Fatal("signature payload is missing its domain separator")
+	}
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = byte(i + 1)
+	}
+	privateKey := ed25519.NewKeyFromSeed(seed)
+	signature := ed25519.Sign(privateKey, payload[:])
+	if !ed25519.Verify(privateKey.Public().(ed25519.PublicKey), payload[:], signature) {
+		t.Fatal("signature over canonical descriptor did not verify")
+	}
+	d.BoardID[0] ^= 1
+	tampered, err := SigningPayload(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ed25519.Verify(privateKey.Public().(ed25519.PublicKey), tampered[:], signature) {
+		t.Fatal("signature remained valid after changing board identity")
 	}
 }
