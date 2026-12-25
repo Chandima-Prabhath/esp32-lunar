@@ -273,9 +273,10 @@ jobs:
             --flash-capacity 0x1000000 --output-dir "$RUNNER_TEMP/esp32s3-app-target"
           export MCU_PLATFORM=esp32s3
           export TINYGO_TARGET="$RUNNER_TEMP/esp32s3-app-target/target.json"
+          export BUILD_OUTPUT_DIR=build-esp32s3
           ./build.sh "${{ github.run_number }}"
           python3 tools/esp32s3/inspect_elf.py \
-            build/app.elf build/app.bin \
+            build-esp32s3/app.elf build-esp32s3/app.bin \
             --flash-data-offset 0x400000 --flash-data-size 0x400000 \
             --allow-unused-flash-data-symbols
       - name: Install ESP32 emulator and esptool
