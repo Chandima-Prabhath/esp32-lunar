@@ -35,7 +35,7 @@ func generateProfile(args []string) error {
 	}
 	if *cOut == "" {
 		if profile.Platform == "esp32" {
-			*cOut = "bootloader/board_profile.h"
+			*cOut = "bootloader/platform/esp32/board_profile.h"
 		} else {
 			*cOut = filepath.Join("bootloader", "platform", profile.Platform, "board_profile.h")
 		}
