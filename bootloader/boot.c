@@ -1,8 +1,5 @@
-// Second stage bootloader for TinyGo A/B OTA on the classic ESP32.
-//
-// The mask ROM loads this from flash offset 0x1000. It picks a firmware slot
-// using the boot state, copies that image's RAM segments into place and jumps
-// to it. TinyGo's own startup code then maps the flash-resident parts.
+// Second-stage bootloader for the Moon Lamp OTA v2 A/B layout.
+// The candidate image is fully checked before any segment is copied to RAM.
 #include <stdint.h>
 #include "layout.h"
 
@@ -12,14 +9,38 @@
 #define rom_erase ROM(int, 0x40062ccc, uint32_t)
 #define rom_printf ROM(int, 0x40007d54, const char *, ...)
 #define rom_uart_flush ROM(void, 0x40009258, uint8_t)
-#define rom_reset ROM(void, 0x4000824c, void)
 
 #define REG(a) (*(volatile uint32_t *)(a))
+#define IMAGE_DESCRIPTOR_SIZE 128u
+#define IMAGE_DESCRIPTOR_OFFSET 24u
+#define IMAGE_SEGMENTS_OFFSET (IMAGE_DESCRIPTOR_OFFSET + IMAGE_DESCRIPTOR_SIZE)
+
+static uint32_t chip_revision(void) {
+    uint32_t word3 = REG(0x3FF5A00C);
+    uint32_t word5 = REG(0x3FF5A014);
+    uint32_t syscon_date = REG(0x3FF6607C);
+    uint32_t rev_bits = (((syscon_date >> 31) & 1u) << 2) |
+        (((word5 >> 20) & 1u) << 1) | ((word3 >> 15) & 1u);
+    uint32_t major;
+    switch (rev_bits) {
+    case 0: major = 0; break;
+    case 1: major = 1; break;
+    case 3: major = 2; break;
+    case 7: major = 3; break;
+    default: return 0;
+    }
+    return major * 100u + ((word5 >> 24) & 3u);
+}
+
+static uint32_t chip_variant(void) {
+    uint32_t package_id = (REG(0x3FF5A00C) >> 9) & 7u;
+    return package_id == 1u ? 1u : 0u;
+}
 
 static void disable_watchdogs(void) {
-    REG(0x3FF480A4) = 0x50D83AA1; // RTC WDT unlock
+    REG(0x3FF480A4) = 0x50D83AA1;
     REG(0x3FF4808C) = 0;
-    REG(0x3FF5F064) = 0x50D83AA1; // TIMG0 WDT unlock
+    REG(0x3FF5F064) = 0x50D83AA1;
     REG(0x3FF5F048) = 0;
 }
 
@@ -27,52 +48,178 @@ static int in_range(uint32_t a, uint32_t n, uint32_t lo, uint32_t hi) {
     return a >= lo && a < hi && n <= hi - a;
 }
 
-// Loads the image at base. Returns its entry point, or 0 if it is not valid.
-static uint32_t load_image(uint32_t base) {
-    static uint32_t buf[256];
-    uint32_t hdr[6];
-    if (rom_read(base, hdr, sizeof hdr) != 0) return 0;
-    uint32_t count = (hdr[0] >> 8) & 0xff;
-    if ((hdr[0] & 0xff) != 0xE9 || count == 0 || count > 16) return 0;
-    uint32_t entry = hdr[1];
-    uint32_t off = base + 24;
+static uint32_t read_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+        ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint16_t read_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t crc32_ieee(const uint8_t *data, uint32_t len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (uint32_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+static int id_matches(const uint8_t *field, uint32_t width, const char *expected) {
+    uint32_t i = 0;
+    while (i < width && expected[i] != 0) {
+        if (field[i] != (uint8_t)expected[i]) return 0;
+        i++;
+    }
+    if (i == width) return expected[i] == 0;
+    for (; i < width; i++) if (field[i] != 0) return 0;
+    return 1;
+}
+
+static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
+    uint8_t d[IMAGE_DESCRIPTOR_SIZE];
+    static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
+    if (rom_read(base + IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, sizeof d) != 0) return 0;
+    for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
+    if (read_le16(d + 8) != 1u || read_le16(d + 10) != IMAGE_DESCRIPTOR_SIZE) return 0;
+    if (read_le32(d + 118) != crc32_ieee(d, 118)) return 0;
+    for (uint32_t i = 122; i < IMAGE_DESCRIPTOR_SIZE; i++) if (d[i] != 0) return 0;
+
+    uint32_t firmware_version = read_le32(d + 12);
+    uint16_t hw_min = read_le16(d + 16);
+    uint16_t hw_max = read_le16(d + 18);
+    uint16_t boot_abi = read_le16(d + 20);
+    uint8_t mcu_family = d[22];
+    uint16_t mcu_variant = read_le16(d + 23);
+    uint16_t mcu_rev_min = read_le16(d + 25);
+    uint16_t mcu_rev_max = read_le16(d + 27);
+    uint8_t channel = d[29];
+    uint32_t minimum_flash = read_le32(d + 110);
+    uint32_t image_size = read_le32(d + 114);
+    uint32_t actual_mcu_revision = chip_revision();
+    uint32_t actual_mcu_variant = chip_variant();
+
+    if (firmware_version == 0 || hw_max < hw_min ||
+        DEVICE_HARDWARE_REVISION < hw_min || DEVICE_HARDWARE_REVISION > hw_max ||
+        boot_abi != DEVICE_BOOTLOADER_ABI ||
+        mcu_family != DEVICE_MCU_FAMILY || mcu_variant != DEVICE_MCU_VARIANT ||
+        actual_mcu_variant != DEVICE_MCU_VARIANT ||
+        mcu_rev_max < mcu_rev_min ||
+        actual_mcu_revision < mcu_rev_min || actual_mcu_revision > mcu_rev_max ||
+        channel != DEVICE_RELEASE_CHANNEL ||
+        minimum_flash == 0 || minimum_flash > DEVICE_FLASH_CAPACITY_BYTES ||
+        image_size < IMAGE_SEGMENTS_OFFSET || image_size > SLOT_SIZE ||
+        !id_matches(d + 30, 24, DEVICE_PRODUCT_ID) ||
+        !id_matches(d + 54, 32, DEVICE_BOARD_ID) ||
+        !id_matches(d + 86, 24, DEVICE_FLASH_LAYOUT_ID)) {
+        return 0;
+    }
+    *image_size_out = image_size;
+    return 1;
+}
+
+// First pass: validate descriptor, all segment ranges, entry point, and the
+// ESP32 XOR checksum. This function does not copy a single segment to RAM.
+static int validate_image(uint32_t base) {
+    uint32_t header[6];
+    if (rom_read(base, header, sizeof header) != 0) return 0;
+    uint8_t *h = (uint8_t *)header;
+    uint32_t count = h[1];
+    uint32_t entry = header[1];
+    if (h[0] != 0xE9 || count == 0 || count > 16) return 0;
+
+    uint32_t image_size = 0;
+    if (!validate_image_descriptor(base, &image_size)) return 0;
+
+    uint32_t starts[16], ends[16];
+    uint32_t off = base + IMAGE_SEGMENTS_OFFSET;
     uint8_t sum = 0xEF;
+    int entry_found = 0;
+    static uint32_t buf[256];
+
     for (uint32_t i = 0; i < count; i++) {
         uint32_t seg[2];
-        if (rom_read(off, seg, sizeof seg) != 0) return 0;
-        off += 8;
+        if (off < base || off - base > image_size ||
+            image_size - (off - base) < sizeof seg ||
+            rom_read(off, seg, sizeof seg) != 0) return 0;
+        off += sizeof seg;
         uint32_t addr = seg[0], len = seg[1];
-        if ((addr & 3) || (len & 3) || len > SLOT_SIZE) return 0;
-        // Only the regions TinyGo uses; none of them overlaps this loader.
-        if (!in_range(addr, len, 0x40080000, 0x400A0000) &&
-            !in_range(addr, len, 0x3FFB0000, 0x3FFE0000)) return 0;
-        volatile uint32_t *dst = (volatile uint32_t *)addr;
-        while (len) {
-            uint32_t n = len > sizeof buf ? sizeof buf : len;
+        if ((addr & 3u) || (len & 3u) || len == 0 || len > SLOT_SIZE ||
+            off < base || off - base > image_size || len > image_size - (off - base)) return 0;
+
+        int iram = in_range(addr, len, 0x40080000u, 0x400A0000u);
+        int dram = in_range(addr, len, 0x3FFB0000u, 0x3FFE0000u);
+        if (!iram && !dram) return 0;
+        for (uint32_t j = 0; j < i; j++)
+            if (addr < ends[j] && starts[j] < addr + len) return 0;
+        starts[i] = addr;
+        ends[i] = addr + len;
+        if (iram && entry >= addr && entry - addr < len) entry_found = 1;
+
+        uint32_t remaining = len;
+        while (remaining) {
+            uint32_t n = remaining > sizeof buf ? sizeof buf : remaining;
             if (rom_read(off, buf, n) != 0) return 0;
             for (uint32_t w = 0; w < n / 4; w++) {
                 uint32_t v = buf[w];
-                *dst++ = v; // IRAM only accepts 32-bit writes
-                sum ^= v ^ (v >> 8) ^ (v >> 16) ^ (v >> 24);
+                sum ^= (uint8_t)v ^ (uint8_t)(v >> 8) ^
+                    (uint8_t)(v >> 16) ^ (uint8_t)(v >> 24);
             }
+            off += n;
+            remaining -= n;
+        }
+    }
+    if (!entry_found) return 0;
+
+    uint32_t end = ((off - base + 16u) & ~15u);
+    if (end < off - base || end > image_size || image_size - end < 32u) return 0;
+    uint32_t tail;
+    if (rom_read(base + end - 4u, &tail, 4) != 0) return 0;
+    if ((uint8_t)(tail >> 24) != sum) return 0;
+    return 1;
+}
+
+// Second pass: only called after validate_image has accepted the entire image.
+static uint32_t load_validated_image(uint32_t base) {
+    static uint32_t buf[256];
+    uint32_t header[6];
+    if (rom_read(base, header, sizeof header) != 0) return 0;
+    uint32_t count = ((uint8_t *)header)[1];
+    uint32_t entry = header[1];
+    uint32_t off = base + IMAGE_SEGMENTS_OFFSET;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t seg[2];
+        if (rom_read(off, seg, sizeof seg) != 0) return 0;
+        off += sizeof seg;
+        volatile uint32_t *dst = (volatile uint32_t *)seg[0];
+        uint32_t len = seg[1];
+        while (len) {
+            uint32_t n = len > sizeof buf ? sizeof buf : len;
+            if (rom_read(off, buf, n) != 0) return 0;
+            for (uint32_t w = 0; w < n / 4; w++) *dst++ = buf[w];
             off += n;
             len -= n;
         }
     }
-    // The checksum is the last byte of the 16-byte block after the segments.
-    uint32_t end = (off - base + 16) & ~15u;
-    uint32_t tail;
-    if (rom_read(base + end - 4, &tail, 4) != 0) return 0;
-    if ((tail >> 24) != sum) return 0;
     return entry;
+}
+
+static uint32_t load_image(uint32_t base) {
+    if (!validate_image(base)) return 0;
+    return load_validated_image(base);
 }
 
 static int read_state(struct boot_state *best) {
     int found = -1;
     for (int i = 0; i < 2; i++) {
         struct boot_state s;
-        if (rom_read(STATE_ADDR + i * SECTOR, (uint32_t *)&s, sizeof s) != 0) continue;
-        if (s.magic != STATE_MAGIC || s.crc != state_crc(&s)) continue;
+        if (rom_read(STATE_ADDR + (uint32_t)i * SECTOR, (uint32_t *)&s, sizeof s) != 0) continue;
+        if (s.magic != STATE_MAGIC || s.format_version != STATE_FORMAT_VERSION ||
+            s.record_size != STATE_RECORD_SIZE || s.active > 1 || s.state > STATE_TRYING ||
+            s.reserved0[0] != 0 || s.reserved0[1] != 0 || s.reserved1 != 0 ||
+            s.crc != state_crc(&s)) continue;
         if (found < 0 || s.seq > best->seq) {
             *best = s;
             found = i;
@@ -82,45 +229,64 @@ static int read_state(struct boot_state *best) {
 }
 
 // Writes to the other sector so a power cut always leaves one valid record.
-static void write_state(struct boot_state *s, int *sector) {
+static int write_state(struct boot_state *s, int *sector) {
     int next = *sector == 0 ? 1 : 0;
     s->magic = STATE_MAGIC;
+    s->format_version = STATE_FORMAT_VERSION;
+    s->record_size = STATE_RECORD_SIZE;
+    s->reserved0[0] = 0;
+    s->reserved0[1] = 0;
+    s->reserved1 = 0;
     s->seq++;
     s->crc = state_crc(s);
-    if (rom_erase((STATE_ADDR + next * SECTOR) / SECTOR) != 0 ||
-        rom_write(STATE_ADDR + next * SECTOR, (uint32_t *)s, sizeof *s) != 0) {
+    if (rom_erase((STATE_ADDR + (uint32_t)next * SECTOR) / SECTOR) != 0 ||
+        rom_write(STATE_ADDR + (uint32_t)next * SECTOR, (uint32_t *)s, sizeof *s) != 0) {
         rom_printf("ota-boot: cannot save boot state\n");
-        return;
+        return 0;
     }
     *sector = next;
+    return 1;
 }
 
 void __attribute__((noreturn)) boot_main(void) {
     disable_watchdogs();
-    // The ROM refuses to read past g_rom_flashchip.chip_size.
-    REG(0x3ffae274) = 0x400000;
+    // This is the capacity of the board profile; ROM flash reads are bounded.
+    REG(0x3ffae274) = DEVICE_FLASH_CAPACITY_BYTES;
 
     struct boot_state s = {0};
     int sector = read_state(&s);
-    if (sector < 0) s = (struct boot_state){0};
-    s.active &= 1;
+    if (sector < 0) {
+        s.active = 0;
+        s.state = STATE_CONFIRMED;
+    }
 
     if (s.state == STATE_PENDING) {
-        // First boot of a new image: it has this one boot to confirm itself.
-        s.state = STATE_TRYING;
-        write_state(&s, &sector);
+        // Do not attempt a candidate unless the TRYING transition is durable.
+        struct boot_state next = s;
+        next.state = STATE_TRYING;
+        if (write_state(&next, &sector)) {
+            s = next;
+        } else {
+            s.active ^= 1;
+            s.state = STATE_CONFIRMED;
+        }
     } else if (s.state == STATE_TRYING) {
         rom_printf("ota-boot: update %u was not confirmed, rolling back\n", s.pending_version);
         s.active ^= 1;
         s.state = STATE_CONFIRMED;
         s.rejected_version = s.pending_version;
-        write_state(&s, &sector);
+        (void)write_state(&s, &sector);
     }
 
     for (int i = 0; i < 2; i++) {
-        uint32_t slot = s.active ^ i;
-        uint32_t entry = load_image(slot ? SLOT_B : SLOT_A);
+        uint32_t slot = s.active ^ (uint32_t)i;
+        uint32_t base = slot ? SLOT_B : SLOT_A;
+        uint32_t entry = load_image(base);
         if (entry) {
+            if (slot != s.active && s.state == STATE_CONFIRMED) {
+                s.active = (uint8_t)slot;
+                (void)write_state(&s, &sector);
+            }
             rom_printf("ota-boot: starting slot %c\n", slot ? 'B' : 'A');
             rom_uart_flush(0);
             ((void (*)(void))entry)();
