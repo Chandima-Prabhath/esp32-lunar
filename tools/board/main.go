@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +54,120 @@ var (
 	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
 	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
 	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
-	voltagePattern      = regexp.MustCompile(`(?mi)^Flash voltage set by a strapping pin:\s*(1\.8V|3\.3V)\s*$`)
+	voltagePattern      = regexp.MustCompile(`(?mi)^Flash voltage set by a strapping pin:\s*(1\.8V|3\.3V)\s*// Command board discovers ESP32 silicon and attached SPI flash using esptool.
+// It is deliberately read-only: it never reads the MAC address explicitly,
+// reads flash contents, writes flash, or changes eFuses.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const reportSchemaVersion = 1
+
+type DiscoveryReport struct {
+	SchemaVersion int       `json:"schema_version"`
+	DiscoveredAt  time.Time `json:"discovered_at"`
+	Tool          ToolInfo  `json:"tool"`
+	Method        string    `json:"method"`
+	Device        Device    `json:"device"`
+	Flash         Flash     `json:"flash"`
+}
+
+type ToolInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type Device struct {
+	ChipVariant     string `json:"chip_variant"`
+	SiliconRevision string `json:"silicon_revision"`
+	CrystalMHz      int    `json:"crystal_mhz,omitempty"`
+}
+
+type Flash struct {
+	ManufacturerID string `json:"manufacturer_id"`
+	DeviceID       string `json:"device_id"`
+	CapacityBytes  uint64 `json:"capacity_bytes"`
+	Voltage        string `json:"voltage,omitempty"`
+}
+
+var (
+	chipPattern         = regexp.MustCompile(`(?m)^Chip type:\s*([^\s]+)\s+\(revision\s+v?([0-9.]+)\)\s*$`)
+	crystalPattern      = regexp.MustCompile(`(?m)^Crystal frequency:\s*([0-9]+)\s*MHz\s*$`)
+	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
+	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
+	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
+)
+	versionPattern      = regexp.MustCompile(`(?m)^([0-9]+\.[0-9]+(?:\.[0-9]+)?)\s*// Command board discovers ESP32 silicon and attached SPI flash using esptool.
+// It is deliberately read-only: it never reads the MAC address explicitly,
+// reads flash contents, writes flash, or changes eFuses.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const reportSchemaVersion = 1
+
+type DiscoveryReport struct {
+	SchemaVersion int       `json:"schema_version"`
+	DiscoveredAt  time.Time `json:"discovered_at"`
+	Tool          ToolInfo  `json:"tool"`
+	Method        string    `json:"method"`
+	Device        Device    `json:"device"`
+	Flash         Flash     `json:"flash"`
+}
+
+type ToolInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type Device struct {
+	ChipVariant     string `json:"chip_variant"`
+	SiliconRevision string `json:"silicon_revision"`
+	CrystalMHz      int    `json:"crystal_mhz,omitempty"`
+}
+
+type Flash struct {
+	ManufacturerID string `json:"manufacturer_id"`
+	DeviceID       string `json:"device_id"`
+	CapacityBytes  uint64 `json:"capacity_bytes"`
+	Voltage        string `json:"voltage,omitempty"`
+}
+
+var (
+	chipPattern         = regexp.MustCompile(`(?m)^Chip type:\s*([^\s]+)\s+\(revision\s+v?([0-9.]+)\)\s*$`)
+	crystalPattern      = regexp.MustCompile(`(?m)^Crystal frequency:\s*([0-9]+)\s*MHz\s*$`)
+	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
+	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
+	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
+)
 )
 
 func main() {
@@ -114,8 +228,10 @@ func discover(args []string) error {
 	if err != nil {
 		return err
 	}
-	version := strings.TrimSpace(versionText)
-	version = strings.TrimPrefix(version, "esptool ")
+	version := ""
+	if match := versionPattern.FindStringSubmatch(versionText); len(match) == 2 {
+		version = match[1]
+	}
 	if version == "" {
 		return errors.New("esptool returned an empty version")
 	}
@@ -197,6 +313,13 @@ func readReport(path string) (DiscoveryReport, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&r); err != nil {
 		return r, fmt.Errorf("invalid discovery report: %w", err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return r, errors.New("discovery report contains multiple JSON values")
+		}
+		return r, fmt.Errorf("invalid trailing data in discovery report: %w", err)
 	}
 	if r.SchemaVersion != reportSchemaVersion {
 		return r, fmt.Errorf("unsupported report schema %d", r.SchemaVersion)
