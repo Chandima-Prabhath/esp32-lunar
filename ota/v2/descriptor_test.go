@@ -45,8 +45,8 @@ func TestDescriptorRoundTripAndOffsets(t *testing.T) {
 	if binary.LittleEndian.Uint16(raw[0:2]) != 2 ||
 		binary.LittleEndian.Uint16(raw[2:4]) != DescriptorSize ||
 		binary.LittleEndian.Uint32(raw[4:8]) != want.FirmwareVersion ||
-		binary.LittleEndian.Uint32(raw[106:110]) != want.MinimumFlashBytes ||
-		binary.LittleEndian.Uint32(raw[102:106]) != want.ImageSize[0] ||
+		binary.LittleEndian.Uint32(raw[102:106]) != want.MinimumFlashBytes ||
+		binary.LittleEndian.Uint32(raw[106:110]) != want.ImageSize[0] ||
 		binary.LittleEndian.Uint32(raw[142:146]) != want.ImageSize[1] {
 		t.Fatal("descriptor fields are not encoded at their specified offsets")
 	}
