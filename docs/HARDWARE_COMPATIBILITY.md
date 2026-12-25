@@ -182,7 +182,7 @@ The descriptor checksum detects accidental corruption; it is not a cryptographic
 
 ## 6. Flash layout and boot state
 
-The current A/B map is retained for the first OTA v2 implementation, but its identity becomes explicit and immutable within the board configuration:
+The current A/B map is retained for the first OTA v2 implementation. Its offsets, sector size, slot size, and esptool flash-size setting live in the canonical `firmware-profile.json` and are generated into the application, bootloader, and USB flashing environment:
 
 | Offset | Region |
 |---:|---|
@@ -193,7 +193,23 @@ The current A/B map is retained for the first OTA v2 implementation, but its ide
 | `0x201000` | slot B |
 | Slot size | `0x1E0000` bytes each |
 
-The boot-state format is versioned independently from the OTA manifest and bootloader ABI. It must contain a magic value, format version, monotonic sequence, active slot, transition state, pending firmware version, rejected firmware version, and CRC. Unknown state versions or invalid values are treated as invalid records. Redundant-sector updates must preserve one valid record across power loss.
+The boot-state format is versioned independently from the OTA descriptor and bootloader ABI. Each 32-byte record is little-endian:
+
+| Offset | Width | Field |
+|---:|---:|---|
+| 0 | 4 | Magic `LST2` |
+| 4 | 2 | State format version (2) |
+| 6 | 2 | Record length (32) |
+| 8 | 4 | Monotonic sequence |
+| 12 | 1 | Active slot (0=A, 1=B) |
+| 13 | 1 | State (0=confirmed, 1=pending, 2=trying) |
+| 14 | 2 | Reserved; zero |
+| 16 | 4 | Pending firmware version |
+| 20 | 4 | Rejected firmware version |
+| 24 | 4 | Reserved; zero |
+| 28 | 4 | CRC-32/IEEE over bytes 0..27 |
+
+Unknown state versions, invalid state values, zero pending versions in pending/trying states, non-zero reserved bytes, and CRC failures are treated as invalid records. Redundant-sector updates preserve one valid record across power loss.
 
 The new boot-state format is not required to decode old prototype records. USB reinstallation initializes the new state.
 
