@@ -29,6 +29,10 @@ jobs:
         run: |
           curl -sSfL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
+      - name: Install pinned esptool Python API
+        run: |
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/esptool-python" esptool==5.5.0
+          echo "PYTHONPATH=$RUNNER_TEMP/esptool-python" >> "$GITHUB_ENV"
       - name: Verify generated board identity
         env:
           OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
@@ -53,7 +57,8 @@ jobs:
         run: |
           bash -n flash-esp32.sh build.sh bootloader/build.sh
           sh -n tools/emulator/run-esp32.sh
-          python3 -m py_compile tools/emulator/make_esp32_efuse.py
+          python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py
+          python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
@@ -129,7 +134,6 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/v1.6.0/install.sh | sh -s -- --version 1.6.0 --bin-dir "$RUNNER_TEMP/esp-emu-bin" --quiet
           echo "$RUNNER_TEMP/esp-emu-bin" >> "$GITHUB_PATH"
-          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/esptool-python" esptool==5.5.0
           mkdir -p "$RUNNER_TEMP/bin"
           cat > "$RUNNER_TEMP/bin/esptool" <<'EOF'
           #!/bin/sh
