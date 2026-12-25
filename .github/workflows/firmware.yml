@@ -54,15 +54,39 @@ jobs:
           fi
       - name: Build
         run: ./build.sh "${{ github.run_number }}"
-      - name: Sign and release
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+      - name: Sign and release OTA v2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.OTA_RELEASE_ENABLED == 'true'
         env:
           OTA_PRIVATE_KEY: ${{ secrets.OTA_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
+          OTA_RELEASE_BOARD: ${{ vars.OTA_RELEASE_BOARD }}
+          OTA_RELEASE_LAYOUT: ${{ vars.OTA_RELEASE_LAYOUT }}
+          OTA_RELEASE_HW_REV_MIN: ${{ vars.OTA_RELEASE_HW_REV_MIN }}
+          OTA_RELEASE_HW_REV_MAX: ${{ vars.OTA_RELEASE_HW_REV_MAX }}
+          OTA_RELEASE_FLASH_BYTES: ${{ vars.OTA_RELEASE_FLASH_BYTES }}
+          OTA_RELEASE_BOOT_ABI: ${{ vars.OTA_RELEASE_BOOT_ABI }}
+          OTA_RELEASE_MCU_REV_MIN: ${{ vars.OTA_RELEASE_MCU_REV_MIN }}
+          OTA_RELEASE_MCU_REV_MAX: ${{ vars.OTA_RELEASE_MCU_REV_MAX }}
         run: |
-          if [ -z "$OTA_PRIVATE_KEY" ]; then
-            echo "::error::Add the OTA_PRIVATE_KEY repository secret (see README)"
-            exit 1
-          fi
-          go run ./tools/ota release -bin build/app.bin -elf build/app.elf -version "${{ github.run_number }}" -o dist
-          gh release create "v${{ github.run_number }}" dist/* --latest --title "Firmware ${{ github.run_number }}" --notes "Built from ${{ github.sha }}"
+          set -eu
+          for name in OTA_PRIVATE_KEY OTA_RELEASE_BOARD OTA_RELEASE_LAYOUT OTA_RELEASE_HW_REV_MIN OTA_RELEASE_HW_REV_MAX OTA_RELEASE_FLASH_BYTES OTA_RELEASE_BOOT_ABI OTA_RELEASE_MCU_REV_MIN OTA_RELEASE_MCU_REV_MAX; do
+            eval "value=\${$name}"
+            if [ -z "$value" ]; then
+              echo "::error::$name must be configured before stable OTA releases are enabled"
+              exit 1
+            fi
+          done
+          go run ./tools/ota release-v2 \
+            -bin build/app.bin -elf build/app.elf \
+            -version "${{ github.run_number }}" -channel stable \
+            -board "$OTA_RELEASE_BOARD" -flash-layout "$OTA_RELEASE_LAYOUT" \
+            -hardware-rev-min "$OTA_RELEASE_HW_REV_MIN" \
+            -hardware-rev-max "$OTA_RELEASE_HW_REV_MAX" \
+            -minimum-flash-bytes "$OTA_RELEASE_FLASH_BYTES" \
+            -bootloader-abi "$OTA_RELEASE_BOOT_ABI" \
+            -mcu-revision-min "$OTA_RELEASE_MCU_REV_MIN" \
+            -mcu-revision-max "$OTA_RELEASE_MCU_REV_MAX" \
+            -o dist
+          gh release create "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin \
+            --latest --title "Firmware ${{ github.run_number }}" \
+            --notes "OTA v2 release built from ${{ github.sha }}"
