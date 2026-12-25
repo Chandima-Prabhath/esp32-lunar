@@ -9,14 +9,14 @@ import (
 	"strings"
 )
 
-// Flash layout. Keep in step with bootloader/layout.h and tools/ota/main.go.
+// Flash layout constants are generated from the canonical board profile.
 const (
-	sectorSize = 0x1000
-	stateAddr  = 0x8000 // two sectors
-	configAddr = 0xA000
-	slotA      = 0x11000
-	slotB      = 0x201000
-	slotSize   = 0x1E0000
+	sectorSize = boardProfileSectorSize
+	stateAddr  = boardProfileStateAddr
+	configAddr = boardProfileConfigAddr
+	slotA      = boardProfileSlotA
+	slotB      = boardProfileSlotB
+	slotSize   = boardProfileSlotSize
 )
 
 const (
