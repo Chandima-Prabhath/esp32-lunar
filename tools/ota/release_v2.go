@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"esp32-wifi/internal/boardprofile"
 	fwota "esp32-wifi/ota/v2"
 )
 
@@ -22,47 +23,21 @@ func releaseV2(args []string) error {
 	elfPath := fs.String("elf", "", "TinyGo .elf output from the same build")
 	version := fs.Uint("version", 0, "monotonically increasing firmware version")
 	outDir := fs.String("o", "dist-v2", "output directory")
-	product := fs.String("product", "moonlamp", "product identifier")
-	board := fs.String("board", "", "exact board profile identifier (required)")
-	layout := fs.String("flash-layout", "", "exact flash layout identifier (required)")
-	hwMin := fs.Uint("hardware-rev-min", 0, "minimum supported hardware revision")
-	hwMax := fs.Uint("hardware-rev-max", 0, "maximum supported hardware revision")
-	flashBytes := fs.Uint("minimum-flash-bytes", 0, "minimum flash capacity in bytes (required)")
-	bootABI := fs.Uint("bootloader-abi", 0, "required bootloader ABI (required)")
-	channelName := fs.String("channel", "development", "release channel: development or stable")
+	profilePath := fs.String("profile", "", "canonical board firmware-profile.json (required)")
 	unsigned := fs.Bool("unsigned", false, "USB-only development package; emits images but no OTA metadata")
-	mcuFamily := fs.String("mcu-family", "esp32", "MCU family identifier")
-	mcuVariant := fs.String("mcu-variant", "esp32-d0wd-v3", "exact MCU variant identifier")
-	mcuRevisionMin := fs.Uint("mcu-revision-min", 301, "minimum MCU silicon revision (major*100+minor)")
-	mcuRevisionMax := fs.Uint("mcu-revision-max", 301, "maximum MCU silicon revision (major*100+minor)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *bin == "" || *elfPath == "" || *version == 0 || *board == "" ||
-		*layout == "" || *flashBytes == 0 || *bootABI == 0 ||
-		*version > 0xFFFFFFFF || *hwMin > 0xFFFF || *hwMax > 0xFFFF || *flashBytes > 0xFFFFFFFF || *bootABI > 0xFFFF || *mcuRevisionMin > 0xFFFF || *mcuRevisionMax > 0xFFFF {
-		return errors.New("release-v2 requires -bin, -elf, -version, -board, -flash-layout, -minimum-flash-bytes and -bootloader-abi; numeric identity fields must fit their encoded widths")
+	if *bin == "" || *elfPath == "" || *version == 0 || *version > 0xFFFFFFFF || *profilePath == "" {
+		return errors.New("release-v2 requires -bin, -elf, -version and -profile")
 	}
-	if *hwMax < *hwMin {
-		return errors.New("hardware revision maximum is below minimum")
+	profile, err := boardprofile.Load(*profilePath)
+	if err != nil {
+		return err
 	}
-	if *mcuRevisionMax < *mcuRevisionMin {
-		return errors.New("MCU silicon revision maximum is below minimum")
-	}
-	var channel fwota.Channel
-	switch *channelName {
-	case "development":
-		channel = fwota.ChannelDevelopment
-	case "stable":
+	channel := fwota.ChannelDevelopment
+	if profile.ReleaseChannel == "stable" {
 		channel = fwota.ChannelStable
-		if *hwMin == 0 {
-			return errors.New("stable releases cannot target unknown hardware revision zero")
-		}
-	default:
-		return errors.New("channel must be development or stable")
-	}
-	if *mcuFamily != "esp32" || *mcuVariant != "esp32-d0wd-v3" {
-		return errors.New("this release tool currently supports only esp32 / esp32-d0wd-v3")
 	}
 
 	image, err := os.ReadFile(*bin)
@@ -90,20 +65,20 @@ func releaseV2(args []string) error {
 
 	var descriptor fwota.Descriptor
 	descriptor.FirmwareVersion = uint32(*version)
-	descriptor.HardwareRevisionMin = uint16(*hwMin)
-	descriptor.HardwareRevisionMax = uint16(*hwMax)
-	descriptor.RequiredBootloaderABI = uint16(*bootABI)
+	descriptor.HardwareRevisionMin = profile.HardwareRevisionMin
+	descriptor.HardwareRevisionMax = profile.HardwareRevisionMax
+	descriptor.RequiredBootloaderABI = profile.BootloaderABI
 	descriptor.ReleaseChannel = channel
-	descriptor.MCUFamily = fwota.MCUFamilyESP32
-	descriptor.MCUVariant = fwota.MCUVariantESP32D0WDV3
-	descriptor.MCURevisionMin = uint16(*mcuRevisionMin)
-	descriptor.MCURevisionMax = uint16(*mcuRevisionMax)
-	if !fwota.EncodeID(descriptor.ProductID[:], *product) ||
-		!fwota.EncodeID(descriptor.BoardID[:], *board) ||
-		!fwota.EncodeID(descriptor.FlashLayoutID[:], *layout) {
-		return errors.New("product, board, or flash-layout ID is invalid or too long")
+	descriptor.MCUFamily = profile.MCUFamilyID
+	descriptor.MCUVariant = profile.MCUVariantID
+	descriptor.MCURevisionMin = profile.MCURevisionMin
+	descriptor.MCURevisionMax = profile.MCURevisionMax
+	if !fwota.EncodeID(descriptor.ProductID[:], profile.ProductID) ||
+		!fwota.EncodeID(descriptor.BoardID[:], profile.BoardID) ||
+		!fwota.EncodeID(descriptor.FlashLayoutID[:], profile.FlashLayoutID) {
+		return errors.New("board profile contains an invalid product, board, or flash-layout ID")
 	}
-	descriptor.MinimumFlashBytes = uint32(*flashBytes)
+	descriptor.MinimumFlashBytes = profile.FlashCapacityBytes
 	descriptor.ImageSize = [2]uint32{finalSize, finalSize}
 
 	for slot := range []uint32{slotA, slotB} {
@@ -155,7 +130,7 @@ func releaseV2(args []string) error {
 				return err
 			}
 		}
-		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\n", *board, finalSize)
+		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\n", profile.BoardID, finalSize)
 		return nil
 	}
 
@@ -203,7 +178,7 @@ func releaseV2(args []string) error {
 		return err
 	}
 	fmt.Printf("OTA v2 release %d: board %s, channel %s, image size %d bytes; signed metadata %d bytes\n",
-		descriptor.FirmwareVersion, *board, *channelName, finalSize, len(metadata))
+		descriptor.FirmwareVersion, profile.BoardID, profile.ReleaseChannel, finalSize, len(metadata))
 	return nil
 }
 
