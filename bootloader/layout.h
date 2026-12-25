@@ -13,6 +13,16 @@
 #define STATE_FORMAT_VERSION 2u
 #define STATE_RECORD_SIZE 32u
 #define DEVICE_RELEASE_CHANNEL 2u // development; generated from board profile
+#define DEVICE_PRODUCT_ID "moonlamp"
+#define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"
+#define DEVICE_FLASH_LAYOUT_ID "lunar-esp32-ab-v1"
+#define DEVICE_HARDWARE_REVISION 0u
+#define DEVICE_MCU_FAMILY 1u
+#define DEVICE_MCU_VARIANT 1u
+#define DEVICE_MCU_REVISION_MIN 301u
+#define DEVICE_MCU_REVISION_MAX 301u
+#define DEVICE_FLASH_CAPACITY_BYTES 0x400000u
+#define DEVICE_BOOTLOADER_ABI 1u
 #define STATE_CONFIRMED 0u
 #define STATE_PENDING 1u
 #define STATE_TRYING 2u
