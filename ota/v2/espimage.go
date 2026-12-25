@@ -26,26 +26,36 @@ func imageRange(addr, length, low, high uint32) bool {
 	return addr >= low && addr < high && length <= high-addr
 }
 
+// ValidateESP32ImagePrefix validates the header and embedded compatibility
+// descriptor before an inactive flash slot is erased.
+func ValidateESP32ImagePrefix(prefix []byte, imageSize uint32) (ImageDescriptor, error) {
+	if len(prefix) < ImagePrefixSize || imageSize < ImagePrefixSize ||
+		imageSize > MaxImageSize || prefix[0] != 0xE9 ||
+		prefix[1] == 0 || prefix[1] > 16 {
+		return ImageDescriptor{}, ErrESP32Image
+	}
+	descriptor, err := ParseImageDescriptor(prefix[ImageDescriptorOffset:ImagePrefixSize])
+	if err != nil || descriptor.ImageSize != imageSize {
+		return ImageDescriptor{}, ErrESP32Image
+	}
+	return descriptor, nil
+}
+
 // ValidateESP32Image checks the embedded descriptor, segment bounds, entry
 // point, ESP XOR checksum, and appended SHA-256 without loading the whole
 // image into RAM. The caller supplies a bounded flash/file reader.
 func ValidateESP32Image(r ImageReaderAt, imageSize uint32) (ImageDescriptor, error) {
-	var header [24]byte
-	if imageSize < 24+ImageDescriptorSize || readImageExact(r, 0, header[:]) != nil ||
-		header[0] != 0xE9 || header[1] == 0 || header[1] > 16 {
+	var prefix [ImagePrefixSize]byte
+	if imageSize < ImagePrefixSize || readImageExact(r, 0, prefix[:]) != nil {
 		return ImageDescriptor{}, ErrESP32Image
 	}
-	var descriptorBytes [ImageDescriptorSize]byte
-	if readImageExact(r, 24, descriptorBytes[:]) != nil {
-		return ImageDescriptor{}, ErrESP32Image
+	descriptor, err := ValidateESP32ImagePrefix(prefix[:], imageSize)
+	if err != nil {
+		return ImageDescriptor{}, err
 	}
-	descriptor, err := ParseImageDescriptor(descriptorBytes[:])
-	if err != nil || descriptor.ImageSize != imageSize {
-		return ImageDescriptor{}, ErrESP32Image
-	}
-
+	header := prefix[:24]
 	entry := binary.LittleEndian.Uint32(header[4:8])
-	offset := uint32(24 + ImageDescriptorSize)
+	offset := uint32(ImagePrefixSize)
 	checksum := byte(0xEF)
 	entryFound := false
 	var chunk [512]byte
