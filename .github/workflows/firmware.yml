@@ -95,10 +95,14 @@ jobs:
             -version "${{ github.run_number }}" \
             -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
             -o dist-dev
-          gh release create "dev-v${{ github.run_number }}" \
-            dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin \
-            --prerelease --title "Development firmware ${{ github.run_number }}" \
-            --notes "Development OTA v2 build from ${{ github.sha }}"
+          if gh release view "dev-v${{ github.run_number }}" >/dev/null 2>&1; then
+            gh release upload "dev-v${{ github.run_number }}" dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin --clobber
+          else
+            gh release create "dev-v${{ github.run_number }}" \
+              dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin \
+              --prerelease --title "Development firmware ${{ github.run_number }}" \
+              --notes "Development OTA v2 build from ${{ github.sha }}"
+          fi
           if gh release view dev-latest >/dev/null 2>&1; then
             gh release upload dev-latest dist-dev/metadata.bin --clobber
           else
@@ -123,6 +127,10 @@ jobs:
             -bin build/app.bin -elf build/app.elf \
             -version "${{ github.run_number }}" -profile "$OTA_RELEASE_PROFILE" \
             -o dist
-          gh release create "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin \
-            --latest --title "Firmware ${{ github.run_number }}" \
-            --notes "OTA v2 release built from ${{ github.sha }}"
+          if gh release view "v${{ github.run_number }}" >/dev/null 2>&1; then
+            gh release upload "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin --clobber
+          else
+            gh release create "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin \
+              --latest --title "Firmware ${{ github.run_number }}" \
+              --notes "OTA v2 release built from ${{ github.sha }}"
+          fi
