@@ -24,7 +24,7 @@ candidate. If the candidate does not confirm itself, the bootloader rolls back.
 - Go 1.26 or newer
 - TinyGo 0.45.0
 - esptool 5.x
-- Xtensa ESP32 GCC toolchain (`xtensa-esp32-elf-gcc`) for rebuilding the bootloader
+- Xtensa ESP32 GCC toolchain (`xtensa-esp32-elf-gcc`) or Docker (the USB script falls back to the pinned ESP-IDF 5.5 image)
 - Node.js 22.19 or newer (only for deploying the relay)
 - A Cloudflare account for the public HTTP relay
 
