@@ -26,10 +26,22 @@ if [ "$BOOTLOADER_OFFSET" -ne 0 ]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+# This freestanding backend consumes only the ESP32-S3 HAL's inline register
+# helpers, not an ESP-IDF application configuration. The target is selected
+# explicitly below; spi_periph.h includes sdkconfig.h only for an ESP32-S2
+# conditional. Supply an intentionally empty generated header rather than
+# inventing application Kconfig values or depending on a stale sdkconfig.
+mkdir -p "$tmp/idf-config"
+cat > "$tmp/idf-config/sdkconfig.h" <<'EOF'
+#pragma once
+/* No application Kconfig options are consumed by this freestanding S3 build. */
+EOF
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -Wl,-z,max-page-size=0x100 \
     -DCONFIG_IDF_TARGET_ESP32S3=1 \
+    -I"$tmp/idf-config" \
     -I"$IDF_PATH/components/hal/include" \
     -I"$IDF_PATH/components/hal/platform_port/include" \
     -I"$IDF_PATH/components/hal/esp32s3/include" \
