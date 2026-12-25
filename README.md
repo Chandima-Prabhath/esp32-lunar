@@ -1,221 +1,225 @@
 # esp32-lunar
 
-TinyGo firmware for a classic ESP32 (4 MB flash) with over-the-air updates from
-GitHub releases.
+TinyGo firmware and a custom A/B bootloader for the Moon Lamp ESP32 prototype.
+
+## Release flow
 
 ```
-push to main -> GitHub Actions builds and signs -> GitHub release
-                                                        |
-ESP32 <-- plain HTTP -- relay (Cloudflare Worker) <-----+
+dev branch  -> signed development prerelease -> /dev/latest/metadata.bin -> development devices
+main branch -> signed stable release         -> /latest/metadata.bin     -> production devices
 ```
 
-The board checks every 5 minutes. It installs a release into the slot it is not
-running from, verifies it, and restarts into it. If the new firmware does not
-confirm itself, the previous one comes back.
+Development and stable releases have different signed channel identities and
+different relay paths. A development image cannot be installed by a stable
+device, and stable release publishing remains disabled until a verified
+production board profile is configured.
 
-## One-time setup
+The device checks for updates every five minutes. It validates signed metadata
+and exact hardware compatibility before erasing the inactive slot, verifies
+the downloaded bytes after writing them to flash, then reboots into the
+candidate. If the candidate does not confirm itself, the bootloader rolls back.
 
-Do the parts in order. You need:
+## Requirements
 
-- TinyGo 0.45, Go, and esptool (`pip install esptool`)
+- Go 1.26 or newer
+- TinyGo 0.45.0
+- esptool 5.x
+- Xtensa ESP32 GCC toolchain (`xtensa-esp32-elf-gcc`) for rebuilding the bootloader
 - Node.js 22.19 or newer (only for deploying the relay)
-- A free [Cloudflare account](https://dash.cloudflare.com/sign-up). No domain is needed.
-- This repository public, because the relay downloads releases without a login
+- A Cloudflare account for the public HTTP relay
 
-Change your Wi-Fi password if you have not: an old one is in this repo's git history.
+The current development target is a classic ESP32-D0WD-V3 development board
+with 4 MiB flash. Its board ID is `generic-esp32-devkit-30pin`; this is not a
+production board identity.
 
-### 1. Signing key
+## 1. OTA signing key
 
-Skip this if `ota/pubkey.go` already holds a key and releases are being
-published. Running `keygen` again would lock out boards you have flashed.
+Skip key generation if `ota/pubkey.go` already contains the public key that
+matches the GitHub Actions secret. Generating a new key invalidates all
+firmware signed by the old key.
 
-```
+```sh
 go run ./tools/ota keygen
 gh secret set OTA_PRIVATE_KEY < ota_private_key.txt
 ```
 
-Without the `gh` tool, add the secret on GitHub under **Settings > Secrets and
-variables > Actions > New repository secret**. Commit `ota/pubkey.go` and push.
-Back up `ota_private_key.txt` and never commit it.
+Back up `ota_private_key.txt` securely and never commit it. Commit the
+corresponding `ota/pubkey.go` public key.
 
-Check the repository's **Releases** page: the latest one must have `app-a.bin`,
-`app-b.bin`, `manifest.sig` and `manifest.txt`.
+Development releases are published as GitHub prereleases tagged
+`dev-vN`. A mutable `dev-latest` release contains the current development
+metadata pointer. Stable releases use version tags `vN` and are published
+only from `main`.
 
-### 2. Cloudflare Worker (the relay)
+## 2. Deploy the Cloudflare relay
 
-The board cannot do HTTPS and GitHub only serves HTTPS. The small program in
-`relay/worker.js` sits between them. It needs no secrets or settings.
+The ESP32 prototype uses plain HTTP. The Cloudflare Worker downloads assets
+from public GitHub Releases over HTTPS and streams them to the board. It has no
+signing key; the device verifies the Ed25519 signature itself.
 
-If you forked this repo, first change `REPO` at the top of `relay/worker.js`.
+If this is a fork, change `REPO` at the top of `relay/worker.js`.
 
-```
+```sh
 cd relay
-npx wrangler login    # opens a browser; click Allow
+npx wrangler login
 npx wrangler deploy
 ```
 
-- On a remote machine or container, use `npx wrangler login --device`.
-- If `npx` asks to install Wrangler, answer yes.
-- On a new account you may be asked to register a `workers.dev` subdomain. Pick
-  any free name. If the terminal does not ask, open **Workers & Pages** in the
-  Cloudflare dashboard to set it up, then deploy again.
+Use the deployed `workers.dev` URL with `http://` from the firmware config.
+The development device requests:
 
-The deploy prints your address, like
-`https://esp32-lunar-ota.YOURNAME.workers.dev`. **Use it with `http://`** from
-here on.
-
-Check it (in PowerShell type `curl.exe`):
-
-```
-curl -i http://esp32-lunar-ota.YOURNAME.workers.dev/latest/metadata.bin
+```text
+http://YOUR-WORKER/dev/latest/metadata.bin
 ```
 
-You should see `200 OK` and a small binary response (about 320 bytes). This
-endpoint bundles the signed manifest into one response so the ESP32 only needs
-one TCP connection for an update check. A new address can take a few minutes
-to start working.
+The stable feed is:
 
-| You see | Cause |
-|---|---|
-| `200 OK` and a small binary response | Working |
-| `404` with `upstream error` | No release yet, the repo is private, or `REPO` is wrong |
-| `404` with `not found` | The path is mistyped |
-| `301` or `308` | HTTP is being redirected. On your own domain, turn off "Always Use HTTPS" |
+```text
+http://YOUR-WORKER/latest/metadata.bin
+```
 
-Pushing to GitHub does not redeploy the Worker. Run `npx wrangler deploy` again
-if you change `relay/worker.js`.
+Both metadata endpoints return exactly 268 bytes: an OTA v2 envelope, the
+192-byte signed release descriptor, and a raw 64-byte Ed25519 signature.
 
-### 3. Flash the board over USB
+Development firmware images are fetched from
+`/dev-vN/app-a.bin` or `/dev-vN/app-b.bin`. Stable images are fetched from
+`/vN/app-a.bin` or `/vN/app-b.bin`.
+
+Check the development metadata endpoint:
+
+```sh
+curl -i http://YOUR-WORKER/dev/latest/metadata.bin
+```
+
+Expect `200 OK` and `Content-Length: 268`. A 404 usually means no development
+release has been published yet, the repository is private, or the Worker
+repository name is wrong.
+
+Redeploy the Worker after changing `relay/worker.js`.
+
+## 3. Flash the development board over USB
+
+This is a full prototype cutover. It replaces the old prototype bootloader,
+boot-state format, and application image. Do not attempt to use the old OTA
+format to upgrade the prototype.
 
 From the repository root:
 
-```
-esptool --port /dev/ttyUSB0 flash-id     # expect ESP32 and 4MB or more
+```sh
+esptool --port /dev/ttyUSB0 flash-id
 ./flash-esp32.sh /dev/ttyUSB0
 ```
 
-On Linux, if the port gives "permission denied", add yourself to the `dialout`
-group and log in again. Some boards need the BOOT button held while connecting.
+The script:
+1. Builds the TinyGo firmware.
+2. Rebuilds the custom bootloader.
+3. Packages development-channel OTA v2 images for USB (without emitting
+   unsigned OTA metadata).
+4. Initializes empty v2 boot-state sectors.
+5. Flashes the bootloader and slot A.
 
-### 4. Enter your Wi-Fi details on your phone
+It does not use `tinygo flash`. Never run `tinygo flash` because that would
+overwrite the custom bootloader.
 
-A board without settings opens its own setup network:
+The bootloader build requires the Xtensa ESP32 GCC toolchain. If your serial
+port gives “permission denied” on Linux, add your user to the `dialout` group
+and log in again. Some boards require holding BOOT while connecting.
 
-1. Join the Wi-Fi **esp32-lunar-setup**, password **lunarsetup**.
-2. The setup page should open by itself. If not, open <http://192.168.4.1>.
-   Turning mobile data off can help.
-3. Enter your Wi-Fi name (2.4 GHz only) and password, then press
-   **Save and restart**. The update server is managed by the firmware and is
-   not exposed in the customer setup page.
+## 4. Configure Wi-Fi
 
-The settings are kept across updates. To change them, restart the board and
-press **BOOT** when the serial log asks (don't hold it during reset). If the
-board cannot join your network, the setup network opens for 5 minutes, then it
-tries again.
+A board without saved settings opens its setup network:
 
-Anyone nearby who knows the setup password can use the page while it is open.
-Change `APPassword` in `portal/radio.go` to use your own.
+1. Join `esp32-lunar-setup`, password `lunarsetup`.
+2. Open `http://192.168.4.1` if the setup page does not appear automatically.
+3. Enter the 2.4 GHz Wi-Fi name and password, then save and restart.
 
-### 5. Watch the first update
+The settings are stored separately from firmware and survive OTA updates.
 
-```
+## 5. Verify development OTA
+
+```sh
 tinygo monitor -port=/dev/ttyUSB0
 ```
 
-A USB build is version 0, so the board installs the newest release right away:
+A normal development update should show the following stages:
 
-```
+```text
 ota-boot: starting slot A
-Firmware version 0
-Connected!
-ota: installing version 3 (... bytes) into slot b
-ota: installed, restarting
+OTA: fetching OTA v2 metadata
+OTA: verifying release signature
+ota: installing OTA v2 version N (...) into slot b
+ota: OTA v2 image installed and validated; restarting
 ota-boot: starting slot B
 ota: trying new firmware
 ota: new firmware confirmed
 ```
 
-Your version number will differ. To keep a local build instead, give it a higher
-number: `./flash-esp32.sh /dev/ttyUSB0 100000`.
+The version number will be the GitHub Actions workflow run number. Pushes to
+`dev` publish development prereleases. They do not update stable devices.
 
-From now on, pushing code to `main` updates the board. Changes only to `.md`
-files or `relay/` do not make a release.
+## 6. Enable stable releases only for production hardware
 
-## Troubleshooting
+Stable publishing is deliberately gated. Do not enable it for the generic
+development board.
 
-| Serial log says | Do this |
-|---|---|
-| `setup: join Wi-Fi ...` | No settings yet: do step 4 |
-| `Wi-Fi connect failed` | Join the setup network and check the name and password (step 4) |
-| `ota: GET ...` or a connection error | Run the `curl` check in step 2 |
-| `manifest signature is not valid` | The board's `ota/pubkey.go` and the GitHub secret differ, or a release was published mid-check. If it repeats, flash over USB again |
-| `update N was not confirmed, rolling back` | That version failed. Fix it and push again |
-| `not started by the OTA bootloader` | It was flashed with `tinygo flash`. Use `./flash-esp32.sh` |
+After the production PCB, MCU, flash component, board revision, and bootloader
+profile have been verified, configure these repository variables:
 
-## Writing your application
+- `OTA_RELEASE_ENABLED=true`
+- `OTA_RELEASE_BOARD`
+- `OTA_RELEASE_LAYOUT`
+- `OTA_RELEASE_HW_REV_MIN` and `OTA_RELEASE_HW_REV_MAX`
+- `OTA_RELEASE_FLASH_BYTES`
+- `OTA_RELEASE_BOOT_ABI`
+- `OTA_RELEASE_MCU_REV_MIN` and `OTA_RELEASE_MCU_REV_MAX`
+
+The existing `OTA_PRIVATE_KEY` Actions secret is also required. Only the
+protected `main` workflow can publish stable releases. The device checks the
+signed channel and exact board identity; the server-side feed separation is
+not the only protection.
+
+## OTA v2 contract
+
+- One exact 268-byte signed metadata object.
+- A fixed 192-byte release descriptor identifying product, board, PCB revision
+  range, MCU variant and silicon revision range, flash requirement, layout,
+  bootloader ABI, channel, firmware version, image sizes, and SHA-256 digests.
+- Each application image carries a 128-byte target descriptor immediately
+  after the ESP32 image header.
+- The application verifies signature and compatibility before erasing, then
+  hashes the image read back from flash and validates its ESP32 structure.
+- The bootloader independently validates image identity, descriptor CRC,
+  segment ranges, entry point, and ESP32 checksum before copying any segment
+  into RAM.
+- Boot state has its own versioned, CRC-protected 32-byte record format stored
+  redundantly in two sectors.
+
+The old text manifest and prototype boot-state format are intentionally not
+supported. The development unit is reinstalled over USB.
+
+## Security limits
+
+Releases are signed, not encrypted. The relay and network are untrusted, but
+the device verifies the release signature and image digest. The bootloader's
+image descriptor is an independent compatibility check, not a cryptographic
+signature.
+
+Secure Boot and flash encryption are currently disabled on the development
+ESP32. Someone with physical flash access can replace firmware and read stored
+Wi-Fi credentials. Do not burn irreversible security eFuses during this
+prototype work. A production security design must include Secure Boot,
+key-provisioning, recovery, and signing-key lifecycle procedures.
+
+## Application loop
 
 Implement `appInit()` and `appLoop()` in `main.go`:
 
-- `appInit()` runs once after Wi-Fi connects. Initialize your application state
-  here; do not start a background goroutine.
-- `appLoop()` is called repeatedly, approximately every 10 ms. Do a small
-  amount of work and return promptly. Keep state in package-level variables or
-  structs so work can continue over multiple calls.
-- Do not use an infinite loop, `time.Sleep`, blocking network calls, or waits
-  inside `appLoop()`. Represent long-running work as a state machine and
-  advance it a little on each call.
+- `appInit()` runs once after Wi-Fi connects.
+- `appLoop()` runs repeatedly, approximately every 10 ms.
+- Keep each call short; represent long-running work as a state machine.
+- Avoid infinite loops, blocking network calls, and long sleeps in
+  `appLoop()`.
 
-For example, schedule periodic work by keeping a deadline:
-
-```go
-var nextSample time.Time
-
-func appInit() {
-    nextSample = time.Now()
-}
-
-func appLoop() {
-    if time.Now().Before(nextSample) {
-        return
-    }
-    readSensor() // Must itself return promptly.
-    nextSample = time.Now().Add(time.Second)
-}
-```
-
-The application runs on the foreground task rather than a separate goroutine.
-This avoids allocating another TinyGo task stack from the already constrained
-heap. The OTA check is synchronous, so `appLoop()` is paused while an update
-check or installation is in progress; design time-sensitive application work
-to tolerate that maintenance pause. The 10 ms loop sleep yields to TinyGo's
-cooperative scheduler so runtime and networking tasks can make progress.
-
-Each release's version is the workflow run number. A new image has 120 seconds
-to reach the server and verify the manifest, which confirms it. A crash, hang,
-power cut or reset before that rolls it back, and that version is not tried
-again. Push a new commit to retry.
-
-## Flash layout
-
-| Address  | Contents                        |
-|----------|---------------------------------|
-| 0x1000   | bootloader                      |
-| 0x8000   | boot state (2 sectors)          |
-| 0xA000   | Wi-Fi and server settings       |
-| 0x11000  | slot A (1.9 MB)                 |
-| 0x201000 | slot B (1.9 MB)                 |
-
-TinyGo builds each image for address 0x1000. `tools/ota` moves it to a slot by
-adjusting the one absolute flash address in it (`_drom_flash_addr`), which works
-because slots start at a multiple of 64 KB plus 0x1000. This depends on TinyGo
-internals, so keep the TinyGo version pinned and test over USB before upgrading.
-
-## Limits
-
-- Releases are signed, not encrypted. Anyone can download the firmware, so do not
-  compile secrets into it.
-- The bootloader itself is not updated over the air.
-- Secure boot is not enabled: someone with USB access can flash anything, and can
-  read your Wi-Fi password from flash.
-- Test a local relay with `python3 -m http.server` over a folder containing
-  `latest/` and `vN/` copies of the release files.
+The application runs on the foreground task to avoid allocating another TinyGo
+task stack from the constrained heap. OTA checks are synchronous and pause
+`appLoop()` while the update is in progress.
