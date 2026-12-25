@@ -12,6 +12,8 @@ profile:
 mcu:
   family: esp32
   variant: ESP32-D0WD-V3
+  family_id: 1
+  variant_id: 1
   silicon_revision: "3.1"
   package_id: 1
   cpu_cores: 2
