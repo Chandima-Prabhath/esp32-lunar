@@ -71,11 +71,12 @@ func SaveConfig(c Config) error {
 
 // Trying reports whether this is the unconfirmed first boot of a new image.
 func Trying() bool {
-	if _, ok := runningSlot(); !ok {
+	running, ok := runningSlot()
+	if !ok {
 		return false
 	}
 	s, _ := readState()
-	return s.state == stateTrying
+	return s.state == stateTrying && s.active == running
 }
 
 // Start must be called first in main. On the first boot of a new image it arms a
@@ -87,9 +88,13 @@ func Start() {
 		return
 	}
 	if s, _ := readState(); s.state == stateTrying {
-		println("ota: trying new firmware")
-		watchdog.Configure(watchdog.Config{TimeoutMillis: confirmTimeoutMillis})
-		watchdog.Start()
+		if running, ok := runningSlot(); ok && running == s.active {
+			println("ota: trying new firmware")
+			watchdog.Configure(watchdog.Config{TimeoutMillis: confirmTimeoutMillis})
+			watchdog.Start()
+		} else {
+			println("ota: running fallback image after failed candidate boot")
+		}
 	}
 }
 
