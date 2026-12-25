@@ -1,6 +1,6 @@
 #!/bin/sh
-# Rebuilds bootloader.bin. Needs xtensa-esp32-elf-gcc (or xtensa-esp-elf-gcc) and esptool.
-# Only needed if you change the bootloader; the built file is committed.
+# Generates bootloader/bootloader.bin from source.
+# Needs the selected profile environment, Xtensa GCC, and esptool.
 set -e
 cd "$(dirname "$0")"
 CC="${CC:-xtensa-esp32-elf-gcc}"
