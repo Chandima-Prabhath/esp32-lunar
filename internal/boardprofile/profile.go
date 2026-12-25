@@ -172,6 +172,15 @@ const (
 	boardProfileFlashLayoutID = %q
 	boardProfileBootloaderABI = %d
 	boardProfileReleaseChannel = %s
+	boardProfileStateMagic = 0x3254534C
+	boardProfileStateFormatVersion = 2
+	boardProfileStateConfirmed = 0
+	boardProfileStatePending = 1
+	boardProfileStateTrying = 2
+	boardProfileStateRecordSize = 32
+	boardProfileImageDescriptorOffset = 24
+	boardProfileImageDescriptorSize = 128
+	boardProfileImagePrefixSize = 152
 )
 `, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
@@ -229,6 +238,15 @@ func (p Profile) CHeader() []byte {
 #define SLOT_SIZE %du
 #define DEVICE_BOOTLOADER_ABI %du
 #define DEVICE_RELEASE_CHANNEL %du
+#define STATE_MAGIC 0x3254534Cu
+#define STATE_FORMAT_VERSION 2u
+#define STATE_RECORD_SIZE 32u
+#define STATE_CONFIRMED 0u
+#define STATE_PENDING 1u
+#define STATE_TRYING 2u
+#define OTA_IMAGE_DESCRIPTOR_OFFSET 24u
+#define OTA_IMAGE_DESCRIPTOR_SIZE 128u
+#define OTA_IMAGE_PREFIX_SIZE 152u
 
 #endif
 `, p.ProductID, p.BoardID, p.FlashLayoutID, p.HardwareRevisionMin,
