@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/format"
 	"io"
 	"os"
 	"strings"
@@ -112,7 +113,7 @@ func (p Profile) GoSource() []byte {
 	if p.ReleaseChannel == "stable" {
 		channel = "1"
 	}
-	return []byte(fmt.Sprintf(`// Code generated from firmware-profile.json; DO NOT EDIT.
+	source := []byte(fmt.Sprintf(`// Code generated from firmware-profile.json; DO NOT EDIT.
 package ota
 
 const (
@@ -131,6 +132,11 @@ const (
 `, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes, p.FlashLayoutID,
 		p.BootloaderABI, channel))
+	formatted, err := format.Source(source)
+	if err != nil {
+		panic(fmt.Sprintf("format generated board identity: %v", err))
+	}
+	return formatted
 }
 
 func (p Profile) CHeader() []byte {
