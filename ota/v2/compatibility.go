@@ -18,6 +18,7 @@ type DeviceIdentity struct {
 	MCUVariant uint16
 	MCURevision uint16
 	FlashCapacityBytes uint32
+	SlotSizeBytes uint32
 	FlashLayoutID [24]byte
 	BootloaderABI uint16
 	ReleaseChannel Channel
@@ -39,6 +40,9 @@ func CheckCompatibility(d Descriptor, device DeviceIdentity) error {
 		device.MCURevision < d.MCURevisionMin ||
 		device.MCURevision > d.MCURevisionMax ||
 		device.FlashCapacityBytes < d.MinimumFlashBytes ||
+		device.SlotSizeBytes == 0 ||
+		d.ImageSize[0] > device.SlotSizeBytes ||
+		d.ImageSize[1] > device.SlotSizeBytes ||
 		!bytes.Equal(d.FlashLayoutID[:], device.FlashLayoutID[:]) ||
 		d.RequiredBootloaderABI != device.BootloaderABI ||
 		d.ReleaseChannel != device.ReleaseChannel {
