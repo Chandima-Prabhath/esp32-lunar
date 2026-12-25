@@ -84,7 +84,7 @@ func (p Profile) Validate() error {
 		}
 	case "esp32s3":
 		if p.MCUFamily != "esp32s3" || p.MCUFamilyID != 2 ||
-			p.MCUVariant != "esp32-s3r8" || p.MCUVariantID != 1 {
+			p.MCUVariant != "esp32-s3r8" || p.MCUVariantID != 2 {
 			return errors.New("ESP32-S3 platform requires the ESP32-S3R8 MCU identity")
 		}
 	default:
