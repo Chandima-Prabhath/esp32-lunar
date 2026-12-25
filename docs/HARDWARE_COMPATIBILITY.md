@@ -39,7 +39,7 @@ Every firmware build and bootloader is built for one explicit board profile. The
 
 The generic board ID is a development-only identity, not a future production board identity. A production PCB must receive its own board ID even if it uses the same MCU.
 
-The firmware and bootloader must compile the same identity constants from one generated/validated board configuration. Do not maintain independent handwritten copies that can drift. The current implementation reads the ESP32 package and silicon revision from eFuses. Its 4 MiB flash capacity is a verified board-profile value from read-only esptool discovery, not a live runtime JEDEC probe; this limitation must be closed or the flash component fixed by a verified production BOM before stable manufacturing releases.
+The canonical source is `boards/<board-id>/firmware-profile.json`. `go run ./tools/board generate` produces both `ota/board_profile_esp32.go` and `bootloader/board_profile.h`; CI regenerates and compares them so application and bootloader identities cannot drift. Release tooling reads the same JSON profile directly. The current implementation reads the ESP32 package and silicon revision from eFuses. Its 4 MiB flash capacity is a verified board-profile value from read-only esptool discovery, not a live runtime JEDEC probe; this limitation must be closed or the flash component fixed by a verified production BOM before stable manufacturing releases.
 
 A board ID is a declared board identity, not proof that a particular PCB was physically manufactured correctly. GPIO/electrical verification remains a manufacturing and hardware-test responsibility.
 
