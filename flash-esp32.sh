@@ -38,7 +38,7 @@ go run ./tools/ota release-v2 \
     -o build/dist-v2
 
 head -c "$((FLASH_SECTOR_SIZE_BYTES * 2))" /dev/zero | tr '\0' '\377' > build/blank-state.bin
-"$ESPTOOL" --chip esp32 --port "$PORT" --baud 460800 --no-stub write-flash \
+"$ESPTOOL" --chip esp32 --port "$PORT" --baud 115200 --no-stub write-flash \
     "$BOOTLOADER_OFFSET" bootloader/bootloader.bin \
     "$BOOT_STATE_OFFSET" build/blank-state.bin \
     "$SLOT_A_OFFSET" build/dist-v2/app-a.bin
