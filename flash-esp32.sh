@@ -8,7 +8,6 @@ export PATH="$HOME/.local/tinygo/bin:$PATH"
 PORT="${1:-/dev/ttyUSB0}"
 VERSION="${2:-1}"
 PROFILE="${3:-boards/generic-esp32-devkit-30pin/firmware-profile.json}"
-ESPTOOL="${ESPTOOL:-esptool}"
 
 if [ ! -f "$PROFILE" ]; then
     echo "board profile not found: $PROFILE" >&2
@@ -42,9 +41,9 @@ head -c "$((FLASH_SECTOR_SIZE_BYTES * 2))" /dev/zero | tr '\0' '\377' > build/bl
 # Keep one ROM-loader connection open for the bootloader, state sectors, and
 # application chunks. The helper reconnects only after a failed operation.
 # 460800 baud is the highest rate validated on the current development board.
-FLASH_BAUD="\${FLASH_BAUD:-460800}"
-FLASH_CHUNK_SIZE_BYTES="\${FLASH_CHUNK_SIZE_BYTES:-65536}"
-FLASH_MAX_ATTEMPTS="\${FLASH_MAX_ATTEMPTS:-3}"
+FLASH_BAUD="${FLASH_BAUD:-460800}"
+FLASH_CHUNK_SIZE_BYTES="${FLASH_CHUNK_SIZE_BYTES:-65536}"
+FLASH_MAX_ATTEMPTS="${FLASH_MAX_ATTEMPTS:-3}"
 
 python3 tools/flash/write_chunks.py \
     --port "$PORT" \
