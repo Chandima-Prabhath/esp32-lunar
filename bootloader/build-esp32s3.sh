@@ -37,7 +37,7 @@ cat > "$tmp/idf-config/sdkconfig.h" <<'EOF'
 #pragma once
 /* No application Kconfig options are consumed by this freestanding S3 build. */
 EOF
-"$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
+"$CC" -std=gnu11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -Wl,-z,max-page-size=0x100 \
     -DCONFIG_IDF_TARGET_ESP32S3=1 \
