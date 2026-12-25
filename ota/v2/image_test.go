@@ -93,6 +93,11 @@ func TestMatchImageDescriptorRequiresExactReleaseIdentity(t *testing.T) {
 	if err := MatchImageDescriptor(release, image, 0); !errors.Is(err, ErrImageDescriptor) {
 		t.Fatalf("wrong slot size accepted: %v", err)
 	}
+	image.ReleaseChannel = ChannelStable
+	if err := MatchImageDescriptor(release, image, 1); !errors.Is(err, ErrImageDescriptor) {
+		t.Fatalf("wrong release channel accepted: %v", err)
+	}
+	image = imageDescriptorFromRelease(t, release, 1)
 	image.BoardID[0] ^= 1
 	if err := MatchImageDescriptor(release, image, 1); !errors.Is(err, ErrImageDescriptor) {
 		t.Fatalf("wrong board identity accepted: %v", err)
