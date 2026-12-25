@@ -31,6 +31,9 @@ func makeS3RelocatorFixture(t *testing.T) ([]byte, esp32s3ELFLayout, boardprofil
 	}
 	appendSegment(dataAddress, data)
 	appendSegment(iramAddress, iram)
+	// Match the pinned TinyGo fixture's 0x0F80 RAM-image end so the
+	// standalone IROM payload begins exactly where the linker expects.
+	appendSegment(0x40371000, make([]byte, 0xF10))
 	off := (len(image) + 16) &^ 15
 	for len(image) < off-1 {
 		image = append(image, 0)
