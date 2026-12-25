@@ -3,12 +3,6 @@
 #include <stdint.h>
 #include "board_profile.h"
 
-#define STATE_MAGIC 0x3254534Cu // "LST2"
-#define STATE_FORMAT_VERSION 2u
-#define STATE_RECORD_SIZE 32u
-#define STATE_CONFIRMED 0u
-#define STATE_PENDING 1u
-#define STATE_TRYING 2u
 
 struct boot_state {
     uint32_t magic;
