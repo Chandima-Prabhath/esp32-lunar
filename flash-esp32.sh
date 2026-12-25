@@ -14,11 +14,7 @@ ESPTOOL="${ESPTOOL:-esptool}"
 go run ./tools/ota release-v2 \
     -unsigned -channel development \
     -bin build/app.bin -elf build/app.elf -version "$VERSION" \
-    -board generic-esp32-devkit-30pin \
-    -flash-layout lunar-esp32-ab-v1 \
-    -hardware-rev-min 0 -hardware-rev-max 0 \
-    -minimum-flash-bytes 4194304 -bootloader-abi 1 \
-    -mcu-revision-min 301 -mcu-revision-max 301 \
+    -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
     -o build/dist-v2
 
 head -c 8192 /dev/zero | tr '\0' '\377' > build/blank-state.bin
