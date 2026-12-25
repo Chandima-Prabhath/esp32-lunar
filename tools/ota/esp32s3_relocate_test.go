@@ -21,7 +21,7 @@ func makeS3RelocatorFixture(t *testing.T) ([]byte, esp32s3ELFLayout, boardprofil
 	data := make([]byte, 8)
 	iram := []byte{1, 2, 3, 4, 5, 6, 7, 8}
 	image := make([]byte, 24)
-	image[0], image[1] = 0xE9, 2
+	image[0], image[1] = 0xE9, 3
 	appendSegment := func(address uint32, payload []byte) {
 		header := make([]byte, 8)
 		binary.LittleEndian.PutUint32(header[:4], address)
@@ -134,13 +134,7 @@ func TestESP32S3RelocatorMovesIROMDROMAndRehashes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packagedSegments, packagedHashOffset, _, err := parseESPImageRAM(packaged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := verifyESPImageRAMIntegrity(packaged, packagedSegments, packagedHashOffset); err != nil {
-		t.Fatal(err)
-	}
+	verifyImageChecksumAndHash(t, packaged)
 	if !bytes.Equal(packaged[finalIROM:finalIROM+int(layout.iromEnd-layout.iromStart)], bytes.Repeat([]byte{0xA5}, 16)) {
 		t.Fatal("IROM payload did not land at the descriptor-adjusted offset")
 	}
