@@ -13,7 +13,7 @@ async function releaseAsset(tag, file) {
 export default {
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    const match = path.match(/^\/(latest|v\\d+)\/(metadata\.bin|app-[ab]\.bin)$/);
+    const match = path.match(/^\/(dev\/latest|dev-v\d+|latest|v\d+)\/(metadata\.bin|app-[ab]\.bin)$/);
     if (!match) return new Response("not found", { status: 404 });
 
     const [, tag, file] = match;
