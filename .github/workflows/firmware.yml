@@ -63,7 +63,7 @@ jobs:
         run: |
           bash -n flash-esp32.sh build.sh bootloader/build.sh
           sh -n tools/emulator/run-esp32.sh
-          python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py
+          python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py tools/esp32s3/prepare_target.py tools/esp32s3/inspect_elf.py
           python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
       - name: Test shared bootloader core
         run: |
@@ -83,12 +83,19 @@ jobs:
           go test ./tools/ota/...
       - name: Build and inspect ESP32-S3 TinyGo ELF fixture
         run: |
+          python3 tools/esp32s3/test_prepare_target.py
           mkdir -p "$RUNNER_TEMP/esp32s3-fixture"
-          tinygo build -target=esp32s3-n16r8-devkit -stack-size=16kb \
+          python3 tools/esp32s3/prepare_target.py \
+            --flash-data-offset 0x400000 --flash-data-size 0x400000 \
+            --flash-capacity 0x1000000 --output-dir "$RUNNER_TEMP/esp32s3-target"
+          target="$RUNNER_TEMP/esp32s3-target/target.json"
+          tinygo build -target="$target" -stack-size=16kb \
             -o "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" ./tools/esp32s3-fixture
-          tinygo build -target=esp32s3-n16r8-devkit -stack-size=16kb \
+          tinygo build -target="$target" -stack-size=16kb \
             -o "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" ./tools/esp32s3-fixture
-          python3 tools/esp32s3/inspect_elf.py "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" "$RUNNER_TEMP/esp32s3-fixture/fixture.bin"
+          python3 tools/esp32s3/inspect_elf.py \
+            "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" \
+            --flash-data-offset 0x400000 --flash-data-size 0x400000
       - name: Upload ESP32-S3 ELF inspection fixture
         uses: actions/upload-artifact@v4
         with:

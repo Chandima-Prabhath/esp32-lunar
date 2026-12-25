@@ -38,3 +38,8 @@ const (
 	boardProfileImageDescriptorReservedOffset = 122
 	boardProfileImageDescriptorReservedSize   = 6
 )
+
+const (
+	boardProfileFlashDataOffsetBytes = 0
+	boardProfileFlashDataSizeBytes = 0
+)

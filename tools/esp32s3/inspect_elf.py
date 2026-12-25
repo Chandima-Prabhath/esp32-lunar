@@ -4,13 +4,17 @@ import math
 import re
 import struct
 import subprocess
+import argparse
 import sys
 from pathlib import Path
 
-if len(sys.argv) != 3:
-    raise SystemExit("usage: inspect_elf.py <fixture.elf> <fixture.bin>")
-
-elf_path, bin_path = map(Path, sys.argv[1:])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("elf")
+parser.add_argument("binary")
+parser.add_argument("--flash-data-offset", required=True, type=lambda value: int(value, 0))
+parser.add_argument("--flash-data-size", required=True, type=lambda value: int(value, 0))
+args = parser.parse_args()
+elf_path, bin_path = Path(args.elf), Path(args.binary)
 elf_bytes = elf_path.read_bytes()
 bin_bytes = bin_path.read_bytes()
 
@@ -94,7 +98,6 @@ for name in ("_irom_flash_addr", "_drom_flash_addr"):
         raise SystemExit(f"{name} does not point into the ROM-loaded .data segment")
 
 page = 0x10000
-sector = 0x1000
 if v["_irom_mmu_pages"] != math.ceil((v["_irom_end"] - 0x42000000) / page):
     raise SystemExit("IROM MMU page count does not match the linked IROM range")
 if v["_drom_mmu_index"] != (v["_drom_start"] - 0x3C000000) // page:
@@ -108,13 +111,15 @@ if v["_flash_data_mmu_index"] != v["_drom_mmu_index"] + v["_drom_mmu_pages"]:
 expected_drom_start = (v["_drom_flash_offset"] & ~(page - 1)) + (v["_drom_start"] & (page - 1))
 if v["_drom_flash_start"] != expected_drom_start or v["_drom_flash_end"] != v["_drom_flash_start"] + (v["_drom_end"] - v["_drom_start"]):
     raise SystemExit("DROM physical offsets do not match the linked DROM payload")
-expected_phys = (v["_drom_flash_end"] + sector - 1) & ~(sector - 1)
-if v["__flash_data_phys"] != expected_phys:
-    raise SystemExit("machine.Flash physical start is not the sector-aligned end of DROM")
-expected_phys_end = max(v["__flash_data_phys"], 4 * 1024 * 1024)
-if v["_flash_data_phys_end"] != expected_phys_end:
-    raise SystemExit("machine.Flash physical end does not match the pinned TinyGo linker policy")
-expected_flash_pages = math.ceil(expected_phys_end / page) - v["__flash_data_phys"] // page
+expected_phys = args.flash_data_offset
+expected_phys_end = expected_phys + args.flash_data_size
+if expected_phys == 0 or args.flash_data_size == 0 or expected_phys % page or args.flash_data_size % page:
+    raise SystemExit("profile-selected machine.Flash partition is not positive and 64 KiB aligned")
+if expected_phys_end > 16 * 1024 * 1024:
+    raise SystemExit("machine.Flash partition exceeds the ESP32-S3 flash MMU window")
+if v["__flash_data_phys"] != expected_phys or v["_flash_data_phys_end"] != expected_phys_end:
+    raise SystemExit("machine.Flash linker symbols do not match the profile-selected physical partition")
+expected_flash_pages = math.ceil(expected_phys_end / page) - expected_phys // page
 if v["_flash_data_mmu_pages"] != expected_flash_pages:
     raise SystemExit("machine.Flash MMU page count does not match the linker flash range")
 if v["_flash_data_mmu_index"] + v["_flash_data_mmu_pages"] > 256:
@@ -180,5 +185,5 @@ print("ESP32-S3 TinyGo ELF/binary contract passed.")
 print(f"  RAM image:       0x{ram_image_size:x} bytes")
 print(f"  IROM payload:    flash+0x{irom_offset:x}, {v['_irom_mmu_pages']} MMU page(s)")
 print(f"  DROM payload:    flash+0x{drom_offset:x}, index {v['_drom_mmu_index']}, {v['_drom_mmu_pages']} page(s)")
-print(f"  machine.Flash:   physical 0x{v['__flash_data_phys']:x}, index {v['_flash_data_mmu_index']}, {v['_flash_data_mmu_pages']} page(s)")
+print(f"  machine.Flash:   physical 0x{v['__flash_data_phys']:x}-0x{v['_flash_data_phys_end']:x}, index {v['_flash_data_mmu_index']}, {v['_flash_data_mmu_pages']} page(s)")
 print(f"  MMU literals:    .iram+0x{literal_offsets[0]:x}")

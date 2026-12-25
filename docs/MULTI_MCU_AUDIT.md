@@ -478,3 +478,29 @@ profile-selected linker script, that the generated ELF contains the expected
 absolute symbols, and that both the startup MMU literal block and Go-level
 `machine.Flash` bounds refer to the same profile partition. The current
 fixture does not yet prove those properties.
+
+
+## 15. Explicit S3 persistent flash-data partition contract
+
+The board profile schema now carries `flash_data_offset_bytes` and
+`flash_data_size_bytes`. Classic ESP32 profiles must leave both at zero;
+S3 profiles must provide a positive 64 KiB-aligned range after slot B, within
+physical flash and within the first 16 MiB addressable by the pinned TinyGo S3
+flash MMU layout. The generator exports these values to Go, C and shell
+artifacts so the future bootloader and build pipeline share one canonical
+geometry.
+
+CI now exercises the linker override using a synthetic test partition at
+`0x400000..0x800000` on a 16 MiB fixture. These numbers are test inputs only;
+they are not an approved ESP32-S3-DevKitC-1 product flash layout. The helper
+copies the pinned TinyGo v0.45.0 S3 linker script, replaces exactly the
+known flash-data assignments, appends MMU-window assertions, and emits a
+custom TinyGo target that inherits the exact N16R8 board target. It fails
+closed if the upstream linker block changes.
+
+The resulting ELF inspection checks that `__flash_data_phys`,
+`_flash_data_phys_end`, the virtual `__flash_data_start/end` bounds and the
+startup MMU literal block all agree with the selected partition. It also
+checks the emitted ESP binary payload against the ELF. The S3 application
+packager, bootloader, emulator and final physical layout remain unimplemented
+and disabled.

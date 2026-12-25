@@ -35,6 +35,8 @@ type Profile struct {
 	SlotAOffset uint32 `json:"slot_a_offset"`
 	SlotBOffset uint32 `json:"slot_b_offset"`
 	SlotSizeBytes uint32 `json:"slot_size_bytes"`
+	FlashDataOffsetBytes uint32 `json:"flash_data_offset_bytes"`
+	FlashDataSizeBytes uint32 `json:"flash_data_size_bytes"`
 	FlashLayoutID string `json:"flash_layout_id"`
 	BootloaderABI uint16 `json:"bootloader_abi"`
 	ReleaseChannel string `json:"release_channel"`
@@ -102,6 +104,19 @@ func (p Profile) Validate() error {
 	}
 	if p.Platform == "esp32s3" && (p.SlotAOffset%(64*1024) != 0 || p.SlotBOffset%(64*1024) != 0 || p.SlotSizeBytes%(64*1024) != 0) {
 		return errors.New("ESP32-S3 OTA slots and slot size must be aligned to the 64 KiB flash MMU page")
+	}
+	if p.Platform == "esp32" && (p.FlashDataOffsetBytes != 0 || p.FlashDataSizeBytes != 0) {
+		return errors.New("classic ESP32 profile must not declare the ESP32-S3 flash data partition")
+	}
+	if p.Platform == "esp32s3" {
+		dataStart := uint64(p.FlashDataOffsetBytes)
+		dataEnd := dataStart + uint64(p.FlashDataSizeBytes)
+		slotBEnd := uint64(p.SlotBOffset) + uint64(p.SlotSizeBytes)
+		if p.FlashDataOffsetBytes == 0 || p.FlashDataSizeBytes == 0 ||
+			p.FlashDataOffsetBytes%(64*1024) != 0 || p.FlashDataSizeBytes%(64*1024) != 0 ||
+			dataStart < slotBEnd || dataEnd > uint64(p.FlashCapacityBytes) || dataEnd > 16*1024*1024 {
+			return errors.New("ESP32-S3 flash data partition must be 64 KiB aligned, follow both OTA slots, and fit the first 16 MiB of flash")
+		}
 	}
 	if p.FlashSectorSizeBytes != 4096 ||
 		p.BootloaderOffset%p.FlashSectorSizeBytes != 0 ||
@@ -206,11 +221,16 @@ const (
 	boardProfileImageDescriptorReservedOffset = 122
 	boardProfileImageDescriptorReservedSize = 6
 )
+
+const (
+	boardProfileFlashDataOffsetBytes = %d
+	boardProfileFlashDataSizeBytes = %d
+)
 `, buildConstraint, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,
-		p.BootloaderABI, channel))
+		p.BootloaderABI, channel, p.FlashDataOffsetBytes, p.FlashDataSizeBytes))
 	formatted, err := format.Source(source)
 	if err != nil {
 		panic(fmt.Sprintf("format generated board identity: %v", err))
@@ -231,8 +251,10 @@ CONFIG_OFFSET=%d
 SLOT_A_OFFSET=%d
 SLOT_B_OFFSET=%d
 SLOT_SIZE_BYTES=%d
+FLASH_DATA_OFFSET_BYTES=%d
+FLASH_DATA_SIZE_BYTES=%d
 `, p.Platform, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.TinyGoTarget, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
-		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes))
+		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashDataOffsetBytes, p.FlashDataSizeBytes))
 }
 
 func (p Profile) CHeader() []byte {
@@ -262,6 +284,8 @@ func (p Profile) CHeader() []byte {
 #define SLOT_A %du
 #define SLOT_B %du
 #define SLOT_SIZE %du
+#define DEVICE_FLASH_DATA_OFFSET_BYTES %du
+#define DEVICE_FLASH_DATA_SIZE_BYTES %du
 #define DEVICE_BOOTLOADER_ABI %du
 #define DEVICE_RELEASE_CHANNEL %du
 #define STATE_MAGIC 0x3254534Cu
@@ -282,5 +306,5 @@ func (p Profile) CHeader() []byte {
 		p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
-		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.BootloaderABI, channel))
+		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashDataOffsetBytes, p.FlashDataSizeBytes, p.BootloaderABI, channel))
 }

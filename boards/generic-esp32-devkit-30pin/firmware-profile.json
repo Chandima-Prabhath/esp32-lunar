@@ -21,6 +21,8 @@
   "slot_a_offset": 69632,
   "slot_b_offset": 2101248,
   "slot_size_bytes": 1966080,
+  "flash_data_offset_bytes": 0,
+  "flash_data_size_bytes": 0,
   "flash_layout_id": "lunar-esp32-ab-v1",
   "bootloader_abi": 2,
   "release_channel": "development",
