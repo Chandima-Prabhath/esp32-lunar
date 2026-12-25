@@ -43,6 +43,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	}
 	goSource := string(p.GoSource())
 	cHeader := string(p.CHeader())
+	shellEnv := string(p.ShellEnv())
 	for _, want := range []string{
 		`boardProfileBoardID = "generic-esp32-devkit-30pin"`,
 		"boardProfileMCURevisionMin = 301",
@@ -56,9 +57,25 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 		`#define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"`,
 		"#define DEVICE_MCU_REVISION_MIN 301u",
 		"#define DEVICE_RELEASE_CHANNEL 2u",
+		"#define SLOT_A 69632u",
 	} {
 		if !strings.Contains(cHeader, want) {
 			t.Fatalf("generated C header missing %q", want)
+		}
+	}
+}
+
+func TestShellLayoutMatchesProfile(t *testing.T) {
+	env := string(developmentProfile().ShellEnv())
+	for _, want := range []string{
+		"ESPTOOL_FLASH_SIZE=4MB",
+		"BOOT_STATE_OFFSET=32768",
+		"SLOT_A_OFFSET=69632",
+		"SLOT_B_OFFSET=2101248",
+		"SLOT_SIZE_BYTES=1966080",
+	} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("generated shell layout missing %q", want)
 		}
 	}
 }
