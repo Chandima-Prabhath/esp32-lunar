@@ -54,6 +54,17 @@ func TestImageDescriptorRoundTripAndOffsets(t *testing.T) {
 	}
 }
 
+func TestS3ImageDescriptorRoundTripAndReleaseMatch(t *testing.T) {
+	release := s3TestDescriptor(t)
+	image := imageDescriptorFromRelease(t, release, 1)
+	raw, err := MarshalImageDescriptor(image)
+	if err != nil { t.Fatalf("marshal S3 image descriptor: %v", err) }
+	parsed, err := ParseImageDescriptor(raw[:])
+	if err != nil { t.Fatalf("parse S3 image descriptor: %v", err) }
+	if parsed != image { t.Fatalf("S3 image descriptor round trip mismatch: got %+v want %+v", parsed, image) }
+	if err := MatchImageDescriptor(release, parsed, 1); err != nil { t.Fatalf("matching S3 release rejected: %v", err) }
+}
+
 func TestImageDescriptorRejectsCorruption(t *testing.T) {
 	raw, err := MarshalImageDescriptor(imageDescriptorFromRelease(t, testDescriptor(t), 0))
 	if err != nil {
