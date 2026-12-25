@@ -193,6 +193,8 @@ The current A/B map is retained for the first OTA v2 implementation. Its offsets
 | `0x201000` | slot B |
 | Slot size | `0x1E0000` bytes each |
 
+The `flash_layout_id` is an immutable identifier for the complete map, not just a label. Any change to sector size, bootloader/state/config offsets, slot offsets, or slot size must use a new layout ID. Never reuse an ID for different physical offsets.
+
 The boot-state format is versioned independently from the OTA descriptor and bootloader ABI. Each 32-byte record is little-endian:
 
 | Offset | Width | Field |
