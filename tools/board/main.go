@@ -70,6 +70,8 @@ func main() {
 		err = validate(os.Args[2:])
 	case "import":
 		err = importProfiles(os.Args[2:])
+	case "generate":
+		err = generateProfile(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
