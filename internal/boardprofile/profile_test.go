@@ -9,7 +9,8 @@ import (
 
 func developmentProfile() Profile {
 	return Profile{
-		SchemaVersion: 1,
+		SchemaVersion: 2,
+		Platform: "esp32",
 		Status: "candidate",
 		ProductID: "moonlamp",
 		BoardID: "generic-esp32-devkit-30pin",
@@ -69,6 +70,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 func TestShellLayoutMatchesProfile(t *testing.T) {
 	env := string(developmentProfile().ShellEnv())
 	for _, want := range []string{
+		"MCU_PLATFORM=esp32",
 		"ESPTOOL_FLASH_SIZE=4MB",
 		"TINYGO_TARGET=esp32-coreboard-v2",
 		"BOOT_STATE_OFFSET=32768",
@@ -82,6 +84,36 @@ func TestShellLayoutMatchesProfile(t *testing.T) {
 	}
 }
 
+func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
+	p := developmentProfile()
+	p.Platform = "esp32s3"
+	p.BoardID = "esp32-s3-devkitc-1-n16r8"
+	p.MCUFamily = "esp32s3"
+	p.MCUFamilyID = 2
+	p.MCUVariant = "esp32-s3r8"
+	p.MCUVariantID = 1
+	p.MCURevisionMin = 0
+	p.MCURevisionMax = 0
+	p.FlashCapacityBytes = 16 * 1024 * 1024
+	p.ESPToolFlashSize = "16MB"
+	p.FlashLayoutID = "lunar-esp32s3-candidate"
+	p.TinyGoTarget = "esp32s3-n16r8-devkit"
+	if err := p.Validate(); err != nil { t.Fatalf("candidate S3 profile rejected: %v", err) }
+	if !strings.Contains(string(p.GoSource()), `boardProfilePlatform = "esp32s3"`) ||
+		!strings.Contains(string(p.CHeader()), "#define DEVICE_MCU_PLATFORM 2u") ||
+		!strings.Contains(string(p.ShellEnv()), "MCU_PLATFORM=esp32s3") {
+		t.Fatal("generated artifacts do not select the ESP32-S3 platform")
+	}
+}
+
+func TestProfileRejectsPlatformAndMCUIdentityMismatch(t *testing.T) {
+	p := developmentProfile()
+	p.Platform = "esp32s3"
+	if err := p.Validate(); err == nil { t.Fatal("classic ESP32 identity accepted on ESP32-S3 platform") }
+	p = developmentProfile()
+	p.Platform = "unknown"
+	if err := p.Validate(); err == nil { t.Fatal("unknown platform accepted") }
+}
 func TestStableProfileRequiresVerifiedProductionBoard(t *testing.T) {
 	p := developmentProfile()
 	p.ReleaseChannel = "stable"
@@ -120,7 +152,7 @@ func TestProfileRejectsOverlappingAndOversizedFlashLayout(t *testing.T) {
 func TestLoadRejectsUnknownAndTrailingJSON(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
-	valid := `{"schema_version":1,"profile_status":"candidate","product_id":"moonlamp","board_id":"generic-esp32-devkit-30pin","hardware_revision_min":0,"hardware_revision_max":0,"mcu_family":"esp32","mcu_family_id":1,"mcu_variant":"esp32-d0wd-v3","mcu_variant_id":1,"mcu_revision_min":301,"mcu_revision_max":301,"flash_capacity_bytes":4194304,"esptool_flash_size":"4MB","flash_sector_size_bytes":4096,"bootloader_offset":4096,"boot_state_offset":32768,"config_offset":40960,"slot_a_offset":69632,"slot_b_offset":2101248,"slot_size_bytes":1966080,"flash_layout_id":"lunar-esp32-ab-v1","bootloader_abi":2,"release_channel":"development","tinygo_target":"esp32-coreboard-v2"}`
+	valid := `{"schema_version":2,"platform":"esp32","profile_status":"candidate","product_id":"moonlamp","board_id":"generic-esp32-devkit-30pin","hardware_revision_min":0,"hardware_revision_max":0,"mcu_family":"esp32","mcu_family_id":1,"mcu_variant":"esp32-d0wd-v3","mcu_variant_id":1,"mcu_revision_min":301,"mcu_revision_max":301,"flash_capacity_bytes":4194304,"esptool_flash_size":"4MB","flash_sector_size_bytes":4096,"bootloader_offset":4096,"boot_state_offset":32768,"config_offset":40960,"slot_a_offset":69632,"slot_b_offset":2101248,"slot_size_bytes":1966080,"flash_layout_id":"lunar-esp32-ab-v1","bootloader_abi":2,"release_channel":"development","tinygo_target":"esp32-coreboard-v2"}`
 	for _, content := range []string{
 		strings.TrimSuffix(valid, "}") + `,"unexpected":true}`,
 		valid + ` {`,
