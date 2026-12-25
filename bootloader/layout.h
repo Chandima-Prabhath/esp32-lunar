@@ -17,6 +17,8 @@
 #define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"
 #define DEVICE_FLASH_LAYOUT_ID "lunar-esp32-ab-v1"
 #define DEVICE_HARDWARE_REVISION 0u
+#define DEVICE_HARDWARE_REVISION_MIN 0u
+#define DEVICE_HARDWARE_REVISION_MAX 0u
 #define DEVICE_MCU_FAMILY 1u
 #define DEVICE_MCU_VARIANT 1u
 #define DEVICE_MCU_REVISION_MIN 301u
@@ -40,6 +42,8 @@ struct boot_state {
     uint32_t reserved1;
     uint32_t crc; // CRC-32/IEEE over the first 28 bytes
 };
+
+typedef char boot_state_size_must_be_32[(sizeof(struct boot_state) == STATE_RECORD_SIZE) ? 1 : -1];
 
 // CRC-32 (IEEE), the same as Go's crc32.ChecksumIEEE.
 static inline uint32_t state_crc(const struct boot_state *s) {
