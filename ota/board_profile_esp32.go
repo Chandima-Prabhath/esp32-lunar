@@ -4,7 +4,9 @@ package ota
 const (
 	boardProfileProductID          = "moonlamp"
 	boardProfileBoardID            = "generic-esp32-devkit-30pin"
-	boardProfileHardwareRevision   = 0
+	boardProfileHardwareRevision    = 0
+	boardProfileHardwareRevisionMin = 0
+	boardProfileHardwareRevisionMax = 0
 	boardProfileMCUFamily          = 1
 	boardProfileMCUVariant         = 1
 	boardProfileMCURevisionMin     = 301
