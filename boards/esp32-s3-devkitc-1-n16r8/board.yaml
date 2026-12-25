@@ -45,8 +45,8 @@ firmware:
   target: esp32s3-n16r8-devkit
   note: >-
     Use the pinned TinyGo board target and its board mapping. This candidate
-    does not yet have a generated firmware-profile.json because the current
-    profile validator and build pipeline support only classic ESP32.
+    does not yet have a generated firmware-profile.json because the application,
+    bootloader and emulator runners still have only a classic ESP32 backend.
 
 unverified:
   - actual_chip_variant_and_revision
