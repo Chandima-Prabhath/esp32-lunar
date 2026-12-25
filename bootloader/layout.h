@@ -9,20 +9,26 @@
 #define SLOT_B 0x201000u
 #define SLOT_SIZE 0x1E0000u
 
-#define STATE_MAGIC 0x31415453u // "STA1"
+#define STATE_MAGIC 0x3254534Cu // "LST2"
+#define STATE_FORMAT_VERSION 2u
+#define STATE_RECORD_SIZE 32u
+#define DEVICE_RELEASE_CHANNEL 2u // development; generated from board profile
 #define STATE_CONFIRMED 0u
 #define STATE_PENDING 1u
 #define STATE_TRYING 2u
 
 struct boot_state {
     uint32_t magic;
+    uint16_t format_version;
+    uint16_t record_size;
     uint32_t seq;
-    uint32_t active; // 0 = A, 1 = B
-    uint32_t state;
+    uint8_t active; // 0 = A, 1 = B
+    uint8_t state;
+    uint8_t reserved0[2];
     uint32_t pending_version;
     uint32_t rejected_version;
-    uint32_t reserved;
-    uint32_t crc; // over the fields above
+    uint32_t reserved1;
+    uint32_t crc; // CRC-32/IEEE over the first 28 bytes
 };
 
 // CRC-32 (IEEE), the same as Go's crc32.ChecksumIEEE.
