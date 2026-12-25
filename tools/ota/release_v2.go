@@ -115,6 +115,7 @@ func releaseV2(args []string) error {
 			MCUVariant: descriptor.MCUVariant,
 			MCURevisionMin: descriptor.MCURevisionMin,
 			MCURevisionMax: descriptor.MCURevisionMax,
+			ReleaseChannel: descriptor.ReleaseChannel,
 			ProductID: descriptor.ProductID,
 			BoardID: descriptor.BoardID,
 			FlashLayoutID: descriptor.FlashLayoutID,
