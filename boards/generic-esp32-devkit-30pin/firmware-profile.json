@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "profile_status": "candidate",
+  "product_id": "moonlamp",
+  "board_id": "generic-esp32-devkit-30pin",
+  "hardware_revision_min": 0,
+  "hardware_revision_max": 0,
+  "mcu_family": "esp32",
+  "mcu_family_id": 1,
+  "mcu_variant": "esp32-d0wd-v3",
+  "mcu_variant_id": 1,
+  "mcu_revision_min": 301,
+  "mcu_revision_max": 301,
+  "flash_capacity_bytes": 4194304,
+  "flash_layout_id": "lunar-esp32-ab-v1",
+  "bootloader_abi": 1,
+  "release_channel": "development"
+}
