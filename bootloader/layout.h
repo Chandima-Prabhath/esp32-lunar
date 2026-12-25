@@ -2,7 +2,10 @@
 #pragma once
 
 #include <stdint.h>
-#include "board_profile.h"
+#ifndef BOOTLOADER_BOARD_PROFILE_HEADER
+#define BOOTLOADER_BOARD_PROFILE_HEADER "platform/esp32/board_profile.h"
+#endif
+#include BOOTLOADER_BOARD_PROFILE_HEADER
 #include "core/boot_state.h"
 #include "core/image_descriptor.h"
 
