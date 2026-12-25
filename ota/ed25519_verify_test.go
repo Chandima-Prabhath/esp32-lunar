@@ -36,7 +36,7 @@ func decodeHex64(t *testing.T, value string) (out [64]byte) {
 	return
 }
 
-func TestVerifyManifestSignatureRFC8032(t *testing.T) {
+func TestVerifyReleaseSignatureRFC8032(t *testing.T) {
 	// RFC 8032, section 7.1, test 1 (empty message).
 	publicKey := decodeHex32(t, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 	signature := decodeHex64(t, "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"+
@@ -50,7 +50,7 @@ func TestVerifyManifestSignatureRFC8032(t *testing.T) {
 	}
 }
 
-func TestVerifyManifestSignatureMatchesStandardLibrary(t *testing.T) {
+func TestVerifyReleaseSignatureMatchesStandardLibrary(t *testing.T) {
 	seed := [ed25519.SeedSize]byte{
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
 		17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
@@ -58,7 +58,7 @@ func TestVerifyManifestSignatureMatchesStandardLibrary(t *testing.T) {
 	privateKey := ed25519.NewKeyFromSeed(seed[:])
 	var publicKey [32]byte
 	copy(publicKey[:], privateKey[32:])
-	message := []byte("esp32-lunar signed release manifest")
+	message := []byte("esp32-lunar signed release release")
 	sigBytes := ed25519.Sign(privateKey, message)
 	var signature [64]byte
 	copy(signature[:], sigBytes)
@@ -77,7 +77,7 @@ func TestVerifyManifestSignatureMatchesStandardLibrary(t *testing.T) {
 	}
 }
 
-func TestVerifyManifestSignatureBoundsAndCanonicalScalar(t *testing.T) {
+func TestVerifyReleaseSignatureBoundsAndCanonicalScalar(t *testing.T) {
 	var publicKey [32]byte
 	var signature [64]byte
 	if verifyReleaseSignature(&publicKey, make([]byte, 257), &signature) {
@@ -90,7 +90,7 @@ func TestVerifyManifestSignatureBoundsAndCanonicalScalar(t *testing.T) {
 	}
 }
 
-func TestVerifyManifestSignatureDoesNotAllocate(t *testing.T) {
+func TestVerifyReleaseSignatureDoesNotAllocate(t *testing.T) {
 	publicKey := decodeHex32(t, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
 	signature := decodeHex64(t, "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"+
 		"5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
