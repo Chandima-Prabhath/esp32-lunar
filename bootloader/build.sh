@@ -19,7 +19,7 @@ STATE_OFFSET="$BOOT_STATE_OFFSET"
 tmp=$(mktemp -d)
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
-    -T boot.ld -o "$tmp/boot.elf" start.S boot.c -lgcc
+    -T boot.ld -o "$tmp/boot.elf" start.S boot.c core/image_descriptor.c -lgcc
 esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
 if printf '%s' "$esptool_version" | grep -Eq 'v?5\.'; then
     "$ESPTOOL" --chip esp32 elf2image --flash-mode dio --flash-freq 40m --flash-size "$FLASH_SIZE" \
