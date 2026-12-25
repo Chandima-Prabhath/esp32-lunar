@@ -40,7 +40,6 @@ flash:
 
 firmware:
   toolchain: tinygo
-  tinygo_target: esp32-coreboard-v2
   compatibility_profile: firmware-profile.json
   note: >-
     The JSON profile is the single source for OTA identity, flash layout,
