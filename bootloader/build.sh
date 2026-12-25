@@ -15,7 +15,7 @@ tmp=$(mktemp -d)
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -T boot.ld -o "$tmp/boot.elf" start.S boot.c -lgcc
-"$ESPTOOL" --chip esp32 elf2image --flash-mode dio --flash-freq 40m --flash-size 4MB \
+"$ESPTOOL" --chip esp32 elf2image --flash-mode dio --flash-freq 40m --flash-size "$FLASH_SIZE" \
     -o bootloader.bin "$tmp/boot.elf"
 size=$(wc -c < bootloader.bin)
 max_size=$((STATE_OFFSET - BOOT_OFFSET))
