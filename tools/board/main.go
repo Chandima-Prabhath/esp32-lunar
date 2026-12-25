@@ -310,9 +310,9 @@ func importProfiles(args []string) error {
 		return err
 	}
 
-	mcuYAML := fmt.Sprintf("schema_version: 1\\nprofile:\\n  id: %s\\n  status: candidate\\n  generated_from_report_schema: %d\\nmcu:\\n  family: %s\\n  variant: %s\\n  silicon_revision: %q\\n",
+	mcuYAML := fmt.Sprintf("schema_version: 1\nprofile:\n  id: %s\n  status: candidate\n  generated_from_report_schema: %d\nmcu:\n  family: %s\n  variant: %s\n  silicon_revision: %q\n",
 		mcuID, report.SchemaVersion, strings.Split(mcuID, "-")[0], report.Device.ChipVariant, report.Device.SiliconRevision)
-	boardYAML := fmt.Sprintf("schema_version: 1\\nprofile:\\n  id: %s\\n  status: candidate\\n  generated_from_report: %q\\nproduct:\\n  id: moonlamp\\nboard:\\n  family: %s\\n  connector_pin_count: %d\\n  vendor: unknown\\n  model: unknown\\n  pcb_revision: unknown\\n  schematic_verified: false\\nmcu_profile: ../../mcu/%s.yaml\\nflash:\\n  manufacturer_id: %q\\n  device_id: %q\\n  capacity_bytes: %d\\n  voltage: %q\\nfirmware:\\n  tinygo_target: %q\\n  flash_layout_id: %q\\n  bootloader_abi: %d\\nobservations:\\n  esptool:\\n    crystal_frequency_estimate_mhz: %d\\n    interpretation: uart_clock_estimate_not_verified_hardware_configuration\\nunverified:\\n  - module_crystal_frequency\\n  - gpio_mapping\\n  - onboard_led_pin_and_polarity\\n  - usb_uart_bridge\\n  - voltage_regulator\\n  - power_input_limits\\n",
+	boardYAML := fmt.Sprintf("schema_version: 1\nprofile:\n  id: %s\n  status: candidate\n  generated_from_report: %q\nproduct:\n  id: moonlamp\nboard:\n  family: %s\n  connector_pin_count: %d\n  vendor: unknown\n  model: unknown\n  pcb_revision: unknown\n  schematic_verified: false\nmcu_profile: ../../mcu/%s.yaml\nflash:\n  manufacturer_id: %q\n  device_id: %q\n  capacity_bytes: %d\n  voltage: %q\nfirmware:\n  tinygo_target: %q\n  flash_layout_id: %q\n  bootloader_abi: %d\nobservations:\n  esptool:\n    crystal_frequency_estimate_mhz: %d\n    interpretation: uart_clock_estimate_not_verified_hardware_configuration\nunverified:\n  - module_crystal_frequency\n  - gpio_mapping\n  - onboard_led_pin_and_polarity\n  - usb_uart_bridge\n  - voltage_regulator\n  - power_input_limits\n",
 		*boardID, filepath.Base(*reportPath), *boardFamily, *pins, mcuID,
 		report.Flash.ManufacturerID, report.Flash.DeviceID,
 		report.Flash.CapacityBytes, report.Flash.Voltage, *target, *layout, *abi,
