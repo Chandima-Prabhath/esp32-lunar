@@ -17,6 +17,7 @@ func imageDescriptorFromRelease(t *testing.T, release Descriptor, slot uint32) I
 		MCUVariant: release.MCUVariant,
 		MCURevisionMin: release.MCURevisionMin,
 		MCURevisionMax: release.MCURevisionMax,
+		ReleaseChannel: release.ReleaseChannel,
 		ProductID: release.ProductID,
 		BoardID: release.BoardID,
 		FlashLayoutID: release.FlashLayoutID,
@@ -41,7 +42,7 @@ func TestImageDescriptorRoundTripAndOffsets(t *testing.T) {
 	if string(raw[:8]) != "LUNARIMG" ||
 		binary.LittleEndian.Uint16(raw[8:10]) != 1 ||
 		binary.LittleEndian.Uint16(raw[10:12]) != ImageDescriptorSize ||
-		binary.LittleEndian.Uint32(raw[113:117]) != want.ImageSize {
+		binary.LittleEndian.Uint32(raw[114:118]) != want.ImageSize {
 		t.Fatal("image descriptor fields are not at their specified offsets")
 	}
 	got, err := ParseImageDescriptor(raw[:])
@@ -66,8 +67,8 @@ func TestImageDescriptorRejectsCorruption(t *testing.T) {
 		{"schema", func(b []byte) { b[8] = 2 }},
 		{"length", func(b []byte) { b[10] = 0 }},
 		{"descriptor data", func(b []byte) { b[12] ^= 1 }},
-		{"reserved", func(b []byte) { b[121] = 1 }},
-		{"crc", func(b []byte) { b[117] ^= 1 }},
+		{"reserved", func(b []byte) { b[122] = 1 }},
+		{"crc", func(b []byte) { b[118] ^= 1 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
