@@ -22,6 +22,7 @@ func developmentProfile() Profile {
 		MCURevisionMin: 301,
 		MCURevisionMax: 301,
 		FlashCapacityBytes: 4194304,
+		ESPToolFlashSize: "4MB",
 		FlashLayoutID: "lunar-esp32-ab-v1",
 		BootloaderABI: 1,
 		ReleaseChannel: "development",
