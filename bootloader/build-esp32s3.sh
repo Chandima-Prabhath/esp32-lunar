@@ -40,6 +40,7 @@ EOF
 "$CC" -std=gnu11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -Wl,-z,max-page-size=0x100 \
+    -T "$IDF_PATH/components/soc/esp32s3/ld/esp32s3.peripherals.ld" \
     -DCONFIG_IDF_TARGET_ESP32S3=1 \
     -I"$tmp/idf-config" \
     -I"$IDF_PATH/components/hal/include" \
