@@ -35,7 +35,7 @@ Every firmware build and bootloader is built for one explicit board profile. The
 | MCU silicon revision | `3.1` (encoded as 301) |
 | Flash capacity | minimum 4,194,304 bytes |
 | Flash layout | `lunar-esp32-ab-v1` |
-| Bootloader ABI | 1 |
+| Bootloader ABI | 2 |
 
 The generic board ID is a development-only identity, not a future production board identity. A production PCB must receive its own board ID even if it uses the same MCU.
 
