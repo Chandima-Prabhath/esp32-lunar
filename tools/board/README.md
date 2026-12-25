@@ -56,8 +56,11 @@ go run ./tools/board import \
 
 This writes candidate MCU and board YAML files beneath
 `build/board-import/`. It refuses to overwrite existing files. Review the
-generated files and move them into `mcu/` and `boards/` only after checking
-the physical board identity and all unknown fields. It never edits the active
+generated files before using them. The crystal estimate is written under
+`observations.esptool`, never as `module.crystal_frequency_mhz`. The generated
+MCU file is identity-only and is not a replacement for a richer existing MCU
+profile. Do not copy generated files over active profiles without reconciling
+their existing capabilities and firmware contracts. It never edits the active
 profile or approves a profile automatically.
 
 ## Limitations
