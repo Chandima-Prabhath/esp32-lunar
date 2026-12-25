@@ -39,7 +39,7 @@ Every firmware build and bootloader is built for one explicit board profile. The
 
 The generic board ID is a development-only identity, not a future production board identity. A production PCB must receive its own board ID even if it uses the same MCU.
 
-The firmware and bootloader must compile the same identity constants from one generated/validated board configuration. Do not maintain independent handwritten copies that can drift. Runtime silicon and flash detection must agree with the compiled target; unknown or contradictory results disable OTA and prevent an incompatible image from booting.
+The firmware and bootloader must compile the same identity constants from one generated/validated board configuration. Do not maintain independent handwritten copies that can drift. The current implementation reads the ESP32 package and silicon revision from eFuses. Its 4 MiB flash capacity is a verified board-profile value from read-only esptool discovery, not a live runtime JEDEC probe; this limitation must be closed or the flash component fixed by a verified production BOM before stable manufacturing releases.
 
 A board ID is a declared board identity, not proof that a particular PCB was physically manufactured correctly. GPIO/electrical verification remains a manufacturing and hardware-test responsibility.
 
@@ -132,10 +132,10 @@ The device accepts an update only if every condition is true:
 - Board ID matches exactly.
 - Detected/compiled hardware revision is within the declared inclusive range.
 - Detected MCU family and variant match exactly.
-- Actual flash capacity is at least the declared minimum.
+- The verified board-profile flash capacity is at least the declared minimum. (For the current prototype this is a profile constant, not a live JEDEC read.)
 - Flash-layout ID matches exactly.
 - Installed bootloader ABI equals the required ABI.
-- Release channel equals the device's provisioned channel.
+- Release channel equals the channel compiled into the device's board profile.
 - Firmware version passes the explicit version policy.
 - Both slot image sizes are non-zero and within the slot bounds.
 - The currently running slot is known and the candidate is the inactive slot.
@@ -223,7 +223,7 @@ No compatibility, signature, size, or format rejection may occur after the inact
 
 - `stable` devices receive only stable artifacts produced by the protected `main` release workflow.
 - `development` devices receive only development artifacts from a separate development feed.
-- The channel is provisioned as device configuration/identity and is not changed by a manifest.
+- The channel is compiled into the device's board profile and is not changed by a manifest or customer Wi-Fi configuration.
 - The production relay serves only the stable metadata object and its versioned image artifacts.
 - The relay is untrusted transport. It holds no signing private key and cannot create or modify a valid release.
 - The release tool validates the board profile, image descriptor, slot sizes, and hashes before signing.
