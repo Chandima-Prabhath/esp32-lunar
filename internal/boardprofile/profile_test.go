@@ -43,7 +43,6 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	}
 	goSource := string(p.GoSource())
 	cHeader := string(p.CHeader())
-	shellEnv := string(p.ShellEnv())
 	for _, want := range []string{
 		`boardProfileBoardID = "generic-esp32-devkit-30pin"`,
 		"boardProfileMCURevisionMin = 301",
