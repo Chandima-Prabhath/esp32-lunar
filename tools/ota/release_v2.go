@@ -30,6 +30,7 @@ func releaseV2(args []string) error {
 	flashBytes := fs.Uint("minimum-flash-bytes", 0, "minimum flash capacity in bytes (required)")
 	bootABI := fs.Uint("bootloader-abi", 0, "required bootloader ABI (required)")
 	channelName := fs.String("channel", "development", "release channel: development or stable")
+	unsigned := fs.Bool("unsigned", false, "USB-only development package; emits images but no OTA metadata")
 	mcuFamily := fs.String("mcu-family", "esp32", "MCU family identifier")
 	mcuVariant := fs.String("mcu-variant", "esp32-d0wd-v3", "exact MCU variant identifier")
 	mcuRevisionMin := fs.Uint("mcu-revision-min", 301, "minimum MCU silicon revision (major*100+minor)")
@@ -139,6 +140,21 @@ func releaseV2(args []string) error {
 	if _, err := fwota.MarshalDescriptor(descriptor); err != nil {
 		return err
 	}
+	if *unsigned && channel != fwota.ChannelDevelopment {
+		return errors.New("unsigned packages are restricted to development channel and USB installation")
+	}
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		return err
+	}
+	for slot, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
+			return err
+		}
+	}
+	if *unsigned {
+		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\\n", *board, finalSize)
+		return nil
+	}
 
 	keyText := strings.TrimSpace(os.Getenv("OTA_PRIVATE_KEY"))
 	if keyText == "" {
@@ -171,14 +187,6 @@ func releaseV2(args []string) error {
 	metadata, err := fwota.MarshalMetadata(descriptor, signature)
 	if err != nil {
 		return err
-	}
-	if err := os.MkdirAll(*outDir, 0o755); err != nil {
-		return err
-	}
-	for slot, name := range []string{"a", "b"} {
-		if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
-			return err
-		}
 	}
 	if err := os.WriteFile(filepath.Join(*outDir, "metadata.bin"), metadata[:], 0o644); err != nil {
 		return err
