@@ -91,7 +91,7 @@ func (p Profile) Validate() error {
 		p.ConfigOffset%p.FlashSectorSizeBytes != 0 ||
 		p.SlotAOffset%p.FlashSectorSizeBytes != 0 ||
 		p.SlotBOffset%p.FlashSectorSizeBytes != 0 ||
-		p.SlotSizeBytes == 0 || p.SlotSizeBytes%p.FlashSectorSizeBytes != 0 ||
+		p.SlotSizeBytes == 0 || p.SlotSizeBytes > 0x3E0000 || p.SlotSizeBytes%p.FlashSectorSizeBytes != 0 ||
 		p.BootloaderOffset != 0x1000 || p.BootloaderOffset >= p.BootStateOffset ||
 		uint64(p.BootStateOffset)+2*uint64(p.FlashSectorSizeBytes) > uint64(p.ConfigOffset) ||
 		uint64(p.ConfigOffset)+uint64(p.FlashSectorSizeBytes) > uint64(p.SlotAOffset) ||
