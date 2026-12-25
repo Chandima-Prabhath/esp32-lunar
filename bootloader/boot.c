@@ -72,6 +72,7 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
         .hardware_revision_max = DEVICE_HARDWARE_REVISION_MAX,
         .mcu_family = DEVICE_MCU_FAMILY,
         .mcu_variant = DEVICE_MCU_VARIANT,
+        .detected_mcu_variant = chip_variant(),
         .mcu_revision = chip_revision(),
         .mcu_revision_min = DEVICE_MCU_REVISION_MIN,
         .mcu_revision_max = DEVICE_MCU_REVISION_MAX,
