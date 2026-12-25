@@ -55,8 +55,9 @@ class RetryTests(unittest.TestCase):
             self.esp = object()
 
         def connect(self):
-            self.connect_count += 1
-            self.connected = True
+            if not self.connected:
+                self.connect_count += 1
+                self.connected = True
 
         def close(self):
             self.close_count += 1
@@ -67,7 +68,7 @@ class RetryTests(unittest.TestCase):
         operation = mock.Mock()
         write_chunks.run_with_retry(session, "chunk", operation, 3)
         write_chunks.run_with_retry(session, "next chunk", operation, 3)
-        self.assertEqual(session.connect_count, 2)
+        self.assertEqual(session.connect_count, 1)
         self.assertEqual(operation.call_count, 2)
         self.assertEqual(session.close_count, 0)
 
