@@ -59,6 +59,11 @@ jobs:
           sh -n tools/emulator/run-esp32.sh
           python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py
           python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
+      - name: Test shared bootloader core
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Ibootloader/core \
+            bootloader/tests/test_boot_state.c -o "$RUNNER_TEMP/test-boot-state"
+          "$RUNNER_TEMP/test-boot-state"
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
