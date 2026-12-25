@@ -454,3 +454,27 @@ This is still an inspection fixture, not an S3 OTA packager. The next
 implementation step is to make the data-region geometry an explicit profile
 contract and establish a reliable way to set all corresponding linker/startup
 values before implementing the S3 relocator.
+
+
+## 14. Fixture safety and linker-level flash partitioning
+
+The fixture must retain the TinyGo `machine.Flash` implementation for
+link-time inspection without executing flash operations. The ESP32-S3
+`machine.Flash` methods in TinyGo v0.45.0 convert signed offsets to
+`uintptr`/unsigned physical offsets before their bounds checks; negative
+offsets are not a safe way to probe the API. The fixture therefore keeps a
+function reference to the flash exercise routine but never invokes it.
+
+The implementation path is a profile-specific TinyGo target and linker
+script, generated from the pinned TinyGo v0.45.0 target/linker inputs. It must
+set the persistent data partition's physical start and end and derive the
+virtual bounds and MMU mapping from those same values at link time. The
+relocator should only handle slot-dependent IROM/DROM physical addresses and
+the image descriptor/layout changes; it should not rewrite arbitrary
+post-link code literals to move the shared writable data partition.
+
+Before implementing this, CI must prove that the custom target resolves the
+profile-selected linker script, that the generated ELF contains the expected
+absolute symbols, and that both the startup MMU literal block and Go-level
+`machine.Flash` bounds refer to the same profile partition. The current
+fixture does not yet prove those properties.
