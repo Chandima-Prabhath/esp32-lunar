@@ -20,6 +20,6 @@ const (
 	boardProfileSlotB               = 2101248
 	boardProfileSlotSize            = 1966080
 	boardProfileFlashLayoutID       = "lunar-esp32-ab-v1"
-	boardProfileBootloaderABI       = 1
+	boardProfileBootloaderABI       = 2
 	boardProfileReleaseChannel      = 2
 )
