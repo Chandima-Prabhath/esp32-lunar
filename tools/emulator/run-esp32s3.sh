@@ -60,7 +60,7 @@ FLASH_IMAGE="$OUT_DIR/esp32s3-emulator-flash.bin"
 
 LOG="$OUT_DIR/esp32s3-emulator.log"
 set +e
-"$ESP_EMU" --chip esp32s3 --psram-size 8M \
+"$ESP_EMU" --chip esp32s3 --psram-size 8M --console usb-jtag \
     --firmware "$FLASH_IMAGE" \
     --efuse "$tmp/blank-efuse.bin" \
     --elf "$FIXTURE_DIR/fixture.elf" \
