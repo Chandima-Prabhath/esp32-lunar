@@ -78,6 +78,26 @@ func TestStableProfileRequiresVerifiedProductionBoard(t *testing.T) {
 	}
 }
 
+func TestProfileRejectsOverlappingAndOversizedFlashLayout(t *testing.T) {
+	p := developmentProfile()
+	p.SlotBOffset = p.SlotAOffset
+	if err := p.Validate(); err == nil {
+		t.Fatal("overlapping A/B slots accepted")
+	}
+	p = developmentProfile()
+	p.SlotBOffset = 0xFFFFFFF0
+	p.SlotSizeBytes = 0x100
+	p.FlashCapacityBytes = 0xFFFFFFFF
+	if err := p.Validate(); err == nil {
+		t.Fatal("overflowing slot end accepted")
+	}
+	p = developmentProfile()
+	p.ESPToolFlashSize = "8MB"
+	if err := p.Validate(); err == nil {
+		t.Fatal("mismatched esptool flash size accepted")
+	}
+}
+
 func TestLoadRejectsUnknownAndTrailingJSON(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
