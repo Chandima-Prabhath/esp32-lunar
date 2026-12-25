@@ -247,3 +247,15 @@ The S3 path is technically feasible with the pinned TinyGo and emulator versions
 4. building the S3 bootloader backend and testing it with `esp-emu --chip esp32s3`.
 
 No S3 bootloader or application backend is implemented by this research update.
+
+
+## 8. Candidate S3 profile files added
+
+The following candidate-only descriptions are now present on `dev`:
+
+- `mcu/esp32-s3r8.yaml` — MCU-level candidate based on the ESP32-S3R8 module specification. Physical chip marking, eFuse revision and runtime identity remain pending.
+- `boards/esp32-s3-devkitc-1-n16r8/board.yaml` — board-level candidate for the exact DevKitC-1 N16R8 ordering code. It records published 16 MB flash and 8 MB octal PSRAM as specification-derived values, not physical measurements, and selects the pinned TinyGo target `esp32s3-n16r8-devkit`.
+
+No `firmware-profile.json` has been added for S3 yet. The current strict JSON profile validator and OTA descriptor validator accept only classic ESP32 / ESP32-D0WD-V3. Adding a fake or bypassed profile before those validators are deliberately generalized would create a misleading impression that S3 builds are supported. The next implementation change is to version the profile schema, introduce explicit platform selection, and generalize the OTA identity enum with tests while preserving the existing ESP32 generated output and release behavior.
+
+The S3 profile remains `candidate`; the new YAML does not authorize flashing, OTA publishing, or stable release.
