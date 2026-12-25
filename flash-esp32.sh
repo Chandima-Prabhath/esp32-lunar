@@ -25,6 +25,7 @@ if command -v xtensa-esp32-elf-gcc >/dev/null 2>&1; then
     sh ./bootloader/build.sh
 elif command -v docker >/dev/null 2>&1; then
     docker run --rm \
+        -e MCU_PLATFORM="$MCU_PLATFORM" \
         -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
         -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
         -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
