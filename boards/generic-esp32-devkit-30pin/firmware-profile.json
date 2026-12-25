@@ -22,5 +22,6 @@
   "slot_size_bytes": 1966080,
   "flash_layout_id": "lunar-esp32-ab-v1",
   "bootloader_abi": 1,
-  "release_channel": "development"
+  "release_channel": "development",
+  "tinygo_target": "esp32-coreboard-v2"
 }
