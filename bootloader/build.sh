@@ -5,6 +5,9 @@ set -e
 cd "$(dirname "$0")"
 CC="${CC:-xtensa-esp32-elf-gcc}"
 ESPTOOL="${ESPTOOL:-esptool}"
+FLASH_SIZE="${ESPTOOL_FLASH_SIZE:-4MB}"
+BOOT_OFFSET="${BOOTLOADER_OFFSET:-4096}"
+STATE_OFFSET="${BOOT_STATE_OFFSET:-32768}"
 tmp=$(mktemp -d)
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
@@ -12,8 +15,9 @@ tmp=$(mktemp -d)
 "$ESPTOOL" --chip esp32 elf2image --flash-mode dio --flash-freq 40m --flash-size 4MB \
     -o bootloader.bin "$tmp/boot.elf"
 size=$(wc -c < bootloader.bin)
-if [ "$size" -gt $((0x7000)) ]; then
-    echo "bootloader is $size bytes; maximum before boot-state sectors is 28672" >&2
+max_size=$((STATE_OFFSET - BOOT_OFFSET))
+if [ "$size" -gt "$max_size" ]; then
+    echo "bootloader is $size bytes; maximum before boot-state sectors is $max_size" >&2
     exit 1
 fi
 rm -rf "$tmp"
