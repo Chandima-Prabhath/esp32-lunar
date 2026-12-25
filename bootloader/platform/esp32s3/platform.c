@@ -27,12 +27,13 @@ typedef struct {
     uint8_t dummy_len_plus[3];
     uint8_t sig_matrix;
 } s3_rom_flash_legacy_data_t;
-#define ROM_FLASH_DATA (*(s3_rom_flash_legacy_data_t * volatile *)0x3fceffe4u)
+#define ROM_FLASH_DATA_PTR (*(s3_rom_flash_legacy_data_t * volatile *)0x3fceffe4u)
 #define rom_flash_wait_idle ROM(int, 0x40000960, s3_rom_flash_chip_t *)
 #define rom_flash_read_status ROM(int, 0x40000ab0, s3_rom_flash_chip_t *, uint32_t *)
 #define rom_flash_read_status_high ROM(int, 0x40000abc, s3_rom_flash_chip_t *, uint32_t *)
 
 #define REG(a) (*(volatile uint32_t *)(a))
+#define S3_SPI_COMMAND_POLL_LIMIT 1000000u
 
 /* ESP32-S3 eFuse addresses and field layout from ESP-IDF v5.5 / esptool 5.5. */
 #define EFUSE_BLOCK1_WORD3 0x60007050u
@@ -48,62 +49,92 @@ typedef struct {
 #define RTC_CNTL_SWD_WKEY 0x8f1d312au
 #define RTC_CNTL_SWD_AUTO_FEED_EN (1u << 31)
 
-#define CMD_WRSR  0x01u
-#define CMD_WRSR2 0x31u
-#define CMD_WREN  0x06u
-#define CMD_WRDI  0x04u
-
-static uint32_t s3_execute_flash_command(uint8_t command, uint32_t mosi_data,
-                                         uint8_t mosi_len, uint8_t miso_len) {
+static int s3_execute_flash_command(uint8_t command, uint32_t mosi_data,
+                                    uint8_t mosi_len, uint8_t miso_len,
+                                    uint32_t *output) {
     uint32_t old_ctrl = 0u, old_user = 0u, old_user1 = 0u, old_user2 = 0u;
+    uint32_t polls = 0u;
+    uint32_t result = 0u;
+    s3_rom_flash_legacy_data_t *flash_data = ROM_FLASH_DATA_PTR;
+    if (flash_data == 0 || output == 0 || mosi_len > 32u || miso_len > 32u ||
+        (mosi_len & 7u) != 0u || (miso_len & 7u) != 0u)
+        return -1;
+
     spi_flash_ll_get_common_command_register_info(&SPIMEM_LL_APB, &old_ctrl, &old_user, &old_user1, &old_user2);
     SPIMEM_LL_APB.ctrl.val = 0u;
     spimem_flash_ll_set_wp_level(&SPIMEM_LL_APB, true);
     spi_flash_ll_set_command(&SPIMEM_LL_APB, command, 8u);
     spi_flash_ll_set_addr_bitlen(&SPIMEM_LL_APB, 0u);
     spi_flash_ll_set_usr_address(&SPIMEM_LL_APB, 0u, 0u);
-    const uint32_t dummy = miso_len ? ROM_FLASH_DATA->dummy_len_plus[1] : 0u;
+    const uint32_t dummy = miso_len ? flash_data->dummy_len_plus[1] : 0u;
     spi_flash_ll_set_dummy(&SPIMEM_LL_APB, dummy);
     spi_flash_ll_set_mosi_bitlen(&SPIMEM_LL_APB, mosi_len);
     spi_flash_ll_set_buffer_data(&SPIMEM_LL_APB, &mosi_data, mosi_len / 8u);
     spi_flash_ll_set_miso_bitlen(&SPIMEM_LL_APB, miso_len);
     spi_flash_ll_user_start(&SPIMEM_LL_APB, false);
-    while (!spi_flash_ll_cmd_is_done(&SPIMEM_LL_APB)) {}
+    while (!spi_flash_ll_cmd_is_done(&SPIMEM_LL_APB) &&
+           ++polls < S3_SPI_COMMAND_POLL_LIMIT) {
+    }
+    if (!spi_flash_ll_cmd_is_done(&SPIMEM_LL_APB)) {
+        /* Do not touch the command registers while the peripheral is busy. */
+        return -1;
+    }
     spi_flash_ll_set_common_command_register_info(&SPIMEM_LL_APB, old_ctrl, old_user, old_user1, old_user2);
-    uint32_t output = 0u;
-    spi_flash_ll_get_buffer_data(&SPIMEM_LL_APB, &output, miso_len / 8u);
-    if (miso_len < 32u) output &= ~(UINT32_MAX << miso_len);
-    return output;
+    spi_flash_ll_get_buffer_data(&SPIMEM_LL_APB, &result, miso_len / 8u);
+    if (miso_len < 32u) result &= ~(UINT32_MAX << miso_len);
+    *output = result;
+    return 0;
+}
+
+static int s3_unlock_wait_idle(void *context) {
+    s3_rom_flash_chip_t *chip = context;
+    return rom_flash_wait_idle(chip);
+}
+static int s3_unlock_read_status1(void *context, uint8_t *status) {
+    s3_rom_flash_chip_t *chip = context;
+    uint32_t value = 0u;
+    if (rom_flash_read_status(chip, &value) != 0) return -1;
+    *status = (uint8_t)value;
+    return 0;
+}
+static int s3_unlock_read_status2(void *context, uint8_t *status) {
+    s3_rom_flash_chip_t *chip = context;
+    uint32_t value = 0u;
+    if (rom_flash_read_status_high(chip, &value) != 0) return -1;
+    *status = (uint8_t)(value >> 8);
+    return 0;
+}
+static int s3_unlock_command(void *context, uint8_t command, uint32_t data, uint8_t bits) {
+    uint32_t ignored = 0u;
+    (void)context;
+    return s3_execute_flash_command(command, data, bits, 0u, &ignored);
 }
 
 static int s3_flash_unlock(void) {
-    s3_rom_flash_chip_t *chip = &ROM_FLASH_DATA->chip;
-    uint32_t status1 = 0u, status2_raw = 0u;
-    if (rom_flash_wait_idle(chip) != 0 || rom_flash_read_status(chip, &status1) != 0) return -1;
+    s3_rom_flash_legacy_data_t *flash_data = ROM_FLASH_DATA_PTR;
+    if (flash_data == 0) return -1;
+    s3_rom_flash_chip_t *chip = &flash_data->chip;
+    uint32_t status1_raw = 0u, status2_raw = 0u;
+    if (rom_flash_wait_idle(chip) != 0 ||
+        rom_flash_read_status(chip, &status1_raw) != 0)
+        return -1;
+
     const uint32_t device_id = chip->device_id;
     const uint8_t manufacturer = (uint8_t)(device_id >> 16);
-    const int issi_or_mxic = manufacturer == S3_FLASH_ISSI_ID || manufacturer == S3_FLASH_MXIC_ID;
-    if (!issi_or_mxic && rom_flash_read_status_high(chip, &status2_raw) != 0) return -1;
+    const int issi_or_mxic =
+        manufacturer == S3_FLASH_ISSI_ID || manufacturer == S3_FLASH_MXIC_ID;
+    if (!issi_or_mxic && rom_flash_read_status_high(chip, &status2_raw) != 0)
+        return -1;
+
+    const uint8_t status1 = (uint8_t)status1_raw;
+    const uint8_t status2 = (uint8_t)(status2_raw >> 8);
     const struct s3_flash_unlock_plan plan =
-        s3_flash_make_unlock_plan(device_id, (uint8_t)status1, (uint8_t)(status2_raw >> 8));
-    int status_written = 0;
-    if (plan.write_status) {
-        if (rom_flash_wait_idle(chip) != 0) return -1;
-        (void)s3_execute_flash_command(CMD_WREN, 0u, 0u, 0u);
-        (void)s3_execute_flash_command(CMD_WRSR, plan.status_value, plan.status_bits, 0u);
-        status_written = 1;
-    }
-    if (plan.write_status2) {
-        if (rom_flash_wait_idle(chip) != 0) return -1;
-        (void)s3_execute_flash_command(CMD_WREN, 0u, 0u, 0u);
-        (void)s3_execute_flash_command(CMD_WRSR2, plan.status2_value, 8u, 0u);
-        status_written = 1;
-    }
-    if (status_written) {
-        if (rom_flash_wait_idle(chip) != 0) return -1;
-        (void)s3_execute_flash_command(CMD_WRDI, 0u, 0u, 0u);
-    }
-    return 0;
+        s3_flash_make_unlock_plan(device_id, status1, status2);
+    const struct s3_flash_unlock_io io = {
+        chip, s3_unlock_wait_idle, s3_unlock_read_status1,
+        s3_unlock_read_status2, s3_unlock_command
+    };
+    return s3_flash_unlock_apply(&io, &plan, status1, status2, !issi_or_mxic);
 }
 
 static uint32_t cache_disable_i(void) { return rom_cache_disable_i(); }
