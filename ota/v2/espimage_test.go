@@ -38,6 +38,34 @@ func validESP32Image(t *testing.T) []byte {
 	return image
 }
 
+func TestValidateESP32ImagePrefix(t *testing.T) {
+	image := validESP32Image(t)
+	descriptor, err := ValidateESP32ImagePrefix(image[:ImagePrefixSize], uint32(len(image)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if descriptor.FirmwareVersion != 42 || descriptor.ImageSize != uint32(len(image)) {
+		t.Fatalf("unexpected prefix descriptor: %+v", descriptor)
+	}
+	tests := []struct {
+		name string
+		prefix []byte
+		size uint32
+	}{
+		{"truncated prefix", image[:ImagePrefixSize-1], uint32(len(image))},
+		{"wrong image magic", append([]byte(nil), image[:ImagePrefixSize]...), uint32(len(image))},
+		{"wrong image size", image[:ImagePrefixSize], uint32(len(image)-1)},
+	}
+	tests[1].prefix[0] = 0
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := ValidateESP32ImagePrefix(tt.prefix, tt.size); !errors.Is(err, ErrESP32Image) {
+				t.Fatalf("got %v, want ErrESP32Image", err)
+			}
+		})
+	}
+}
+
 func TestValidateESP32ImageAcceptsValidImage(t *testing.T) {
 	image := validESP32Image(t)
 	descriptor, err := ValidateESP32Image(bytes.NewReader(image), uint32(len(image)))
