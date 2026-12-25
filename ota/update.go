@@ -161,7 +161,7 @@ func Check(fetch Fetcher, current uint32) error {
 		return err
 	}
 	println("OTA: verifying release signature")
-	if !verifyManifestSignature(&publicKey, payload[:], &signature) {
+	if !verifyReleaseSignature(&publicKey, payload[:], &signature) {
 		return errors.New("OTA v2 release signature is not valid")
 	}
 
