@@ -48,8 +48,8 @@ func TestDescriptorRoundTripAndOffsets(t *testing.T) {
 		t.Fatal("descriptor fields are not encoded at their specified offsets")
 	}
 	if !bytes.Equal(raw[18:26], []byte("moonlamp")) ||
-		!bytes.Equal(raw[42:69], []byte("generic-esp32-devkit-30pin")) ||
-		!bytes.Equal(raw[74:92], []byte("lunar-esp32-ab-v1")) {
+		!bytes.Equal(raw[42:68], []byte("generic-esp32-devkit-30pin")) ||
+		!bytes.Equal(raw[74:91], []byte("lunar-esp32-ab-v1")) {
 		t.Fatal("identifier fields are not canonically encoded")
 	}
 	got, err := ParseDescriptor(raw[:])
