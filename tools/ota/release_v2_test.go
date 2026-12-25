@@ -32,10 +32,11 @@ func TestInsertImageDescriptorPreservesSegmentsAndRehashes(t *testing.T) {
 	if string(out[24:24+fwota.ImageDescriptorSize]) != string(descriptor[:]) {
 		t.Fatal("descriptor not inserted immediately after ESP image header")
 	}
-	if string(out[24+fwota.ImageDescriptorSize:]) != string(image[24:]) {
-		t.Fatal("original segment and trailing data changed")
+	const oldHashOffset = 64
+	const newHashOffset = oldHashOffset + fwota.ImageDescriptorSize
+	if string(out[24+fwota.ImageDescriptorSize:newHashOffset]) != string(image[24:oldHashOffset]) {
+		t.Fatal("original segment data or checksum padding changed")
 	}
-	const newHashOffset = 64 + fwota.ImageDescriptorSize
 	want := sha256.Sum256(out[:newHashOffset])
 	if string(out[newHashOffset:newHashOffset+sha256.Size]) != string(want[:]) {
 		t.Fatal("appended image SHA-256 was not recalculated")
