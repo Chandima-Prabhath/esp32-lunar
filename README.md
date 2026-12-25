@@ -23,7 +23,7 @@ candidate. If the candidate does not confirm itself, the bootloader rolls back.
 
 - Go 1.26 or newer
 - TinyGo 0.45.0
-- esptool 5.x
+- esptool 5.5.0 (CLI and Python API; the USB flasher uses the pinned API)
 - Xtensa ESP32 GCC toolchain (`xtensa-esp32-elf-gcc`) or Docker/Podman (the USB script falls back to the pinned ESP-IDF 5.5 image; Podman mounts use SELinux relabeling where supported)
 - Node.js 22.19 or newer (for relay tests and deployment)
 - A Cloudflare account for the public HTTP relay
@@ -116,7 +116,26 @@ The script:
 3. Packages development-channel OTA v2 images for USB (without emitting
    unsigned OTA metadata).
 4. Initializes empty v2 boot-state sectors.
-5. Flashes the bootloader and slot A.
+5. Flashes the bootloader, boot-state sectors, and slot A using one persistent
+   ESP32 ROM-loader connection. It resets the board only after all writes and
+   readback verification have completed.
+6. Writes the application in 64 KiB sector-aligned chunks and verifies each
+   chunk using esptool's flash MD5 operation. A failed chunk is retried after
+   reconnecting; successful chunks do not trigger a USB reconnect or reset.
+7. Saves a SHA-256-bound checkpoint after each verified chunk so an interrupted
+   transfer can resume only when the image and slot still match.
+
+The USB flasher defaults to 460800 baud, validated on the current generic
+ESP32 development board. It can be overridden without editing the script:
+
+```sh
+FLASH_BAUD=230400 ./flash-esp32.sh /dev/ttyUSB0
+```
+
+The Python flasher intentionally uses the ROM download mode rather than the
+esptool stub because the stub has not been reliable on this board. Install the
+pinned host-side Python package with `python3 -m pip install esptool==5.5.0`
+if the `esptool` CLI is available but the Python module is missing.
 
 It does not use `tinygo flash`. Never run `tinygo flash` because that would
 overwrite the custom bootloader.
