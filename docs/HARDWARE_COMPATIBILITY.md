@@ -222,15 +222,15 @@ The OTA application follows this order:
 3. Validate envelope, descriptor structure, signature, channel, version, and complete hardware compatibility.
 4. Confirm any previously successful pending image according to the defined state machine.
 5. Select only the inactive slot.
-6. Erase only the inactive slot, bounded by the signed image size and slot capacity.
-7. Download the exact signed image length; reject truncation and unexpected trailing bytes.
-8. Write in bounded chunks.
-9. Read the image back from flash and compute SHA-256.
-10. Compare the digest with the signed descriptor.
-11. Validate the image descriptor and ESP32 image structure before marking it pending.
+6. Open the versioned image asset and read its fixed 152-byte ESP32 header plus image descriptor prefix.
+7. Validate the prefix and match its complete compatibility identity, version, ABI, layout, channel, and slot size against the signed release descriptor.
+8. Only after those checks, erase the inactive slot, bounded by the signed image size and slot capacity.
+9. Write the validated prefix, then download and write the exact remaining signed image length in bounded chunks; reject truncation and unexpected trailing bytes.
+10. Read the image back from flash and compute SHA-256.
+11. Compare the digest with the signed descriptor, then validate the complete ESP32 segment structure, entry point, checksum, and appended image hash.
 12. Atomically write the pending boot state.
 13. Restart.
-14. Bootloader independently validates the candidate before loading it.
+14. Bootloader independently validates the candidate and expected pending version before loading it.
 15. Candidate firmware must confirm within the defined timeout; otherwise bootloader rolls back.
 
 No compatibility, signature, size, or format rejection may occur after the inactive slot has begun erasing. Any failure before the pending-state commit leaves the active slot unchanged.
