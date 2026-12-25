@@ -50,6 +50,14 @@ func main() {
 	}
 
 	println("ESP32-S3 runtime identity verified")
+
+	var imageHeader [4]byte
+	if err := ota.ReadFlashFixture(0x10000, imageHeader[:]); err != nil || imageHeader[0] != 0xE9 {
+		println("ESP32-S3 raw flash read failed", err, imageHeader[0])
+		for {
+		}
+	}
+	println("ESP32-S3 raw flash read verified")
 	println("ESP32-S3 TinyGo application reached main")
 	for {
 	}

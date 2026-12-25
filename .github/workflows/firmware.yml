@@ -99,9 +99,9 @@ jobs:
             --flash-data-offset 0x400000 --flash-data-size 0x400000 \
             --flash-capacity 0x1000000 --output-dir "$RUNNER_TEMP/esp32s3-target"
           target="$RUNNER_TEMP/esp32s3-target/target.json"
-          tinygo build -target="$target" -stack-size=16kb \
+          tinygo build -target="$target" -tags=esp32s3fixture -stack-size=16kb \
             -o "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" ./tools/esp32s3-fixture
-          tinygo build -target="$target" -stack-size=16kb \
+          tinygo build -target="$target" -tags=esp32s3fixture -stack-size=16kb \
             -o "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" ./tools/esp32s3-fixture
           python3 tools/esp32s3/inspect_elf.py \
             "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" \
