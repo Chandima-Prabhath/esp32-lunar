@@ -2,7 +2,7 @@
 // The relay holds no signing key; firmware validates the signed metadata itself.
 const REPO = "Chandima-Prabhath/esp32-lunar";
 const METADATA_SIZE = 268;
-const MAX_IMAGE_SIZE = 0x1e0000;
+const MAX_IMAGE_SIZE = 0x3e0000;
 
 async function releaseAsset(tag, file) {
   const releaseTag = tag === "dev/latest" ? "dev-latest" : tag;
