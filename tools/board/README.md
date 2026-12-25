@@ -74,9 +74,9 @@ go run ./tools/board generate \
   --profile boards/generic-esp32-devkit-30pin/firmware-profile.json
 ```
 
-This writes `ota/board_profile_esp32.go` and
-`bootloader/board_profile.h`. CI regenerates both into temporary files and
-compares them with the committed outputs. Do not hand-edit generated files.
+This writes `ota/board_profile_esp32.go`, `bootloader/board_profile.h`,
+and `boards/<board-id>/flash-layout.env`. CI regenerates all three into
+temporary files and compares them with the committed outputs. Do not hand-edit generated files.
 A stable profile must be marked `verified`, identify one exact non-generic
 PCB revision, and set `release_channel` to `stable`.
 
