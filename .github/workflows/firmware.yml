@@ -138,13 +138,13 @@ jobs:
           else
             gh release create "dev-v${{ github.run_number }}" \
               dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin \
-              --prerelease --title "Development firmware ${{ github.run_number }}" \
+              --target "$GITHUB_SHA" --prerelease --title "Development firmware ${{ github.run_number }}" \
               --notes "Development OTA v2 build from ${{ github.sha }}"
           fi
           if gh release view dev-latest >/dev/null 2>&1; then
             gh release upload dev-latest dist-dev/metadata.bin --clobber
           else
-            gh release create dev-latest dist-dev/metadata.bin --prerelease \
+            gh release create dev-latest dist-dev/metadata.bin --target "$GITHUB_SHA" --prerelease \
               --title "Development latest" \
               --notes "Mutable metadata pointer for the development OTA feed"
           fi
@@ -169,6 +169,6 @@ jobs:
             gh release upload "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin --clobber
           else
             gh release create "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin \
-              --latest --title "Firmware ${{ github.run_number }}" \
+              --target "$GITHUB_SHA" --latest --title "Firmware ${{ github.run_number }}" \
               --notes "OTA v2 release built from ${{ github.sha }}"
           fi
