@@ -85,7 +85,7 @@ board capability or production policy.
 6. Production boards receive their own board IDs even when they reuse the
    same MCU profile.
 
-## Future layout
+## Discovery automation\n\nThe host-side Go command in `tools/board` invokes esptool's ROM flash-ID path\n(`--no-stub`), parses a strict allow-list of fields, and writes a JSON report.\nIt does not persist raw terminal output because the connection banner includes\nthe factory MAC address. It does not read flash contents or write flash/eFuses.\nThe `validate` subcommand rejects incomplete or incompatible reports. The\n`import` subcommand generates candidate YAML files in a separate output\ndirectory and refuses to overwrite them; human review is required before\nprofiles are copied into the repository.\n\n## Future layout
 
 ```text
 mcu/
