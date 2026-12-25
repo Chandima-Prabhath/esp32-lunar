@@ -76,14 +76,14 @@ static int id_matches(const uint8_t *field, uint32_t width, const char *expected
 }
 
 static int validate_image_descriptor(uint32_t base, uint32_t expected_version, uint32_t rejected_version, uint32_t *image_size_out) {
-    uint32_t d_words[OTA_IMAGE_DESCRIPTOR_SIZE / 4];
+    uint32_t d_words[OTA_OTA_IMAGE_DESCRIPTOR_SIZE / 4];
     uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
-    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
+    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, OTA_IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
     for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
-    if (read_le16(d + 8) != 1u || read_le16(d + 10) != IMAGE_DESCRIPTOR_SIZE) return 0;
+    if (read_le16(d + 8) != 1u || read_le16(d + 10) != OTA_IMAGE_DESCRIPTOR_SIZE) return 0;
     if (read_le32(d + OTA_IMAGE_DESCRIPTOR_CRC_OFFSET) != crc32_ieee(d, OTA_IMAGE_DESCRIPTOR_CRC_OFFSET)) return 0;
-    for (uint32_t i = 122; i < IMAGE_DESCRIPTOR_SIZE; i++) if (d[i] != 0) return 0;
+    for (uint32_t i = OTA_IMAGE_DESCRIPTOR_RESERVED_OFFSET; i < OTA_IMAGE_DESCRIPTOR_SIZE; i++) if (d[i] != 0) return 0;
 
     uint32_t firmware_version = read_le32(d + 12);
     uint16_t hw_min = read_le16(d + 16);
@@ -137,7 +137,7 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
     if (!validate_image_descriptor(base, expected_version, rejected_version, &image_size)) return 0;
 
     uint32_t starts[16], ends[16];
-    uint32_t off = base + IMAGE_SEGMENTS_OFFSET;
+    uint32_t off = base + OTA_IMAGE_PREFIX_SIZE;
     uint8_t sum = 0xEF;
     int entry_found = 0;
     static uint32_t buf[256];
@@ -191,7 +191,7 @@ static uint32_t load_validated_image(uint32_t base) {
     if (rom_read(base, header, sizeof header) != 0) return 0;
     uint32_t count = ((uint8_t *)header)[1];
     uint32_t entry = header[1];
-    uint32_t off = base + IMAGE_SEGMENTS_OFFSET;
+    uint32_t off = base + OTA_IMAGE_PREFIX_SIZE;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t seg[2];
         if (rom_read(off, seg, sizeof seg) != 0) return 0;
