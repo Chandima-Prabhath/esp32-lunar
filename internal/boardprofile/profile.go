@@ -181,6 +181,9 @@ const (
 	boardProfileImageDescriptorOffset = 24
 	boardProfileImageDescriptorSize = 128
 	boardProfileImagePrefixSize = 152
+	boardProfileImageDescriptorCRCOffset = 118
+	boardProfileImageDescriptorReservedOffset = 122
+	boardProfileImageDescriptorReservedSize = 6
 )
 `, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
@@ -247,6 +250,9 @@ func (p Profile) CHeader() []byte {
 #define OTA_IMAGE_DESCRIPTOR_OFFSET 24u
 #define OTA_IMAGE_DESCRIPTOR_SIZE 128u
 #define OTA_IMAGE_PREFIX_SIZE 152u
+#define OTA_IMAGE_DESCRIPTOR_CRC_OFFSET 118u
+#define OTA_IMAGE_DESCRIPTOR_RESERVED_OFFSET 122u
+#define OTA_IMAGE_DESCRIPTOR_RESERVED_SIZE 6u
 
 #endif
 `, p.ProductID, p.BoardID, p.FlashLayoutID, p.HardwareRevisionMin,
