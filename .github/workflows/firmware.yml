@@ -45,6 +45,8 @@ jobs:
           diff -u ota/board_profile_esp32.go "$RUNNER_TEMP/board_profile_esp32.go"
           diff -u bootloader/board_profile.h "$RUNNER_TEMP/board_profile.h"
           diff -u "$(dirname "$profile")/flash-layout.env" "$RUNNER_TEMP/flash-layout.env"
+      - name: Validate Cloudflare relay syntax
+        run: node --check --input-type=module < relay/worker.js
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
