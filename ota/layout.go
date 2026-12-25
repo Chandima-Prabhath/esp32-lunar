@@ -66,7 +66,8 @@ func decodeState(b []byte) (bootState, bool) {
 		b[14] != 0 || b[15] != 0 ||
 		binary.LittleEndian.Uint32(b[24:28]) != 0 ||
 		binary.LittleEndian.Uint32(b[28:32]) != crc32.ChecksumIEEE(b[:28]) ||
-		b[12] > 1 || b[13] > stateTrying {
+		b[12] > 1 || b[13] > stateTrying ||
+		(b[13] != stateConfirmed && binary.LittleEndian.Uint32(b[16:20]) == 0) {
 		return bootState{}, false
 	}
 	return bootState{
