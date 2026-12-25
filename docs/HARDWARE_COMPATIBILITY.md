@@ -32,6 +32,7 @@ Every firmware build and bootloader is built for one explicit board profile. The
 | Board | `generic-esp32-devkit-30pin` |
 | MCU family | `esp32` |
 | MCU variant | `ESP32-D0WD-V3` |
+| MCU silicon revision | `3.1` (encoded as 301) |
 | Flash capacity | minimum 4,194,304 bytes |
 | Flash layout | `lunar-esp32-ab-v1` |
 | Bootloader ABI | 1 |
@@ -74,6 +75,7 @@ The OTA v2 descriptor contains, in a documented fixed order:
 - Exact board ID.
 - Minimum and maximum supported hardware revision.
 - MCU family and exact MCU variant identifiers.
+- Inclusive minimum and maximum MCU silicon revision (major × 100 + minor; ESP32 v3.1 = 301).
 - Minimum flash capacity in bytes.
 - Exact flash-layout identifier.
 - Required bootloader ABI.
@@ -100,19 +102,21 @@ The descriptor is exactly **192 bytes**. All integers are little-endian. Offsets
 | 14 | 1 | release channel | 1 = stable, 2 = development |
 | 15 | 1 | MCU family | 1 = ESP32 |
 | 16 | 2 | MCU variant | 1 = ESP32-D0WD-V3 |
-| 18 | 24 | product ID | Fixed ASCII field |
-| 42 | 32 | board ID | Fixed ASCII field |
-| 74 | 24 | flash-layout ID | Fixed ASCII field |
-| 98 | 4 | minimum flash bytes | Non-zero |
-| 102 | 4 | slot A image size | 1..slot capacity |
-| 106 | 32 | slot A SHA-256 | Final relocated image |
-| 138 | 4 | slot B image size | 1..slot capacity |
-| 142 | 32 | slot B SHA-256 | Final relocated image |
-| 174 | 18 | reserved | Every byte must be zero |
+| 18 | 2 | MCU silicon revision minimum | Inclusive; major × 100 + minor |
+| 20 | 2 | MCU silicon revision maximum | Inclusive; must be >= minimum |
+| 22 | 24 | product ID | Fixed ASCII field |
+| 46 | 32 | board ID | Fixed ASCII field |
+| 78 | 24 | flash-layout ID | Fixed ASCII field |
+| 102 | 4 | minimum flash bytes | Non-zero |
+| 106 | 4 | slot A image size | 1..slot capacity |
+| 110 | 32 | slot A SHA-256 | Final relocated image |
+| 142 | 4 | slot B image size | 1..slot capacity |
+| 146 | 32 | slot B SHA-256 | Final relocated image |
+| 178 | 14 | reserved | Every byte must be zero |
 
 Fixed ASCII identifiers are lowercase [a-z0-9-], non-empty, NUL-terminated when shorter than the field, and zero-filled after the first NUL. A field that fills its entire width need not contain a NUL. Any non-ASCII byte, uppercase character, invalid character, empty value, or non-zero byte after a NUL is rejected.
 
-The current prototype uses product ID moonlamp, board ID generic-esp32-devkit-30pin, flash-layout ID lunar-esp32-ab-v1, hardware revision 0 (explicitly development/unknown), MCU family 1, and MCU variant 1. Stable production releases must not target hardware revision 0.
+The current prototype uses product ID moonlamp, board ID generic-esp32-devkit-30pin, flash-layout ID lunar-esp32-ab-v1, hardware revision 0 (explicitly development/unknown), MCU family 1, MCU variant 1, and MCU silicon revision 301 (v3.1). Stable production releases must not target hardware revision 0.
 
 The complete metadata object is exactly **268 bytes**: 8-byte magic, 2-byte envelope version, 2-byte descriptor length, 192-byte descriptor, and 64-byte raw Ed25519 signature. Envelope version must equal 2. The signature is Ed25519 over the exact domain-separation bytes followed by the 192 descriptor bytes. No variable-length or trailing data is accepted.
 
@@ -155,13 +159,15 @@ Each relocated slot image carries a **128-byte** fixed-layout image descriptor a
 | 20 | 2 | Required bootloader ABI |
 | 22 | 1 | MCU family enum |
 | 23 | 2 | MCU variant enum |
-| 25 | 24 | Product ID |
-| 49 | 32 | Board ID |
-| 81 | 24 | Flash-layout ID |
-| 105 | 4 | Minimum flash bytes |
-| 109 | 4 | Final slot image size in bytes |
-| 113 | 4 | CRC-32/IEEE over bytes 0..112 |
-| 117 | 11 | Reserved; all zero |
+| 25 | 2 | MCU silicon revision minimum |
+| 27 | 2 | MCU silicon revision maximum |
+| 29 | 24 | Product ID |
+| 53 | 32 | Board ID |
+| 85 | 24 | Flash-layout ID |
+| 109 | 4 | Minimum flash bytes |
+| 113 | 4 | Final slot image size in bytes |
+| 117 | 4 | CRC-32/IEEE over bytes 0..116 |
+| 121 | 7 | Reserved; all zero |
 
 Identifier encoding and validation rules are identical to the OTA v2 descriptor. The image descriptor's slot-size field must equal the actual image length for that slot. Its firmware version and target identity must match the signed release descriptor.
 
@@ -238,7 +244,7 @@ Host tests must cover:
 
 - Golden binary descriptor vectors and signature vectors.
 - Valid descriptor acceptance.
-- Wrong product, board, revision, MCU family, MCU variant, flash size, layout, ABI, channel, and version rejection.
+- Wrong product, board revision, MCU family, MCU variant, MCU silicon revision, flash size, layout, ABI, channel, and version rejection.
 - Invalid magic, lengths, schema, enum values, identifier padding, reserved bytes, overflow, and truncation.
 - Signature tampering and every compatibility-field tampering.
 - Zero, oversized, truncated, and digest-mismatched images.
