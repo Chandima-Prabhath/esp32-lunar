@@ -21,7 +21,7 @@
   "slot_b_offset": 2101248,
   "slot_size_bytes": 1966080,
   "flash_layout_id": "lunar-esp32-ab-v1",
-  "bootloader_abi": 1,
+  "bootloader_abi": 2,
   "release_channel": "development",
   "tinygo_target": "esp32-coreboard-v2"
 }
