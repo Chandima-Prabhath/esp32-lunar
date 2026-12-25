@@ -86,7 +86,7 @@ static void test_checked_unlock(void) {
     flash.status2 = 0x02u;
     plan = s3_flash_make_unlock_plan(0x9d6018u, flash.status1, flash.status2);
     assert(s3_flash_unlock_apply(&io, &plan, flash.status1, flash.status2, 0) == 0);
-    assert(flash.commands == 4u); /* one WREN/WRDI pair per completed change only */
+    assert(flash.commands == 0u); /* already-unlocked flash needs no commands */
 }
 
 int main(void) {
