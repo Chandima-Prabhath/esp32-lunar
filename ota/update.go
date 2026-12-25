@@ -138,9 +138,14 @@ func Check(fetch Fetcher, current uint32) error {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
 
+	identity := deviceIdentity(current)
+	metadataPath := "latest/metadata.bin"
+	if identity.ReleaseChannel == fwota.ChannelDevelopment {
+		metadataPath = "dev/latest/metadata.bin"
+	}
 	println("OTA: fetching OTA v2 metadata")
 	var metadata [fwota.MetadataSize]byte
-	metadataLen, err := fetchSmall(fetch, "latest/metadata.bin", metadata[:])
+	metadataLen, err := fetchSmall(fetch, metadataPath, metadata[:])
 	if err != nil {
 		return err
 	}
@@ -170,7 +175,6 @@ func Check(fetch Fetcher, current uint32) error {
 	if release.FirmwareVersion == state.rejected {
 		return nil
 	}
-	identity := deviceIdentity(current)
 	if err := fwota.CheckCompatibility(release, identity); err != nil {
 		if errors.Is(err, fwota.ErrNotNewer) {
 			return nil
@@ -222,7 +226,11 @@ func installV2(fetch Fetcher, release fwota.Descriptor, slot uint32, state bootS
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	response, err := fetch(fmt.Sprintf("v%d/app-%s.bin", release.FirmwareVersion, name))
+	tagPrefix := "v"
+	if release.ReleaseChannel == fwota.ChannelDevelopment {
+		tagPrefix = "dev-v"
+	}
+	response, err := fetch(fmt.Sprintf("%s%d/app-%s.bin", tagPrefix, release.FirmwareVersion, name))
 	if err != nil {
 		return err
 	}
