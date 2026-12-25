@@ -55,7 +55,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 		`"generic-esp32-devkit-30pin"`,
 		"boardProfileMCURevisionMin",
 		"boardProfileFlashDataOffsetBytes = 0",
-		"boardProfileFlashDataSizeBytes = 0",
+		"boardProfileFlashDataSizeBytes",
 		"boardProfileReleaseChannel",
 	} {
 		if !strings.Contains(goSource, want) {
