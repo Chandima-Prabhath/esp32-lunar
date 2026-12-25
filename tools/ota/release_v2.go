@@ -24,6 +24,7 @@ func releaseV2(args []string) error {
 	version := fs.Uint("version", 0, "monotonically increasing firmware version")
 	outDir := fs.String("o", "dist-v2", "output directory")
 	profilePath := fs.String("profile", "", "canonical board firmware-profile.json (required)")
+	expectedChannel := fs.String("expected-channel", "", "optional channel assertion: development or stable")
 	unsigned := fs.Bool("unsigned", false, "USB-only development package; emits images but no OTA metadata")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -38,6 +39,9 @@ func releaseV2(args []string) error {
 	channel := fwota.ChannelDevelopment
 	if profile.ReleaseChannel == "stable" {
 		channel = fwota.ChannelStable
+	}
+	if *expectedChannel != "" && *expectedChannel != profile.ReleaseChannel {
+		return fmt.Errorf("selected profile channel is %s, expected %s", profile.ReleaseChannel, *expectedChannel)
 	}
 
 	image, err := os.ReadFile(*bin)
