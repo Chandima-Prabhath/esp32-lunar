@@ -12,7 +12,7 @@ ESPTOOL="${ESPTOOL:-esptool}"
 PROFILE=boards/generic-esp32-devkit-30pin/firmware-profile.json
 go run ./tools/board generate -profile "$PROFILE"
 . "$(dirname "$PROFILE")/flash-layout.env"
-export ESPTOOL_FLASH_SIZE BOOTLOADER_OFFSET BOOT_STATE_OFFSET
+export ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
 ./build.sh "$VERSION"
 ./bootloader/build.sh
 go run ./tools/ota release-v2 \
