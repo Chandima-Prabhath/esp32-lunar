@@ -1,32 +1,15 @@
-// Boot-state format; board identity and flash layout come from board_profile.h.
+// Boot-state format is shared across MCU platform backends.
 #pragma once
+
 #include <stdint.h>
 #include "board_profile.h"
+#include "core/boot_state.h"
 
-
-struct boot_state {
-    uint32_t magic;
-    uint16_t format_version;
-    uint16_t record_size;
-    uint32_t seq;
-    uint8_t active; // 0 = A, 1 = B
-    uint8_t state;
-    uint8_t reserved0[2];
-    uint32_t pending_version;
-    uint32_t rejected_version;
-    uint32_t reserved1;
-    uint32_t crc; // CRC-32/IEEE over the first 28 bytes
-};
-
-typedef char boot_state_size_must_be_32[(sizeof(struct boot_state) == STATE_RECORD_SIZE) ? 1 : -1];
-
-// CRC-32 (IEEE), the same as Go's crc32.ChecksumIEEE.
-static inline uint32_t state_crc(const struct boot_state *s) {
-    const uint8_t *p = (const uint8_t *)s;
-    uint32_t c = 0xFFFFFFFFu;
-    for (unsigned i = 0; i < sizeof *s - 4; i++) {
-        c ^= p[i];
-        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
-    }
-    return ~c;
-}
+#if STATE_MAGIC != BOOT_STATE_MAGIC || \
+    STATE_FORMAT_VERSION != BOOT_STATE_FORMAT_VERSION || \
+    STATE_RECORD_SIZE != BOOT_STATE_RECORD_SIZE || \
+    STATE_CONFIRMED != BOOT_STATE_CONFIRMED || \
+    STATE_PENDING != BOOT_STATE_PENDING || \
+    STATE_TRYING != BOOT_STATE_TRYING
+#error "generated board profile and shared boot-state contract disagree"
+#endif
