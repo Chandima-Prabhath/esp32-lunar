@@ -49,6 +49,8 @@ jobs:
         run: |
           node --check relay/worker.js
           npm test --prefix relay
+      - name: Validate shell scripts
+        run: bash -n flash-esp32.sh build.sh bootloader/build.sh
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
