@@ -53,8 +53,7 @@ func validateImageDescriptor(d ImageDescriptor) error {
 	if d.FirmwareVersion == 0 ||
 		d.HardwareRevisionMax < d.HardwareRevisionMin ||
 		d.RequiredBootloaderABI == 0 ||
-		d.MCUFamily != MCUFamilyESP32 ||
-		d.MCUVariant != MCUVariantESP32D0WDV3 ||
+		!validMCUIdentity(d.MCUFamily, d.MCUVariant) ||
 		d.MCURevisionMax < d.MCURevisionMin ||
 		(d.ReleaseChannel != ChannelStable && d.ReleaseChannel != ChannelDevelopment) ||
 		!validID(d.ProductID[:]) ||
