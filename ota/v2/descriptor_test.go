@@ -102,7 +102,7 @@ func TestParseDescriptorRejectsMalformedFields(t *testing.T) {
 		{"unknown MCU family", func(b []byte) { b[15] = 9 }},
 		{"unknown MCU variant", func(b []byte) { b[16] = 9 }},
 		{"invalid identifier", func(b []byte) { b[18] = 'M' }},
-		{"nonzero identifier padding", func(b []byte) { b[26] = 'x' }},
+		{"nonzero identifier padding", func(b []byte) { b[27] = 'x' }},
 		{"reserved byte", func(b []byte) { b[174] = 1 }},
 		{"zero firmware version", func(b []byte) { clear(b[4:8]) }},
 		{"invalid hardware range", func(b []byte) { binary.LittleEndian.PutUint16(b[8:10], 2); binary.LittleEndian.PutUint16(b[10:12], 1) }},
