@@ -233,7 +233,7 @@ The OTA application follows this order:
 14. Bootloader independently validates the candidate and expected pending version before loading it.
 15. Candidate firmware must confirm within the defined timeout; otherwise bootloader rolls back.
 
-No compatibility, signature, size, or format rejection may occur after the inactive slot has begun erasing. Any failure before the pending-state commit leaves the active slot unchanged.
+No signature, hardware-compatibility, image-descriptor, or signed-size rejection may occur after the inactive slot has begun erasing. Full segment, entry-point, checksum, and appended-hash validation necessarily follows writeback; any failure leaves the active slot unchanged and does not commit a pending boot state.
 
 ## 8. Release channel and relay
 
