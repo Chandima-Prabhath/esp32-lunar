@@ -16,7 +16,13 @@ func deviceIdentity(current uint32) fwota.DeviceIdentity {
 	identity.HardwareRevision = boardProfileHardwareRevision
 	identity.MCUFamily = uint8(boardProfileMCUFamily)
 	identity.MCUVariant = detectedMCUVariant()
+	if identity.MCUVariant != uint16(boardProfileMCUVariant) {
+		identity.MCUVariant = 0
+	}
 	identity.MCURevision = detectedMCURevision()
+	if identity.MCURevision < boardProfileMCURevisionMin || identity.MCURevision > boardProfileMCURevisionMax {
+		identity.MCURevision = 0
+	}
 	identity.FlashCapacityBytes = boardProfileFlashCapacityBytes
 	identity.BootloaderABI = boardProfileBootloaderABI
 	identity.ReleaseChannel = fwota.Channel(boardProfileReleaseChannel)
