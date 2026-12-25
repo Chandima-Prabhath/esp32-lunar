@@ -13,7 +13,7 @@ const (
 	DescriptorSize = 192
 	MetadataSize   = 268
 	EnvelopeVersion = 2
-	MaxImageSize   = 0x1E0000
+	MaxImageSize   = 0x3E0000
 )
 
 var (
