@@ -54,7 +54,7 @@ func makeS3RelocatorFixture(t *testing.T) ([]byte, esp32s3ELFLayout, boardprofil
 	for len(image) < iromOffset {
 		image = append(image, 0)
 	}
-	iromData := bytes.Repeat([]byte{0xA5}, 16)
+	iromData := bytes.Repeat([]byte{0xA5}, 0x1658)
 	image = append(image, iromData...)
 	for len(image) < dromOffset {
 		image = append(image, 0)
@@ -135,7 +135,7 @@ func TestESP32S3RelocatorMovesIROMDROMAndRehashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyImageChecksumAndHash(t, packaged)
-	if !bytes.Equal(packaged[finalIROM:finalIROM+int(layout.iromEnd-layout.iromStart)], bytes.Repeat([]byte{0xA5}, 16)) {
+	if !bytes.Equal(packaged[finalIROM:finalIROM+int(layout.iromEnd-layout.iromStart)], bytes.Repeat([]byte{0xA5}, int(layout.iromEnd-layout.iromStart))) {
 		t.Fatal("IROM payload did not land at the descriptor-adjusted offset")
 	}
 	if !bytes.Equal(packaged[finalDROM:finalDROM+int(layout.dromEnd-layout.dromStart)], bytes.Repeat([]byte{0x5A}, 12)) {
