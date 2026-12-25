@@ -78,6 +78,12 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror \
             bootloader/tests/test_esp32s3_identity.c -o "$RUNNER_TEMP/test-esp32s3-identity"
           "$RUNNER_TEMP/test-esp32s3-identity"
+          cc -std=c11 -Wall -Wextra -Werror \
+            bootloader/tests/test_esp32s3_flash_cache.c -o "$RUNNER_TEMP/test-esp32s3-flash-cache"
+          "$RUNNER_TEMP/test-esp32s3-flash-cache"
+          cc -std=c11 -Wall -Wextra -Werror \
+            bootloader/tests/test_esp32s3_flash_unlock.c -o "$RUNNER_TEMP/test-esp32s3-flash-unlock"
+          "$RUNNER_TEMP/test-esp32s3-flash-unlock"
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...

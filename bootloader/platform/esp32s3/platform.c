@@ -1,6 +1,9 @@
 #include "../../layout.h"
 #include "../../core/platform.h"
 #include "identity.h"
+#include "flash_cache.h"
+#include "flash_unlock.h"
+#include "hal/spi_flash_ll.h"
 
 #if DEVICE_MCU_PLATFORM != 2u
 #error "ESP32-S3 platform backend selected for a different MCU platform"
@@ -10,9 +13,15 @@
 #define rom_read ROM(int, 0x40000a20, uint32_t, uint32_t *, int32_t)
 #define rom_write ROM(int, 0x40000a14, uint32_t, const uint32_t *, int32_t)
 #define rom_erase_sector ROM(int, 0x400009fc, uint32_t)
-#define rom_unlock ROM(int, 0x40000a2c)
 #define rom_printf ROM(int, 0x400005d0, const char *, ...)
 #define rom_uart_wait_idle ROM(void, 0x4000069c, uint8_t)
+#define rom_cache_disable_i ROM(uint32_t, 0x4000186c, void)
+#define rom_cache_enable_i ROM(void, 0x40001878, uint32_t)
+#define rom_cache_disable_d ROM(uint32_t, 0x40001884, void)
+#define rom_cache_enable_d ROM(void, 0x40001890, uint32_t)
+#define rom_flash_wait_idle ROM(int, 0x40000960, esp_rom_spiflash_chip_t *)
+#define rom_flash_read_status ROM(int, 0x40000ab0, esp_rom_spiflash_chip_t *, uint32_t *)
+#define rom_flash_read_status_high ROM(int, 0x40000abc, esp_rom_spiflash_chip_t *, uint32_t *)
 
 #define REG(a) (*(volatile uint32_t *)(a))
 
@@ -29,6 +38,76 @@
 #define RTC_CNTL_WDT_WKEY 0x50d83aa1u
 #define RTC_CNTL_SWD_WKEY 0x8f1d312au
 #define RTC_CNTL_SWD_AUTO_FEED_EN (1u << 31)
+
+#define CMD_WRSR  0x01u
+#define CMD_WRSR2 0x31u
+#define CMD_WREN  0x06u
+#define CMD_WRDI  0x04u
+
+static uint32_t s3_execute_flash_command(uint8_t command, uint32_t mosi_data,
+                                         uint8_t mosi_len, uint8_t miso_len) {
+    uint32_t old_ctrl = 0u, old_user = 0u, old_user1 = 0u, old_user2 = 0u;
+    spi_flash_ll_get_common_command_register_info(&SPIMEM_LL_APB, &old_ctrl, &old_user, &old_user1, &old_user2);
+    SPIMEM_LL_APB.ctrl.val = 0u;
+    spimem_flash_ll_set_wp_level(&SPIMEM_LL_APB, true);
+    spi_flash_ll_set_command(&SPIMEM_LL_APB, command, 8u);
+    spi_flash_ll_set_addr_bitlen(&SPIMEM_LL_APB, 0u);
+    spi_flash_ll_set_usr_address(&SPIMEM_LL_APB, 0u, 0u);
+    const uint32_t dummy = miso_len ? g_rom_spiflash_dummy_len_plus[1] : 0u;
+    spi_flash_ll_set_dummy(&SPIMEM_LL_APB, dummy);
+    spi_flash_ll_set_mosi_bitlen(&SPIMEM_LL_APB, mosi_len);
+    spi_flash_ll_set_buffer_data(&SPIMEM_LL_APB, &mosi_data, mosi_len / 8u);
+    spi_flash_ll_set_miso_bitlen(&SPIMEM_LL_APB, miso_len);
+    spi_flash_ll_user_start(&SPIMEM_LL_APB, false);
+    while (!spi_flash_ll_cmd_is_done(&SPIMEM_LL_APB)) {}
+    spi_flash_ll_set_common_command_register_info(&SPIMEM_LL_APB, old_ctrl, old_user, old_user1, old_user2);
+    uint32_t output = 0u;
+    spi_flash_ll_get_buffer_data(&SPIMEM_LL_APB, &output, miso_len / 8u);
+    if (miso_len < 32u) output &= ~(UINT32_MAX << miso_len);
+    return output;
+}
+
+static int s3_flash_unlock(void) {
+    esp_rom_spiflash_chip_t *chip = &g_rom_flashchip;
+    uint32_t status1 = 0u, status2_raw = 0u;
+    if (rom_flash_wait_idle(chip) != 0 || rom_flash_read_status(chip, &status1) != 0) return -1;
+    const uint32_t device_id = chip->device_id;
+    const uint8_t manufacturer = (uint8_t)(device_id >> 16);
+    const uint8_t mid = (uint8_t)(device_id >> 8);
+    const uint8_t product = (uint8_t)device_id;
+    const int gd = manufacturer == S3_FLASH_GD_Q_ID_HIGH &&
+                   mid == S3_FLASH_GD_Q_ID_MID && product >= S3_FLASH_GD_Q_ID_LOW;
+    const int issi_or_mxic = manufacturer == S3_FLASH_ISSI_ID || manufacturer == S3_FLASH_MXIC_ID;
+    if (!issi_or_mxic && rom_flash_read_status_high(chip, &status2_raw) != 0) return -1;
+    const struct s3_flash_unlock_plan plan =
+        s3_flash_make_unlock_plan(device_id, (uint8_t)status1, (uint8_t)(status2_raw >> 8));
+    int status_written = 0;
+    if (plan.write_status) {
+        if (rom_flash_wait_idle(chip) != 0) return -1;
+        (void)s3_execute_flash_command(CMD_WREN, 0u, 0u, 0u);
+        (void)s3_execute_flash_command(CMD_WRSR, plan.status_value, plan.status_bits, 0u);
+        status_written = 1;
+    }
+    if (plan.write_status2) {
+        if (rom_flash_wait_idle(chip) != 0) return -1;
+        (void)s3_execute_flash_command(CMD_WREN, 0u, 0u, 0u);
+        (void)s3_execute_flash_command(CMD_WRSR2, plan.status2_value, 8u, 0u);
+        status_written = 1;
+    }
+    if (status_written) {
+        if (rom_flash_wait_idle(chip) != 0) return -1;
+        (void)s3_execute_flash_command(CMD_WRDI, 0u, 0u, 0u);
+    }
+    return 0;
+}
+
+static uint32_t cache_disable_i(void) { return rom_cache_disable_i(); }
+static uint32_t cache_disable_d(void) { return rom_cache_disable_d(); }
+static void cache_enable_i(uint32_t state) { rom_cache_enable_i(state); }
+static void cache_enable_d(uint32_t state) { rom_cache_enable_d(state); }
+static int flash_read_raw(uint32_t address, uint32_t *destination, int32_t length) {
+    return rom_read(address, destination, length);
+}
 
 static int in_range(uint32_t address, uint32_t length, uint32_t low, uint32_t high) {
     return length != 0u && address >= low && address < high && length <= high - address;
@@ -58,7 +137,6 @@ static void disable_boot_watchdogs(void) {
 
 void boot_platform_init(void) {
     disable_boot_watchdogs();
-    (void)rom_unlock();
 }
 
 int boot_platform_flash_read(uint32_t address, uint32_t *destination, uint32_t length) {
@@ -66,7 +144,10 @@ int boot_platform_flash_read(uint32_t address, uint32_t *destination, uint32_t l
         return -1;
     if (address > DEVICE_FLASH_CAPACITY_BYTES || length > DEVICE_FLASH_CAPACITY_BYTES - address)
         return -1;
-    return rom_read(address, destination, (int32_t)length);
+    const struct s3_flash_cache_ops ops = {
+        cache_disable_i, cache_disable_d, cache_enable_i, cache_enable_d, flash_read_raw
+    };
+    return s3_flash_read_with_cache(&ops, address, destination, (int32_t)length);
 }
 
 int boot_platform_flash_write(uint32_t address, const uint32_t *source, uint32_t length) {
@@ -74,12 +155,14 @@ int boot_platform_flash_write(uint32_t address, const uint32_t *source, uint32_t
         return -1;
     if (address > DEVICE_FLASH_CAPACITY_BYTES || length > DEVICE_FLASH_CAPACITY_BYTES - address)
         return -1;
+    if (s3_flash_unlock() != 0) return -1;
     return rom_write(address, source, (int32_t)length);
 }
 
 int boot_platform_flash_erase(uint32_t address) {
     if ((address % SECTOR) != 0u || address >= DEVICE_FLASH_CAPACITY_BYTES)
         return -1;
+    if (s3_flash_unlock() != 0) return -1;
     return rom_erase_sector(address / SECTOR);
 }
 

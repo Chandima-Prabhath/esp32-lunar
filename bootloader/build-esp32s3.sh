@@ -6,6 +6,11 @@ set -e
 cd "$(dirname "$0")"
 CC="${CC:-xtensa-esp32s3-elf-gcc}"
 ESPTOOL="${ESPTOOL:-esptool.py}"
+IDF_PATH="${IDF_PATH:-/opt/esp/idf}"
+if [ ! -f "$IDF_PATH/components/hal/esp32s3/include/hal/spi_flash_ll.h" ]; then
+    echo "ESP-IDF S3 HAL headers not found under IDF_PATH=$IDF_PATH" >&2
+    exit 1
+fi
 : "${MCU_PLATFORM:?source the selected S3 board flash-layout.env first}"
 : "${ESPTOOL_FLASH_SIZE:?source the selected S3 board flash-layout.env first}"
 : "${BOOTLOADER_OFFSET:?source the selected S3 board flash-layout.env first}"
