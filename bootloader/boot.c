@@ -11,9 +11,6 @@
 #define rom_uart_flush ROM(void, 0x40009258, uint8_t)
 
 #define REG(a) (*(volatile uint32_t *)(a))
-#define IMAGE_DESCRIPTOR_SIZE 128u
-#define IMAGE_DESCRIPTOR_OFFSET 24u
-#define IMAGE_SEGMENTS_OFFSET (IMAGE_DESCRIPTOR_OFFSET + IMAGE_DESCRIPTOR_SIZE)
 
 static uint32_t chip_revision(void) {
     uint32_t word3 = REG(0x3FF5A00C);
@@ -79,13 +76,13 @@ static int id_matches(const uint8_t *field, uint32_t width, const char *expected
 }
 
 static int validate_image_descriptor(uint32_t base, uint32_t expected_version, uint32_t rejected_version, uint32_t *image_size_out) {
-    uint32_t d_words[IMAGE_DESCRIPTOR_SIZE / 4];
+    uint32_t d_words[OTA_IMAGE_DESCRIPTOR_SIZE / 4];
     uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
-    if (rom_read(base + IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
+    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
     for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
     if (read_le16(d + 8) != 1u || read_le16(d + 10) != IMAGE_DESCRIPTOR_SIZE) return 0;
-    if (read_le32(d + 118) != crc32_ieee(d, 118)) return 0;
+    if (read_le32(d + OTA_IMAGE_DESCRIPTOR_CRC_OFFSET) != crc32_ieee(d, OTA_IMAGE_DESCRIPTOR_CRC_OFFSET)) return 0;
     for (uint32_t i = 122; i < IMAGE_DESCRIPTOR_SIZE; i++) if (d[i] != 0) return 0;
 
     uint32_t firmware_version = read_le32(d + 12);
@@ -116,7 +113,7 @@ static int validate_image_descriptor(uint32_t base, uint32_t expected_version, u
         actual_mcu_revision < mcu_rev_min || actual_mcu_revision > mcu_rev_max ||
         channel != DEVICE_RELEASE_CHANNEL ||
         minimum_flash == 0 || minimum_flash > DEVICE_FLASH_CAPACITY_BYTES ||
-        image_size < IMAGE_SEGMENTS_OFFSET || image_size > SLOT_SIZE ||
+        image_size < OTA_IMAGE_PREFIX_SIZE || image_size > SLOT_SIZE ||
         !id_matches(d + 30, 24, DEVICE_PRODUCT_ID) ||
         !id_matches(d + 54, 32, DEVICE_BOARD_ID) ||
         !id_matches(d + 86, 24, DEVICE_FLASH_LAYOUT_ID)) {
