@@ -76,9 +76,17 @@ jobs:
           fi
           git checkout -- bootloader/bootloader.bin
       - name: Audit OTA verifier heap allocations
+        env:
+          OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
         run: |
+          profile="boards/generic-esp32-devkit-30pin/firmware-profile.json"
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ -n "$OTA_RELEASE_PROFILE" ]; then
+            profile="$OTA_RELEASE_PROFILE"
+          fi
+          . "$(dirname "$profile")/flash-layout.env"
+          export TINYGO_TARGET
           set +e
-          tinygo build -target=esp32-coreboard-v2 -stack-size=16kb \
+          tinygo build -target="$TINYGO_TARGET" -stack-size=16kb \
             -print-allocs='verifyReleaseSignature|edwards25519|ota/sha512' \
             -o "$RUNNER_TEMP/alloc-audit.elf" . > "$RUNNER_TEMP/ota-allocs.log" 2>&1
           status=$?
@@ -93,7 +101,16 @@ jobs:
             exit 1
           fi
       - name: Build
-        run: ./build.sh "${{ github.run_number }}"
+        env:
+          OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
+        run: |
+          profile="boards/generic-esp32-devkit-30pin/firmware-profile.json"
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ -n "$OTA_RELEASE_PROFILE" ]; then
+            profile="$OTA_RELEASE_PROFILE"
+          fi
+          . "$(dirname "$profile")/flash-layout.env"
+          export TINYGO_TARGET
+          ./build.sh "${{ github.run_number }}"
       - name: Sign and publish development OTA v2
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
         env:
