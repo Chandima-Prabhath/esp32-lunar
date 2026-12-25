@@ -3,7 +3,12 @@
 # Source its flash-layout.env and export TINYGO_TARGET before running.
 set -e
 version="${1:-1}"
+: "${MCU_PLATFORM:?source the selected board flash-layout.env first}"
 : "${TINYGO_TARGET:?source the selected board flash-layout.env first}"
+if [ "$MCU_PLATFORM" != "esp32" ]; then
+    echo "MCU platform $MCU_PLATFORM is not implemented by this build script yet" >&2
+    exit 1
+fi
 mkdir -p build
 for ext in elf bin; do
     tinygo build -target="$TINYGO_TARGET" -stack-size=16kb \
