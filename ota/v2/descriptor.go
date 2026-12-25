@@ -176,6 +176,22 @@ func ParseDescriptor(raw []byte) (Descriptor, error) {
 	return d, nil
 }
 
+// SignaturePayloadSize is the exact number of bytes authenticated by Ed25519.
+const SignaturePayloadSize = len(SignatureDomain) + DescriptorSize
+
+// SigningPayload returns the domain-separated canonical descriptor bytes.
+// Both the release signer and device verifier must use this exact payload.
+func SigningPayload(d Descriptor) ([SignaturePayloadSize]byte, error) {
+	var payload [SignaturePayloadSize]byte
+	descriptor, err := MarshalDescriptor(d)
+	if err != nil {
+		return payload, err
+	}
+	copy(payload[:], SignatureDomain)
+	copy(payload[len(SignatureDomain):], descriptor[:])
+	return payload, nil
+}
+
 // MarshalMetadata builds the exact envelope consumed by firmware.
 func MarshalMetadata(descriptor Descriptor, signature [64]byte) ([MetadataSize]byte, error) {
 	var out [MetadataSize]byte
