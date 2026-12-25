@@ -19,14 +19,14 @@ go run ./tools/board generate -profile "$PROFILE"
 export ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
 ./build.sh "$VERSION"
 if command -v xtensa-esp32-elf-gcc >/dev/null 2>&1; then
-    ./bootloader/build.sh
+    sh ./bootloader/build.sh
 elif command -v docker >/dev/null 2>&1; then
     docker run --rm \
         -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
         -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
         -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
         -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
-        bash -lc 'CC=xtensa-esp32-elf-gcc ESPTOOL=esptool.py ./bootloader/build.sh'
+        bash -lc 'CC=xtensa-esp32-elf-gcc ESPTOOL=esptool.py sh ./bootloader/build.sh'
 else
     echo "bootloader build requires xtensa-esp32-elf-gcc or Docker" >&2
     exit 1
