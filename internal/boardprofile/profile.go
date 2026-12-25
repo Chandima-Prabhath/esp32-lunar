@@ -151,6 +151,8 @@ const (
 	boardProfileProductID = %q
 	boardProfileBoardID = %q
 	boardProfileHardwareRevision = %d
+	boardProfileHardwareRevisionMin = %d
+	boardProfileHardwareRevisionMax = %d
 	boardProfileMCUFamily = %d
 	boardProfileMCUVariant = %d
 	boardProfileMCURevisionMin = %d
@@ -167,7 +169,7 @@ const (
 	boardProfileBootloaderABI = %d
 	boardProfileReleaseChannel = %s
 )
-`, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.MCUFamilyID, p.MCUVariantID,
+`, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,
