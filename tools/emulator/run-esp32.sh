@@ -35,7 +35,7 @@ head -c "$((FLASH_SECTOR_SIZE_BYTES * 2))" /dev/zero | tr '\000' '\377' > build/
 
 FLASH_IMAGE="build/esp32-emulator-flash.bin"
 "$ESPTOOL" --chip esp32 merge-bin \
-    --fill-flash-size "$ESPTOOL_FLASH_SIZE" \
+    --pad-to-size "$ESPTOOL_FLASH_SIZE" \
     --output "$FLASH_IMAGE" \
     "$BOOTLOADER_OFFSET" bootloader/bootloader.bin \
     "$BOOT_STATE_OFFSET" build/emulator-blank-state.bin \
