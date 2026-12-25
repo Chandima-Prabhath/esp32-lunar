@@ -32,16 +32,21 @@ func releaseV2(args []string) error {
 	channelName := fs.String("channel", "development", "release channel: development or stable")
 	mcuFamily := fs.String("mcu-family", "esp32", "MCU family identifier")
 	mcuVariant := fs.String("mcu-variant", "esp32-d0wd-v3", "exact MCU variant identifier")
+	mcuRevisionMin := fs.Uint("mcu-revision-min", 301, "minimum MCU silicon revision (major*100+minor)")
+	mcuRevisionMax := fs.Uint("mcu-revision-max", 301, "maximum MCU silicon revision (major*100+minor)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *bin == "" || *elfPath == "" || *version == 0 || *board == "" ||
 		*layout == "" || *flashBytes == 0 || *bootABI == 0 ||
-		*version > 0xFFFFFFFF || *hwMin > 0xFFFF || *hwMax > 0xFFFF || *flashBytes > 0xFFFFFFFF || *bootABI > 0xFFFF {
+		*version > 0xFFFFFFFF || *hwMin > 0xFFFF || *hwMax > 0xFFFF || *flashBytes > 0xFFFFFFFF || *bootABI > 0xFFFF || *mcuRevisionMin > 0xFFFF || *mcuRevisionMax > 0xFFFF {
 		return errors.New("release-v2 requires -bin, -elf, -version, -board, -flash-layout, -minimum-flash-bytes and -bootloader-abi; numeric identity fields must fit their encoded widths")
 	}
 	if *hwMax < *hwMin {
 		return errors.New("hardware revision maximum is below minimum")
+	}
+	if *mcuRevisionMax < *mcuRevisionMin {
+		return errors.New("MCU silicon revision maximum is below minimum")
 	}
 	var channel fwota.Channel
 	switch *channelName {
@@ -90,6 +95,8 @@ func releaseV2(args []string) error {
 	descriptor.ReleaseChannel = channel
 	descriptor.MCUFamily = fwota.MCUFamilyESP32
 	descriptor.MCUVariant = fwota.MCUVariantESP32D0WDV3
+	descriptor.MCURevisionMin = uint16(*mcuRevisionMin)
+	descriptor.MCURevisionMax = uint16(*mcuRevisionMax)
 	if !fwota.EncodeID(descriptor.ProductID[:], *product) ||
 		!fwota.EncodeID(descriptor.BoardID[:], *board) ||
 		!fwota.EncodeID(descriptor.FlashLayoutID[:], *layout) {
@@ -106,6 +113,8 @@ func releaseV2(args []string) error {
 			RequiredBootloaderABI: descriptor.RequiredBootloaderABI,
 			MCUFamily: descriptor.MCUFamily,
 			MCUVariant: descriptor.MCUVariant,
+			MCURevisionMin: descriptor.MCURevisionMin,
+			MCURevisionMax: descriptor.MCURevisionMax,
 			ProductID: descriptor.ProductID,
 			BoardID: descriptor.BoardID,
 			FlashLayoutID: descriptor.FlashLayoutID,
