@@ -173,7 +173,7 @@ jobs:
             -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
             -e BOOTLOADER_BOARD_PROFILE_HEADER=platform/esp32s3/board_profile.h \
             -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
-            bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool.py ./bootloader/build-esp32s3.sh'
+            bash -lc 'CC=xtensa-esp32s3-elf-gcc ESPTOOL=esptool.py ./bootloader/build-esp32s3.sh'
           size=$(stat -c%s bootloader/bootloader-esp32s3.bin)
           if [ "$size" -gt "$BOOT_STATE_OFFSET" ]; then
             echo "::error::S3 bootloader is $size bytes; maximum before boot-state sectors is $BOOT_STATE_OFFSET"

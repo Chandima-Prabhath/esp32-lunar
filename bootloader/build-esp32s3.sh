@@ -4,7 +4,7 @@
 # by the caller and its generated C header supplied separately.
 set -e
 cd "$(dirname "$0")"
-CC="${CC:-xtensa-esp-elf-gcc}"
+CC="${CC:-xtensa-esp32s3-elf-gcc}"
 ESPTOOL="${ESPTOOL:-esptool.py}"
 : "${MCU_PLATFORM:?source the selected S3 board flash-layout.env first}"
 : "${ESPTOOL_FLASH_SIZE:?source the selected S3 board flash-layout.env first}"
@@ -27,6 +27,29 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
     -T platform/esp32s3/boot.ld -o "$tmp/boot.elf" \
     platform/esp32s3/start.S core/boot.c core/image_descriptor.c \
     platform/esp32s3/platform.c platform/esp32s3/runtime.c -lgcc
+
+# The generic xtensa-esp-elf driver defaults to a generic/big-endian
+# configuration. The S3 wrapper selects the ESP32-S3 little-endian dynconfig.
+# Fail here, before esptool, if the toolchain ever emits the wrong ELF ABI.
+python3 - "$tmp/boot.elf" <<'PY'
+import pathlib
+import struct
+import sys
+
+header = pathlib.Path(sys.argv[1]).read_bytes()[:20]
+if len(header) != 20 or header[:4] != b"\\x7fELF":
+    raise SystemExit("S3 bootloader compiler did not produce a valid ELF file")
+if header[4] != 1 or header[5] != 1:
+    raise SystemExit(
+        f"S3 bootloader ELF must be ELF32 little-endian (class={header[4]}, data={header[5]})"
+    )
+machine = struct.unpack_from("<H", header, 18)[0]
+if machine != 0x5E:
+    raise SystemExit(
+        f"S3 bootloader ELF must target Xtensa (e_machine=0x{machine:04x})"
+    )
+print("S3 bootloader ELF ABI verified: ELF32 little-endian Xtensa.")
+PY
 esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
 if printf '%s' "$esptool_version" | grep -Eq 'v?5\.'; then
     "$ESPTOOL" --chip esp32s3 elf2image --flash-mode dio --flash-freq 40m --flash-size "$ESPTOOL_FLASH_SIZE" \
