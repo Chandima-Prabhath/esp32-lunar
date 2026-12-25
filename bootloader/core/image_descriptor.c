@@ -77,6 +77,7 @@ int boot_image_descriptor_validate(
         boot_abi != expected->bootloader_abi ||
         mcu_family != expected->mcu_family ||
         mcu_variant != expected->mcu_variant ||
+        expected->detected_mcu_variant != expected->mcu_variant ||
         mcu_rev_max < mcu_rev_min ||
         mcu_rev_min < expected->mcu_revision_min ||
         mcu_rev_max > expected->mcu_revision_max ||
