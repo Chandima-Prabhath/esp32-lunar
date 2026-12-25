@@ -74,7 +74,13 @@ jobs:
             echo "::error::Bootloader is $size bytes; maximum before boot-state sectors is 28672"
             exit 1
           fi
-          git checkout -- bootloader/bootloader.bin
+      - name: Upload generated bootloader binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootloader-${{ github.run_number }}
+          path: bootloader/bootloader.bin
+          if-no-files-found: error
+          retention-days: 14
       - name: Audit OTA verifier heap allocations
         env:
           OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
