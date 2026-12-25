@@ -63,6 +63,23 @@ profile. Do not copy generated files over active profiles without reconciling
 their existing capabilities and firmware contracts. It never edits the active
 profile or approves a profile automatically.
 
+## Generate shared firmware identities
+
+The canonical OTA identity is stored in
+`boards/<board-id>/firmware-profile.json`. Generate both the TinyGo
+application constants and the bootloader C header from that single file:
+
+```sh
+go run ./tools/board generate \
+  --profile boards/generic-esp32-devkit-30pin/firmware-profile.json
+```
+
+This writes `ota/board_profile_esp32.go` and
+`bootloader/board_profile.h`. CI regenerates both into temporary files and
+compares them with the committed outputs. Do not hand-edit generated files.
+A stable profile must be marked `verified`, identify one exact non-generic
+PCB revision, and set `release_channel` to `stable`.
+
 ## Limitations
 
 - esptool CLI text is parsed using strict, fixture-tested patterns. Keep
