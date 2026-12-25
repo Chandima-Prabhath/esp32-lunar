@@ -1,5 +1,4 @@
 #include <assert.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include "../platform/esp32s3/flash_unlock.h"
@@ -41,9 +40,6 @@ static int command(void *context, uint8_t cmd, uint32_t data, uint8_t bits) {
     }
     return 0;
 }
-static const struct s3_flash_unlock_io fake_io = {
-    NULL, wait_idle, read_status1, read_status2, command
-};
 
 static void test_plans(void) {
     struct s3_flash_unlock_plan p;
@@ -65,11 +61,15 @@ static void test_plans(void) {
 static void test_checked_unlock(void) {
     struct fake_flash flash;
     struct s3_flash_unlock_plan plan;
+    struct s3_flash_unlock_io io = {
+        &flash, wait_idle, read_status1, read_status2, command
+    };
+
     memset(&flash, 0, sizeof(flash));
     flash.status1 = 0xffu;
     flash.status2 = 0xffu;
     plan = s3_flash_make_unlock_plan(0xc84018u, flash.status1, flash.status2);
-    assert(s3_flash_unlock_apply(&fake_io, &plan, flash.status1, flash.status2, 1) == 0);
+    assert(s3_flash_unlock_apply(&io, &plan, flash.status1, flash.status2, 1) == 0);
     assert(flash.status1 == 0u && flash.status2 == 0x02u);
     assert((flash.status1 & S3_FLASH_STATUS_WEL) == 0u);
 
@@ -78,15 +78,15 @@ static void test_checked_unlock(void) {
     flash.status2 = 0xffu;
     flash.fail_command = S3_FLASH_CMD_WRSR2;
     plan = s3_flash_make_unlock_plan(0xc84018u, flash.status1, flash.status2);
-    assert(s3_flash_unlock_apply(&fake_io, &plan, flash.status1, flash.status2, 1) == -1);
+    assert(s3_flash_unlock_apply(&io, &plan, flash.status1, flash.status2, 1) == -1);
     assert((flash.status1 & S3_FLASH_STATUS_WEL) == 0u);
 
     memset(&flash, 0, sizeof(flash));
     flash.status1 = 0x43u;
     flash.status2 = 0x02u;
     plan = s3_flash_make_unlock_plan(0x9d6018u, flash.status1, flash.status2);
-    assert(s3_flash_unlock_apply(&fake_io, &plan, flash.status1, flash.status2, 0) == 0);
-    assert(flash.commands == 0u);
+    assert(s3_flash_unlock_apply(&io, &plan, flash.status1, flash.status2, 0) == 0);
+    assert(flash.commands == 4u); /* one WREN/WRDI pair per completed change only */
 }
 
 int main(void) {
