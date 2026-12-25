@@ -259,3 +259,22 @@ The following candidate-only descriptions are now present on `dev`:
 No `firmware-profile.json` has been added for S3 yet. The current strict JSON profile validator and OTA descriptor validator accept only classic ESP32 / ESP32-D0WD-V3. Adding a fake or bypassed profile before those validators are deliberately generalized would create a misleading impression that S3 builds are supported. The next implementation change is to version the profile schema, introduce explicit platform selection, and generalize the OTA identity enum with tests while preserving the existing ESP32 generated output and release behavior.
 
 The S3 profile remains `candidate`; the new YAML does not authorize flashing, OTA publishing, or stable release.
+
+
+## 9. Implementation progress — platform/profile and OTA identity foundation
+
+The following changes have since been committed to `dev`:
+
+- Firmware profile schema is now version 2 and requires an explicit `platform` field. The current generic ESP32 profile declares `platform: esp32`.
+- The profile validator maps platform, MCU family and exact variant as one strict tuple:
+  - classic ESP32: family ID 1, variant ID 1 (`ESP32-D0WD-V3`);
+  - ESP32-S3: family ID 2, variant ID 2 (candidate `ESP32-S3R8`).
+- The flash-layout validator no longer hard-codes the classic ESP32 bootloader offset or the 64 KiB slot alignment rule. It retains sector alignment, ordering, non-overlap, capacity and slot-size bounds. Each future platform/layout still needs its own authoritative layout definition.
+- Generated Go, C and shell identity outputs now carry the selected platform. The generator sends non-classic generated files to separate staging/platform paths rather than overwriting the working classic ESP32 artifacts.
+- OTA v2 metadata and embedded image descriptor parsers recognize the S3 family/variant pair. Host tests cover S3 descriptor round-trip, image descriptor round-trip, exact S3 compatibility, and rejection in both directions between classic ESP32 and S3 identities. The OTA descriptor byte layout, envelope version, signature domain and image descriptor layout have not changed.
+- The current release packager explicitly rejects non-classic platforms, preventing a classic ESP32 binary from being signed and labeled as S3.
+- The classic ESP32 application identity backend returns an empty identity on a generated platform mismatch. The classic bootloader has a compile-time platform guard. The current build, bootloader and USB flash scripts fail closed for S3 rather than invoking classic ESP32 ROM/register code.
+
+**This is groundwork, not S3 firmware support.** The S3 application flash/identity backend, bootloader startup/linker/ROM backend, S3 image relocation/validation, and S3 emulator runner are still absent. There is intentionally no S3 `firmware-profile.json` or OTA release feed yet. The S3 board remains candidate-only and cannot be built, packaged, flashed or OTA-updated by the current pipeline.
+
+The next implementation phase is to split common boot-state/image policy from classic ESP32 hardware operations, while keeping the existing emulator and physical ESP32 regression green. Then the S3 backend can be implemented against its own memory map, ROM API and startup contract.
