@@ -25,7 +25,7 @@ elif command -v docker >/dev/null 2>&1; then
         -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
         -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
         -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
-        -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
+        -v "$PWD:/project:Z" -w /project espressif/idf:release-v5.5 \
         bash -lc 'CC=xtensa-esp32-elf-gcc ESPTOOL=esptool.py sh ./bootloader/build.sh'
 else
     echo "bootloader build requires xtensa-esp32-elf-gcc or Docker" >&2
