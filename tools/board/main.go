@@ -49,125 +49,13 @@ type Flash struct {
 }
 
 var (
-	chipPattern         = regexp.MustCompile(`(?m)^Chip type:\s*([^\s]+)\s+\(revision\s+v?([0-9.]+)\)\s*$`)
-	crystalPattern      = regexp.MustCompile(`(?m)^Crystal frequency:\s*([0-9]+)\s*MHz\s*$`)
-	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
-	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
-	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
-	voltagePattern      = regexp.MustCompile(`(?mi)^Flash voltage set by a strapping pin:\s*(1\.8V|3\.3V)\s*// Command board discovers ESP32 silicon and attached SPI flash using esptool.
-// It is deliberately read-only: it never reads the MAC address explicitly,
-// reads flash contents, writes flash, or changes eFuses.
-package main
-
-import (
-	"context"
-	"encoding/json"
-	"errors"
-	"flag"
-	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
-	"strconv"
-	"strings"
-	"time"
-)
-
-const reportSchemaVersion = 1
-
-type DiscoveryReport struct {
-	SchemaVersion int       `json:"schema_version"`
-	DiscoveredAt  time.Time `json:"discovered_at"`
-	Tool          ToolInfo  `json:"tool"`
-	Method        string    `json:"method"`
-	Device        Device    `json:"device"`
-	Flash         Flash     `json:"flash"`
-}
-
-type ToolInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-type Device struct {
-	ChipVariant     string `json:"chip_variant"`
-	SiliconRevision string `json:"silicon_revision"`
-	CrystalMHz      int    `json:"crystal_mhz,omitempty"`
-}
-
-type Flash struct {
-	ManufacturerID string `json:"manufacturer_id"`
-	DeviceID       string `json:"device_id"`
-	CapacityBytes  uint64 `json:"capacity_bytes"`
-	Voltage        string `json:"voltage,omitempty"`
-}
-
-var (
-	chipPattern         = regexp.MustCompile(`(?m)^Chip type:\s*([^\s]+)\s+\(revision\s+v?([0-9.]+)\)\s*$`)
-	crystalPattern      = regexp.MustCompile(`(?m)^Crystal frequency:\s*([0-9]+)\s*MHz\s*$`)
-	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
-	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
-	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
-)
-	versionPattern      = regexp.MustCompile(`(?m)^([0-9]+\.[0-9]+(?:\.[0-9]+)?)\s*// Command board discovers ESP32 silicon and attached SPI flash using esptool.
-// It is deliberately read-only: it never reads the MAC address explicitly,
-// reads flash contents, writes flash, or changes eFuses.
-package main
-
-import (
-	"context"
-	"encoding/json"
-	"errors"
-	"flag"
-	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
-	"strconv"
-	"strings"
-	"time"
-)
-
-const reportSchemaVersion = 1
-
-type DiscoveryReport struct {
-	SchemaVersion int       `json:"schema_version"`
-	DiscoveredAt  time.Time `json:"discovered_at"`
-	Tool          ToolInfo  `json:"tool"`
-	Method        string    `json:"method"`
-	Device        Device    `json:"device"`
-	Flash         Flash     `json:"flash"`
-}
-
-type ToolInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-type Device struct {
-	ChipVariant     string `json:"chip_variant"`
-	SiliconRevision string `json:"silicon_revision"`
-	CrystalMHz      int    `json:"crystal_mhz,omitempty"`
-}
-
-type Flash struct {
-	ManufacturerID string `json:"manufacturer_id"`
-	DeviceID       string `json:"device_id"`
-	CapacityBytes  uint64 `json:"capacity_bytes"`
-	Voltage        string `json:"voltage,omitempty"`
-}
-
-var (
-	chipPattern         = regexp.MustCompile(`(?m)^Chip type:\s*([^\s]+)\s+\(revision\s+v?([0-9.]+)\)\s*$`)
-	crystalPattern      = regexp.MustCompile(`(?m)^Crystal frequency:\s*([0-9]+)\s*MHz\s*$`)
-	manufacturerPattern = regexp.MustCompile(`(?m)^Manufacturer:\s*([0-9a-fA-F]{1,2})\s*$`)
-	devicePattern       = regexp.MustCompile(`(?m)^Device:\s*([0-9a-fA-F]{1,4})\s*$`)
-	sizePattern         = regexp.MustCompile(`(?mi)^Detected flash size:\s*([0-9]+)\s*(MB|MiB|KB|KiB)\s*$`)
-)
+	chipPattern         = regexp.MustCompile("(?m)^Chip type:\\s*([^\\s]+)\\s+\\(revision\\s+v?([0-9.]+)\\)\\s*$")
+	crystalPattern      = regexp.MustCompile("(?m)^Crystal frequency:\\s*([0-9]+)\\s*MHz\\s*$")
+	manufacturerPattern = regexp.MustCompile("(?m)^Manufacturer:\\s*([0-9a-fA-F]{1,2})\\s*$")
+	devicePattern       = regexp.MustCompile("(?m)^Device:\\s*([0-9a-fA-F]{1,4})\\s*$")
+	sizePattern         = regexp.MustCompile("(?mi)^Detected flash size:\\s*([0-9]+)\\s*(MB|MiB|KB|KiB)\\s*$")
+	voltagePattern      = regexp.MustCompile("(?mi)^Flash voltage set by a strapping pin:\\s*(1\\.8V|3\\.3V)\\s*$")
+	versionPattern      = regexp.MustCompile("(?m)^([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)\\s*$")
 )
 
 func main() {
@@ -199,8 +87,7 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		// Never echo raw esptool output: its connection banner contains the
-		// factory MAC address. Parsed reports intentionally exclude it.
+		// Do not echo raw esptool output: its connection banner may contain a MAC.
 		return "", fmt.Errorf("%s %s failed: %w", name, strings.Join(args, " "), err)
 	}
 	return string(out), nil
@@ -229,15 +116,17 @@ func discover(args []string) error {
 		return err
 	}
 	version := ""
-	if match := versionPattern.FindStringSubmatch(versionText); len(match) == 2 {
-		version = match[1]
+	for _, line := range strings.Split(versionText, "\n") {
+		if match := versionPattern.FindStringSubmatch(strings.TrimSpace(line)); len(match) == 2 {
+			version = match[1]
+			break
+		}
 	}
 	if version == "" {
-		return errors.New("esptool returned an empty version")
+		return errors.New("esptool returned an unrecognized version")
 	}
 
-	// --no-stub uses the ROM bootloader and avoids uploading a temporary
-	// flasher. flash-id is read-only and does not inspect flash contents.
+	// --no-stub uses the ROM bootloader. flash-id is read-only.
 	output, err := run(ctx, *esptool, "--chip", "esp32", "--port", *port, "--no-stub", "flash-id")
 	if err != nil {
 		return err
@@ -270,65 +159,69 @@ func discover(args []string) error {
 }
 
 func parseFlashID(output string) (DiscoveryReport, error) {
-	var r DiscoveryReport
+	var report DiscoveryReport
 	chip := chipPattern.FindStringSubmatch(output)
 	if len(chip) != 3 {
-		return r, errors.New("could not parse chip variant/revision from esptool output")
+		return report, errors.New("could not parse chip variant/revision from esptool output")
 	}
-	r.Device.ChipVariant, r.Device.SiliconRevision = chip[1], chip[2]
-	if m := crystalPattern.FindStringSubmatch(output); len(m) == 2 {
-		r.Device.CrystalMHz, _ = strconv.Atoi(m[1])
+	report.Device.ChipVariant, report.Device.SiliconRevision = chip[1], chip[2]
+	if match := crystalPattern.FindStringSubmatch(output); len(match) == 2 {
+		report.Device.CrystalMHz, _ = strconv.Atoi(match[1])
 	}
+
 	manufacturer := manufacturerPattern.FindStringSubmatch(output)
 	device := devicePattern.FindStringSubmatch(output)
 	size := sizePattern.FindStringSubmatch(output)
 	if len(manufacturer) != 2 || len(device) != 2 || len(size) != 3 {
-		return r, errors.New("flash identification incomplete; refusing to create a partial hardware report")
+		return report, errors.New("flash identification incomplete; refusing to create a partial hardware report")
 	}
-	r.Flash.ManufacturerID = "0x" + strings.ToLower(manufacturer[1])
-	r.Flash.DeviceID = "0x" + strings.ToLower(device[1])
-	n, _ := strconv.ParseUint(size[1], 10, 64)
+	report.Flash.ManufacturerID = "0x" + strings.ToLower(manufacturer[1])
+	report.Flash.DeviceID = "0x" + strings.ToLower(device[1])
+	n, err := strconv.ParseUint(size[1], 10, 64)
+	if err != nil {
+		return report, fmt.Errorf("invalid flash capacity: %w", err)
+	}
 	switch strings.ToLower(size[2]) {
 	case "mb", "mib":
-		r.Flash.CapacityBytes = n * 1024 * 1024
+		report.Flash.CapacityBytes = n * 1024 * 1024
 	case "kb", "kib":
-		r.Flash.CapacityBytes = n * 1024
+		report.Flash.CapacityBytes = n * 1024
 	}
-	if r.Flash.CapacityBytes == 0 {
-		return r, errors.New("invalid flash capacity")
+	if report.Flash.CapacityBytes == 0 {
+		return report, errors.New("invalid flash capacity")
 	}
-	if m := voltagePattern.FindStringSubmatch(output); len(m) == 2 {
-		r.Flash.Voltage = m[1]
+	if match := voltagePattern.FindStringSubmatch(output); len(match) == 2 {
+		report.Flash.Voltage = match[1]
 	}
-	return r, nil
+	return report, nil
 }
 
 func readReport(path string) (DiscoveryReport, error) {
-	var r DiscoveryReport
+	var report DiscoveryReport
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return r, err
+		return report, err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&r); err != nil {
-		return r, fmt.Errorf("invalid discovery report: %w", err)
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&report); err != nil {
+		return report, fmt.Errorf("invalid discovery report: %w", err)
 	}
 	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return r, errors.New("discovery report contains multiple JSON values")
+			return report, errors.New("discovery report contains multiple JSON values")
 		}
-		return r, fmt.Errorf("invalid trailing data in discovery report: %w", err)
+		return report, fmt.Errorf("invalid trailing data in discovery report: %w", err)
 	}
-	if r.SchemaVersion != reportSchemaVersion {
-		return r, fmt.Errorf("unsupported report schema %d", r.SchemaVersion)
+	if report.SchemaVersion != reportSchemaVersion {
+		return report, fmt.Errorf("unsupported report schema %d", report.SchemaVersion)
 	}
-	if r.Device.ChipVariant == "" || r.Device.SiliconRevision == "" ||
-		r.Flash.ManufacturerID == "" || r.Flash.DeviceID == "" || r.Flash.CapacityBytes == 0 {
-		return r, errors.New("report is incomplete")
+	if report.Device.ChipVariant == "" || report.Device.SiliconRevision == "" ||
+		report.Flash.ManufacturerID == "" || report.Flash.DeviceID == "" || report.Flash.CapacityBytes == 0 {
+		return report, errors.New("report is incomplete")
 	}
-	return r, nil
+	return report, nil
 }
 
 func validate(args []string) error {
@@ -342,22 +235,22 @@ func validate(args []string) error {
 	if *reportPath == "" {
 		return errors.New("--report is required")
 	}
-	r, err := readReport(*reportPath)
+	report, err := readReport(*reportPath)
 	if err != nil {
 		return err
 	}
-	if *expectedChip != "" && r.Device.ChipVariant != *expectedChip {
-		return fmt.Errorf("MCU mismatch: detected %s, expected %s", r.Device.ChipVariant, *expectedChip)
+	if *expectedChip != "" && report.Device.ChipVariant != *expectedChip {
+		return fmt.Errorf("MCU mismatch: detected %s, expected %s", report.Device.ChipVariant, *expectedChip)
 	}
-	if *minFlash > 0 && r.Flash.CapacityBytes < *minFlash {
-		return fmt.Errorf("insufficient flash: detected %d bytes, need at least %d", r.Flash.CapacityBytes, *minFlash)
+	if *minFlash > 0 && report.Flash.CapacityBytes < *minFlash {
+		return fmt.Errorf("insufficient flash: detected %d bytes, need at least %d", report.Flash.CapacityBytes, *minFlash)
 	}
 	fmt.Println("Discovery report is valid.")
 	return nil
 }
 
 func validSlug(value string) bool {
-	return regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`).MatchString(value)
+	return regexp.MustCompile("^[a-z0-9]+(?:-[a-z0-9]+)*$").MatchString(value)
 }
 
 func importProfiles(args []string) error {
@@ -379,7 +272,9 @@ func importProfiles(args []string) error {
 	if !validSlug(*boardID) {
 		return errors.New("--board-id must be a lowercase kebab-case identifier")
 	}
-	for name, value := range map[string]string{"--board-family": *boardFamily, "--tinygo-target": *target, "--flash-layout-id": *layout} {
+	for name, value := range map[string]string{
+		"--board-family": *boardFamily, "--tinygo-target": *target, "--flash-layout-id": *layout,
+	} {
 		if value != "" && value != "unknown" && !validSlug(value) {
 			return fmt.Errorf("%s must be a lowercase kebab-case identifier", name)
 		}
@@ -387,17 +282,27 @@ func importProfiles(args []string) error {
 	if *pins < 0 {
 		return errors.New("--connector-pins cannot be negative")
 	}
-	r, err := readReport(*reportPath)
+	report, err := readReport(*reportPath)
 	if err != nil {
 		return err
 	}
-	mcuID := strings.ToLower(strings.ReplaceAll(r.Device.ChipVariant, "_", "-"))
+	mcuID := strings.ToLower(strings.ReplaceAll(report.Device.ChipVariant, "_", "-"))
 	mcuID = strings.ReplaceAll(mcuID, " ", "-")
 	if !validSlug(mcuID) {
-		return fmt.Errorf("unsupported MCU identifier %q from esptool", r.Device.ChipVariant)
+		return fmt.Errorf("unsupported MCU identifier %q from esptool", report.Device.ChipVariant)
 	}
+
 	mcuDir := filepath.Join(*outDir, "mcu")
 	boardDir := filepath.Join(*outDir, "boards", *boardID)
+	mcuPath := filepath.Join(mcuDir, mcuID+".yaml")
+	boardPath := filepath.Join(boardDir, "board.yaml")
+	for _, path := range []string{mcuPath, boardPath} {
+		if _, err := os.Stat(path); err == nil {
+			return fmt.Errorf("refusing to overwrite %s", path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	if err := os.MkdirAll(mcuDir, 0o755); err != nil {
 		return err
 	}
@@ -407,64 +312,17 @@ func importProfiles(args []string) error {
 
 	crystalMHz := "unknown"
 	crystalConfidence := "unknown"
-	if r.Device.CrystalMHz > 0 {
-		crystalMHz = strconv.Itoa(r.Device.CrystalMHz)
+	if report.Device.CrystalMHz > 0 {
+		crystalMHz = strconv.Itoa(report.Device.CrystalMHz)
 		crystalConfidence = "observed_by_esptool"
 	}
-	mcuYAML := fmt.Sprintf(`schema_version: 1
-profile:
-  id: %s
-  status: candidate
-  generated_from_report_schema: %d
-mcu:
-  family: %s
-  variant: %s
-  silicon_revision: "%s"
-`, mcuID, r.SchemaVersion, strings.Split(mcuID, "-")[0], r.Device.ChipVariant, r.Device.SiliconRevision)
-	boardYAML := fmt.Sprintf(`schema_version: 1
-profile:
-  id: %s
-  status: candidate
-  generated_from_report: %q
-product:
-  id: moonlamp
-board:
-  family: %s
-  connector_pin_count: %d
-  vendor: unknown
-  model: unknown
-  pcb_revision: unknown
-  schematic_verified: false
-mcu_profile: ../../mcu/%s.yaml
-module:
-  crystal_frequency_mhz: %s
-  crystal_confidence: %s
-flash:
-  manufacturer_id: "%s"
-  device_id: "%s"
-  capacity_bytes: %d
-  voltage: "%s"
-firmware:
-  tinygo_target: "%s"
-  flash_layout_id: "%s"
-  bootloader_abi: %d
-unverified:
-  - gpio_mapping
-  - onboard_led_pin_and_polarity
-  - usb_uart_bridge
-  - voltage_regulator
-  - power_input_limits
-`, *boardID, filepath.Base(*reportPath), *boardFamily, *pins, mcuID,
-		crystalMHz, crystalConfidence, r.Flash.ManufacturerID, r.Flash.DeviceID,
-		r.Flash.CapacityBytes, r.Flash.Voltage, *target, *layout, *abi)
+	mcuYAML := fmt.Sprintf("schema_version: 1\nprofile:\n  id: %s\n  status: candidate\n  generated_from_report_schema: %d\nmcu:\n  family: %s\n  variant: %s\n  silicon_revision: %q\n",
+		mcuID, report.SchemaVersion, strings.Split(mcuID, "-")[0], report.Device.ChipVariant, report.Device.SiliconRevision)
+	boardYAML := fmt.Sprintf("schema_version: 1\nprofile:\n  id: %s\n  status: candidate\n  generated_from_report: %q\nproduct:\n  id: moonlamp\nboard:\n  family: %s\n  connector_pin_count: %d\n  vendor: unknown\n  model: unknown\n  pcb_revision: unknown\n  schematic_verified: false\nmcu_profile: ../../mcu/%s.yaml\nmodule:\n  crystal_frequency_mhz: %s\n  crystal_confidence: %s\nflash:\n  manufacturer_id: %q\n  device_id: %q\n  capacity_bytes: %d\n  voltage: %q\nfirmware:\n  tinygo_target: %q\n  flash_layout_id: %q\n  bootloader_abi: %d\nunverified:\n  - gpio_mapping\n  - onboard_led_pin_and_polarity\n  - usb_uart_bridge\n  - voltage_regulator\n  - power_input_limits\n",
+		*boardID, filepath.Base(*reportPath), *boardFamily, *pins, mcuID,
+		crystalMHz, crystalConfidence, report.Flash.ManufacturerID, report.Flash.DeviceID,
+		report.Flash.CapacityBytes, report.Flash.Voltage, *target, *layout, *abi)
 
-	mcuPath := filepath.Join(mcuDir, mcuID+".yaml")
-	boardPath := filepath.Join(boardDir, "board.yaml")
-	for _, path := range []string{mcuPath, boardPath} {
-		if _, err := os.Stat(path); err == nil {
-			return fmt.Errorf("refusing to overwrite %s", path)
-		}
-	}
 	if err := os.WriteFile(mcuPath, []byte(mcuYAML), 0o644); err != nil {
 		return err
 	}
