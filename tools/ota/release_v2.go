@@ -143,15 +143,15 @@ func releaseV2(args []string) error {
 	if *unsigned && channel != fwota.ChannelDevelopment {
 		return errors.New("unsigned packages are restricted to development channel and USB installation")
 	}
-	if err := os.MkdirAll(*outDir, 0o755); err != nil {
-		return err
-	}
-	for slot, name := range []string{"a", "b"} {
-		if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
+	if *unsigned {
+		if err := os.MkdirAll(*outDir, 0o755); err != nil {
 			return err
 		}
-	}
-	if *unsigned {
+		for slot, name := range []string{"a", "b"} {
+			if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
+				return err
+			}
+		}
 		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\\n", *board, finalSize)
 		return nil
 	}
@@ -187,6 +187,14 @@ func releaseV2(args []string) error {
 	metadata, err := fwota.MarshalMetadata(descriptor, signature)
 	if err != nil {
 		return err
+	}
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		return err
+	}
+	for slot, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
+			return err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(*outDir, "metadata.bin"), metadata[:], 0o644); err != nil {
 		return err
