@@ -9,13 +9,11 @@ import (
 	"debug/elf"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"hash/crc32"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -28,7 +26,7 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(errors.New("usage: ota keygen|config|release|release-v2 [flags]"))
+		fail(errors.New("usage: ota keygen|config|release-v2 [flags]"))
 	}
 	var err error
 	switch os.Args[1] {
@@ -36,8 +34,6 @@ func main() {
 		err = keygen()
 	case "config":
 		err = config(os.Args[2:])
-	case "release":
-		err = release(os.Args[2:])
 	case "release-v2":
 		err = releaseV2(os.Args[2:])
 	default:
@@ -170,65 +166,3 @@ func symbol(path, name string) (uint32, error) {
 	return 0, errors.New("symbol not found: " + name)
 }
 
-func release(args []string) error {
-	fs := flag.NewFlagSet("release", flag.ExitOnError)
-	bin := fs.String("bin", "", "TinyGo .bin output")
-	elfPath := fs.String("elf", "", "TinyGo .elf output of the same build")
-	version := fs.Uint("version", 0, "release number, higher than any before")
-	dir := fs.String("o", "dist", "output directory")
-	fs.Parse(args)
-
-	image, err := os.ReadFile(*bin)
-	if err != nil {
-		return err
-	}
-	sym, err := symbol(*elfPath, "_drom_flash_addr")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(*dir, 0o755); err != nil {
-		return err
-	}
-	manifest := fmt.Sprintf("version=%d\n", *version)
-	for _, s := range []struct {
-		name string
-		base uint32
-	}{{"a", slotA}, {"b", slotB}} {
-		out, err := relocate(image, sym, s.base)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(*dir, "app-"+s.name+".bin"), out, 0o644); err != nil {
-			return err
-		}
-		manifest += fmt.Sprintf("%s.size=%d\n%s.sha256=%x\n", s.name, len(out), s.name, sha256.Sum256(out))
-	}
-	if err := os.WriteFile(filepath.Join(*dir, "manifest.txt"), []byte(manifest), 0o644); err != nil {
-		return err
-	}
-	// Without a key only unsigned files are made, enough for a USB flash.
-	key := strings.TrimSpace(os.Getenv("OTA_PRIVATE_KEY"))
-	if key == "" {
-		fmt.Println("OTA_PRIVATE_KEY is not set: manifest not signed")
-		return nil
-	}
-	seed, err := base64.StdEncoding.DecodeString(key)
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("OTA_PRIVATE_KEY is not valid")
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	// Refuse to publish a release the devices would reject.
-	src, err := os.ReadFile("ota/pubkey.go")
-	if err != nil {
-		return err
-	}
-	var want strings.Builder
-	for _, c := range priv.Public().(ed25519.PublicKey) {
-		want.WriteString("0x" + hex.EncodeToString([]byte{c}) + ", ")
-	}
-	if !strings.Contains(string(src), "{"+strings.TrimSuffix(want.String(), ", ")+"}") {
-		return errors.New("OTA_PRIVATE_KEY does not match ota/pubkey.go")
-	}
-	sig := ed25519.Sign(priv, []byte(manifest))
-	return os.WriteFile(filepath.Join(*dir, "manifest.sig"), []byte(hex.EncodeToString(sig)), 0o644)
-}
