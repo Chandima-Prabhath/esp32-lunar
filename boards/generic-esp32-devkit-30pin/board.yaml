@@ -12,9 +12,6 @@ profile:
     flash_detection_method: rom_bootloader_no_stub
     discovered_at: "2026-12-25"
 
-product:
-  id: moonlamp
-
 board:
   family: generic-esp32-devkit
   connector_pin_count: 30
@@ -44,15 +41,11 @@ flash:
 firmware:
   toolchain: tinygo
   tinygo_target: esp32-coreboard-v2
-  flash_layout_id: lunar-esp32-ab-v1
-  bootloader_abi: 1
-  flash_layout:
-    bootloader_offset: "0x1000"
-    boot_state_offset: "0x8000"
-    config_offset: "0xA000"
-    slot_a_offset: "0x11000"
-    slot_b_offset: "0x201000"
-    slot_size_bytes: 1966080
+  compatibility_profile: firmware-profile.json
+  note: >-
+    The JSON profile is the single source for OTA identity, flash layout,
+    bootloader ABI, and release channel. Generated Go/C/shell files are
+    checked by CI.
 
 unverified:
   - exact_module_vendor_and_model
