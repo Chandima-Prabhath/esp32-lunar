@@ -4,3 +4,4 @@ ota_private_key.txt
 node_modules/
 bun.lock
 package.json
+/bootloader/bootloader.bin
