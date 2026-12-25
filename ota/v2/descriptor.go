@@ -35,8 +35,24 @@ const (
 
 const (
 	MCUFamilyESP32 uint8 = 1
+	MCUFamilyESP32S3 uint8 = 2
+
 	MCUVariantESP32D0WDV3 uint16 = 1
+	MCUVariantESP32S3R8 uint16 = 1
 )
+
+// validMCUIdentity rejects unknown family/variant combinations. Variant IDs
+// are scoped to their family, so the same numeric variant ID may be reused.
+func validMCUIdentity(family uint8, variant uint16) bool {
+	switch family {
+	case MCUFamilyESP32:
+		return variant == MCUVariantESP32D0WDV3
+	case MCUFamilyESP32S3:
+		return variant == MCUVariantESP32S3R8
+	default:
+		return false
+	}
+}
 
 // Descriptor is the complete authenticated release and compatibility identity.
 type Descriptor struct {
@@ -98,8 +114,7 @@ func validate(d Descriptor) error {
 		d.HardwareRevisionMax < d.HardwareRevisionMin ||
 		d.RequiredBootloaderABI == 0 ||
 		(d.ReleaseChannel != ChannelStable && d.ReleaseChannel != ChannelDevelopment) ||
-		d.MCUFamily != MCUFamilyESP32 ||
-		d.MCUVariant != MCUVariantESP32D0WDV3 ||
+		!validMCUIdentity(d.MCUFamily, d.MCUVariant) ||
 		d.MCURevisionMax < d.MCURevisionMin ||
 		!validID(d.ProductID[:]) ||
 		!validID(d.BoardID[:]) ||
