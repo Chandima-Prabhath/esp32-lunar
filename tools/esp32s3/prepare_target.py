@@ -12,6 +12,14 @@ LINKER_MARKER = (
     "__flash_data_phys = ALIGN(_drom_flash_end, 4096);\n"
     "_flash_data_phys_end = MAX(__flash_data_phys, 4M);"
 )
+LINKER_MEMORY_MARKER = (
+    "MEMORY\n"
+    "{\n"
+    "    DRAM (rw) : ORIGIN = 0x3FC88000, LENGTH = 416K\n"
+    "    IRAM (x)  : ORIGIN = 0x40378000, LENGTH = 416K /* SRAM1 only (SRAM0 used by ICache) */"
+)
+APP_IRAM_END = 0x403CB700
+APP_DRAM_END = 0x3FCDB700
 
 
 def parse_int(value):
@@ -46,18 +54,31 @@ def prepare_target(tinygo_root, output_dir, data_offset, data_size, flash_capaci
     linker = base_linker.read_text()
     if linker.count(LINKER_MARKER) != 1:
         raise ValueError("TinyGo ESP32-S3 linker flash-data block changed; refusing an unreviewed override")
+    if linker.count(LINKER_MEMORY_MARKER) != 1:
+        raise ValueError("TinyGo ESP32-S3 internal-RAM memory block changed; refusing an unreviewed bootloader reservation")
     data_end = data_offset + data_size
     replacement = (
         f"__flash_data_phys = 0x{data_offset:08X};\n"
         f"_flash_data_phys_end = 0x{data_end:08X};"
     )
     linker = linker.replace(LINKER_MARKER, replacement, 1)
+    # Match ESP-IDF v5.5's second-stage bootloader memory contract. The app's
+    # loadable IRAM/DRAM segments must end before the active bootloader region.
+    memory_replacement = (
+        "MEMORY\n"
+        "{\n"
+        f"    DRAM (rw) : ORIGIN = 0x3FC88000, LENGTH = 0x{APP_DRAM_END - 0x3FC88000:05X} /* ends before S3 bootloader DRAM alias */\n"
+        f"    IRAM (x)  : ORIGIN = 0x40378000, LENGTH = 0x{APP_IRAM_END - 0x40378000:05X} /* ends at S3 bootloader loader text */"
+    )
+    linker = linker.replace(LINKER_MEMORY_MARKER, memory_replacement, 1)
     linker += (
         "\n\n/* Moon Lamp profile-selected persistent flash partition assertions. */\n"
         f'ASSERT(__flash_data_phys == 0x{data_offset:08X}, "flash data base mismatch");\n'
         f'ASSERT(_flash_data_phys_end == 0x{data_end:08X}, "flash data end mismatch");\n'
         f'ASSERT(_flash_data_phys_end <= 0x{min(flash_capacity, FLASH_XIP_WINDOW):08X}, "flash data exceeds usable flash window");\n'
         'ASSERT(_flash_data_mmu_index + _flash_data_mmu_pages <= 256, "flash data exceeds S3 flash MMU entries");\n'
+        f'ASSERT(ORIGIN(IRAM) + LENGTH(IRAM) == 0x{APP_IRAM_END:08X}, "application IRAM overlaps S3 bootloader loader text");\n'
+        f'ASSERT(ORIGIN(DRAM) + LENGTH(DRAM) == 0x{APP_DRAM_END:08X}, "application DRAM overlaps S3 bootloader data");\n'
     )
 
     output_dir = Path(output_dir).resolve()

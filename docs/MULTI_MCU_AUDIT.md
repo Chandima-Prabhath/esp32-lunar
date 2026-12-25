@@ -527,3 +527,41 @@ This does not enable ESP32-S3 OTA installation. S3 packaging is currently
 limited to unsigned validation images with no OTA metadata. Signed S3 releases
 are rejected until the S3 bootloader platform, image-loading path and rollback
 behavior are implemented and tested. No S3 physical hardware has been tested.
+
+
+## 17. Reserve the ESP32-S3 second-stage bootloader RAM
+
+Inspection of the actual TinyGo fixture from CI #355 exposed a gap between
+the stock TinyGo S3 memory map and the memory contract used by Espressif's
+second-stage bootloader. TinyGo's stock application linker exposes the full
+416 KiB SRAM1 IRAM and DRAM windows to application segments. ESP-IDF v5.5's
+S3 bootloader instead reserves dedicated upper internal-RAM regions for its
+entry stub, loader code, data and stack overhead.
+
+The ESP-IDF v5.5 linker script
+[bootloader.ld](https://github.com/espressif/esp-idf/blob/v5.5/components/bootloader/subproject/main/ld/esp32s3/bootloader.ld)
+defines these regions:
+
+| Region | Address range | Purpose |
+|---|---|---|
+| Bootloader entry/stub IRAM | 0x403C8700..0x403CB700 | Initial entry and startup code; reclaimable after control enters loader code |
+| Bootloader loader IRAM | 0x403CB700..0x403D2700 | Shared boot policy and S3 platform backend while loading the app |
+| Bootloader DRAM | 0x3FCE2700..0x3FCE7700 | Bootloader data, BSS and constants |
+| Bootloader stack safety area | 0x3FCE7700..0x3FCE9700 | Reserved for startup stack overhead |
+
+The TinyGo app's loadable static segments must not overlap the active loader
+text or DRAM regions. The profile-generated TinyGo target now reduces the
+application's static DRAM and IRAM windows to end at
+0x3FCDB700 and 0x403CB700, respectively. These are the lower bounds
+before the active bootloader loader region; the application heap is a
+post-handoff runtime allocation and is not a loadable image segment.
+
+The ELF inspector now checks every non-empty PT_LOAD segment against the
+permitted internal DRAM, IRAM, IROM and DROM windows. It rejects segments
+that overlap the bootloader's active regions, enter SRAM0, or target PSRAM
+before the bootloader has initialized it. The target-preparation tests also
+fail closed if the pinned TinyGo internal-RAM linker block changes.
+
+This is a linker/ELF contract only. The S3 bootloader itself is not yet built,
+and the memory contract still needs confirmation in the S3 emulator before
+any S3 image can be considered bootable.

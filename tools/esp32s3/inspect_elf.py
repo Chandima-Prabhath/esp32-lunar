@@ -36,6 +36,38 @@ for address, label in (("420", "IROM"), ("3c0", "DROM")):
     if not re.search(r"\b0x" + address + r"[0-9a-fA-F]{5}\b", program_headers):
         raise SystemExit(f"fixture ELF has no {label} load segment in the expected S3 window")
 
+# ESP-IDF v5.5's ESP32-S3 second-stage bootloader reserves:
+#   IRAM loader text: 0x403CB700..0x403D2700
+#   DRAM data:        0x3FCE2700..0x3FCE7700
+# The entry stub at 0x403C8700..0x403CB700 is reclaimable after control
+# enters boot_main in the loader-text region. App static segments stay below
+# the active loader-text and DRAM boundaries; runtime heap reuse is post-jump.
+LOAD_RE = re.compile(
+    r"^\s*LOAD\s+0x[0-9a-fA-F]+\s+0x([0-9a-fA-F]+)\s+"
+    r"0x[0-9a-fA-F]+\s+0x[0-9a-fA-F]+\s+0x([0-9a-fA-F]+)\s+",
+    re.MULTILINE,
+)
+load_segments = []
+for match in LOAD_RE.finditer(program_headers):
+    address, memory_size = (int(value, 16) for value in match.groups())
+    if memory_size == 0:
+        continue
+    end = address + memory_size
+    allowed = (
+        (0x3FC88000, 0x3FCDB700, "application DRAM"),
+        (0x40378000, 0x403CB700, "application IRAM"),
+        (0x42000000, 0x43000000, "S3 IROM"),
+        (0x3C000000, 0x3D000000, "S3 DROM"),
+    )
+    if not any(low <= address and end <= high for low, high, _ in allowed):
+        raise SystemExit(
+            f"ELF PT_LOAD segment 0x{address:08x}..0x{end:08x} "
+            "overlaps reserved bootloader memory or uses an unsupported memory region"
+        )
+    load_segments.append((address, end))
+if not load_segments:
+    raise SystemExit("fixture ELF contains no loadable memory segments")
+
 # Parse ELF32 section headers to compare the actual ESP image payload with
 # the ELF and inspect the startup literal pool without third-party packages.
 if elf_bytes[:4] != b"\x7fELF" or elf_bytes[4] != 1 or elf_bytes[5] != 1:
