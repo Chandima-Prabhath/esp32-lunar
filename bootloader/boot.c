@@ -225,11 +225,7 @@ static int read_state(struct boot_state *best) {
     for (int i = 0; i < 2; i++) {
         struct boot_state s;
         if (rom_read(STATE_ADDR + (uint32_t)i * SECTOR, (uint32_t *)&s, sizeof s) != 0) continue;
-        if (s.magic != STATE_MAGIC || s.format_version != STATE_FORMAT_VERSION ||
-            s.record_size != STATE_RECORD_SIZE || s.active > 1 || s.state > STATE_TRYING ||
-            s.reserved0[0] != 0 || s.reserved0[1] != 0 || s.reserved1 != 0 ||
-            (s.state != STATE_CONFIRMED && s.pending_version == 0) ||
-            s.crc != state_crc(&s)) continue;
+        if (!boot_state_valid(&s)) continue;
         if (found < 0 || s.seq > best->seq) {
             *best = s;
             found = i;
@@ -241,14 +237,7 @@ static int read_state(struct boot_state *best) {
 // Writes to the other sector so a power cut always leaves one valid record.
 static int write_state(struct boot_state *s, int *sector) {
     int next = *sector == 0 ? 1 : 0;
-    s->magic = STATE_MAGIC;
-    s->format_version = STATE_FORMAT_VERSION;
-    s->record_size = STATE_RECORD_SIZE;
-    s->reserved0[0] = 0;
-    s->reserved0[1] = 0;
-    s->reserved1 = 0;
-    s->seq++;
-    s->crc = state_crc(s);
+    boot_state_prepare_for_write(s);
     if (rom_erase((STATE_ADDR + (uint32_t)next * SECTOR) / SECTOR) != 0 ||
         rom_write(STATE_ADDR + (uint32_t)next * SECTOR, (uint32_t *)s, sizeof *s) != 0) {
         rom_printf("ota-boot: cannot save boot state\n");
@@ -260,7 +249,6 @@ static int write_state(struct boot_state *s, int *sector) {
 
 void __attribute__((noreturn)) boot_main(void) {
     disable_watchdogs();
-    // This is the capacity of the board profile; ROM flash reads are bounded.
     REG(0x3ffae274) = DEVICE_FLASH_CAPACITY_BYTES;
 
     struct boot_state s = {0};
@@ -271,7 +259,6 @@ void __attribute__((noreturn)) boot_main(void) {
     }
 
     if (s.state == STATE_PENDING) {
-        // Do not attempt a candidate unless the TRYING transition is durable.
         struct boot_state next = s;
         next.state = STATE_TRYING;
         if (write_state(&next, &sector)) {
