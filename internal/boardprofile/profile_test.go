@@ -31,7 +31,7 @@ func developmentProfile() Profile {
 		SlotBOffset: 2101248,
 		SlotSizeBytes: 1966080,
 		FlashLayoutID: "lunar-esp32-ab-v1",
-		BootloaderABI: 1,
+		BootloaderABI: 2,
 		ReleaseChannel: "development",
 		TinyGoTarget: "esp32-coreboard-v2",
 	}
@@ -120,7 +120,7 @@ func TestProfileRejectsOverlappingAndOversizedFlashLayout(t *testing.T) {
 func TestLoadRejectsUnknownAndTrailingJSON(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "profile.json")
-	valid := `{"schema_version":1,"profile_status":"candidate","product_id":"moonlamp","board_id":"generic-esp32-devkit-30pin","hardware_revision_min":0,"hardware_revision_max":0,"mcu_family":"esp32","mcu_family_id":1,"mcu_variant":"esp32-d0wd-v3","mcu_variant_id":1,"mcu_revision_min":301,"mcu_revision_max":301,"flash_capacity_bytes":4194304,"esptool_flash_size":"4MB","flash_sector_size_bytes":4096,"bootloader_offset":4096,"boot_state_offset":32768,"config_offset":40960,"slot_a_offset":69632,"slot_b_offset":2101248,"slot_size_bytes":1966080,"flash_layout_id":"lunar-esp32-ab-v1","bootloader_abi":1,"release_channel":"development","tinygo_target":"esp32-coreboard-v2"}`
+	valid := `{"schema_version":1,"profile_status":"candidate","product_id":"moonlamp","board_id":"generic-esp32-devkit-30pin","hardware_revision_min":0,"hardware_revision_max":0,"mcu_family":"esp32","mcu_family_id":1,"mcu_variant":"esp32-d0wd-v3","mcu_variant_id":1,"mcu_revision_min":301,"mcu_revision_max":301,"flash_capacity_bytes":4194304,"esptool_flash_size":"4MB","flash_sector_size_bytes":4096,"bootloader_offset":4096,"boot_state_offset":32768,"config_offset":40960,"slot_a_offset":69632,"slot_b_offset":2101248,"slot_size_bytes":1966080,"flash_layout_id":"lunar-esp32-ab-v1","bootloader_abi":2,"release_channel":"development","tinygo_target":"esp32-coreboard-v2"}`
 	for _, content := range []string{
 		strings.TrimSuffix(valid, "}") + `,"unexpected":true}`,
 		valid + ` {`,
