@@ -26,6 +26,7 @@ type Profile struct {
 	MCURevisionMin uint16 `json:"mcu_revision_min"`
 	MCURevisionMax uint16 `json:"mcu_revision_max"`
 	FlashCapacityBytes uint32 `json:"flash_capacity_bytes"`
+	ESPToolFlashSize string `json:"esptool_flash_size"`
 	FlashSectorSizeBytes uint32 `json:"flash_sector_size_bytes"`
 	BootloaderOffset uint32 `json:"bootloader_offset"`
 	BootStateOffset uint32 `json:"boot_state_offset"`
@@ -76,6 +77,13 @@ func (p Profile) Validate() error {
 	}
 	if p.MCURevisionMax < p.MCURevisionMin || p.FlashCapacityBytes == 0 || p.BootloaderABI == 0 {
 		return errors.New("invalid MCU revision range, flash capacity, or bootloader ABI")
+	}
+	expectedESPToolSize := map[uint32]string{
+		1 << 20: "1MB", 2 << 20: "2MB", 4 << 20: "4MB",
+		8 << 20: "8MB", 16 << 20: "16MB", 32 << 20: "32MB",
+	}[p.FlashCapacityBytes]
+	if expectedESPToolSize == "" || p.ESPToolFlashSize != expectedESPToolSize {
+		return errors.New("esptool_flash_size does not match flash_capacity_bytes")
 	}
 	if p.FlashSectorSizeBytes != 4096 ||
 		p.BootloaderOffset%p.FlashSectorSizeBytes != 0 ||
@@ -173,13 +181,14 @@ const (
 func (p Profile) ShellEnv() []byte {
 	return []byte(fmt.Sprintf(`# Generated from firmware-profile.json; DO NOT EDIT.
 FLASH_SECTOR_SIZE_BYTES=%d
+ESPTOOL_FLASH_SIZE=%s
 BOOTLOADER_OFFSET=%d
 BOOT_STATE_OFFSET=%d
 CONFIG_OFFSET=%d
 SLOT_A_OFFSET=%d
 SLOT_B_OFFSET=%d
 SLOT_SIZE_BYTES=%d
-`, p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+`, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes))
 }
 
