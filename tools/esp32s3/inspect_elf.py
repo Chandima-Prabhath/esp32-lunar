@@ -228,17 +228,17 @@ if data_actual is None or len(data_actual) != len(data_expected):
     raise SystemExit(
         f"ESP binary .data segment size mismatch: ELF size={len(data_expected)}, image size={actual_size}"
     )
-for symbol_name, expected_flash_offset in (
-    ("_irom_flash_addr", irom_offset),
-    ("_drom_flash_addr", drom_offset),
+for symbol_name, expected_flash_page_base in (
+    ("_irom_flash_addr", irom_offset & ~(page - 1)),
+    ("_drom_flash_addr", drom_offset & ~(page - 1)),
 ):
     word_offset = v[symbol_name] - data_section["addr"]
     if word_offset < 0 or word_offset + 4 > len(data_actual):
         raise SystemExit(f"{symbol_name} is outside the binary .data segment")
     actual_flash_offset = struct.unpack_from("<I", data_actual, word_offset)[0]
-    if actual_flash_offset != expected_flash_offset:
+    if actual_flash_offset != expected_flash_page_base:
         raise SystemExit(
-            f"{symbol_name} relocation mismatch: expected flash+0x{expected_flash_offset:x}, "
+            f"{symbol_name} MMU page-base mismatch: expected flash+0x{expected_flash_page_base:x}, "
             f"image contains flash+0x{actual_flash_offset:x}"
         )
     data_expected[word_offset:word_offset + 4] = data_actual[word_offset:word_offset + 4]
