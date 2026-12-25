@@ -11,21 +11,7 @@ type Fetcher func(path string) (io.ReadCloser, error)
 
 var (
 	errMetadataTooLarge = errors.New("OTA metadata exceeds its fixed buffer")
-	errMetadataMalformed = errors.New("OTA metadata bundle has an invalid format")
 )
-
-// splitMetadataBundle validates the relay's uint16-LE length + manifest +
-// 128-byte hexadecimal Ed25519 signature framing without allocating.
-func splitMetadataBundle(bundle []byte) (manifest, signature []byte, err error) {
-	if len(bundle) < 2+1+128 {
-		return nil, nil, errMetadataMalformed
-	}
-	n := int(bundle[0]) | int(bundle[1])<<8
-	if n == 0 || n > 256 || len(bundle) != 2+n+128 {
-		return nil, nil, errMetadataMalformed
-	}
-	return bundle[2 : 2+n], bundle[2+n:], nil
-}
 
 // fetchSmall reads a complete, bounded metadata response into caller-owned
 // storage. It rejects oversized responses without ReadAll, LimitReader, or an
