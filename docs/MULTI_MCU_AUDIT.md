@@ -287,3 +287,12 @@ The durable boot-state record has now been extracted into `bootloader/core/boot_
 The existing classic bootloader now calls the shared validation and record-preparation functions. `bootloader/layout.h` checks at compile time that the generated board profile's state constants match the shared contract. A host C test suite covers valid confirmed/pending/trying records, sequence preparation, CRC corruption, invalid state fields and reserved bytes; CI compiles and runs it with warnings treated as errors.
 
 This is deliberately a narrow extraction: ROM flash calls, eFuse detection, watchdog registers, RAM segment allow-lists, startup, linker layout and image handoff remain classic ESP32-specific. The next extraction should isolate image descriptor and boot policy from those hardware operations, keeping the existing emulator boot path as a regression gate.
+
+
+### Bootloader platform boundary — first backend split
+
+The boot coordinator has now moved to `bootloader/core/boot.c` and depends on the contract in `bootloader/core/platform.h`. The shared coordinator no longer contains ROM entry-point addresses, register addresses, eFuse decoding, watchdog register writes, or hard-coded RAM address windows.
+
+The original classic ESP32 implementations now live in `bootloader/platform/esp32/platform.c`. That backend owns ROM flash read/write/erase, chip revision/package detection, watchdog setup, flash-size register configuration, segment/entry address allow-lists, RAM copying, UART logging/flush and final entry-point handoff. The bootloader build links the shared core with this explicit backend.
+
+This split preserves a platform-specific implementation for the current board while making the core's hardware dependency explicit and replaceable. It does **not** yet make the bootloader portable by itself: the classic `start.S`, `boot.ld`, compiler and esptool invocation are still selected by the existing classic ESP32 build script. The next cleanup is to move startup/linker/build configuration under `platform/esp32`, then add an S3 implementation of the same platform contract.
