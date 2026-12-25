@@ -13,7 +13,7 @@ func testDescriptor(t *testing.T) Descriptor {
 	d.FirmwareVersion = 42
 	d.HardwareRevisionMin = 0
 	d.HardwareRevisionMax = 0
-	d.RequiredBootloaderABI = 1
+	d.RequiredBootloaderABI = 2
 	d.ReleaseChannel = ChannelDevelopment
 	d.MCUFamily = MCUFamilyESP32
 	d.MCUVariant = MCUVariantESP32D0WDV3
