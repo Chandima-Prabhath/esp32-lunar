@@ -204,8 +204,24 @@ for _ in range(bin_bytes[1]):
     off += length
 for name in (".data", ".iram"):
     section = by_name[name]
-    if segments.get(section["addr"]) != section_bytes(name):
-        raise SystemExit(f"ESP binary RAM segment does not match ELF {name}")
+    expected = section_bytes(name)
+    actual = segments.get(section["addr"])
+    if actual is None:
+        available = ", ".join(f"0x{address:08x}" for address in sorted(segments))
+        raise SystemExit(
+            f"ESP binary has no segment for ELF {name} at 0x{section['addr']:08x}; "
+            f"available segment addresses: {available}"
+        )
+    if actual != expected:
+        mismatch = next(
+            (index for index, (left, right) in enumerate(zip(expected, actual)) if left != right),
+            min(len(expected), len(actual)),
+        )
+        raise SystemExit(
+            f"ESP binary RAM segment does not match ELF {name}: "
+            f"ELF size={len(expected)}, image size={len(actual)}, "
+            f"first differing byte offset=0x{mismatch:x}"
+        )
 
 ram_image_size = v["_ram_image_size"]
 irom_offset = (ram_image_size & ~(page - 1)) + (v["_irom_start"] & (page - 1))
