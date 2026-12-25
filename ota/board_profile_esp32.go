@@ -30,5 +30,8 @@ const (
 	boardProfileStateRecordSize       = 32
 	boardProfileImageDescriptorOffset = 24
 	boardProfileImageDescriptorSize   = 128
-	boardProfileImagePrefixSize       = 152
+	boardProfileImagePrefixSize               = 152
+	boardProfileImageDescriptorCRCOffset      = 118
+	boardProfileImageDescriptorReservedOffset = 122
+	boardProfileImageDescriptorReservedSize   = 6
 )
