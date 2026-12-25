@@ -108,7 +108,7 @@ func validate(d Descriptor) error {
 		return ErrInvalid
 	}
 	for i := 0; i < 2; i++ {
-		if d.ImageSize[i] == 0 || d.ImageSize[i] > MaxImageSize {
+		if d.ImageSize[i] < ImagePrefixSize || d.ImageSize[i] > MaxImageSize {
 			return ErrInvalid
 		}
 	}
