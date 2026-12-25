@@ -152,7 +152,7 @@ func releaseV2(args []string) error {
 				return err
 			}
 		}
-		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\\n", *board, finalSize)
+		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\n", *board, finalSize)
 		return nil
 	}
 
