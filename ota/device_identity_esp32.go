@@ -10,16 +10,16 @@ import fwota "esp32-wifi/ota/v2"
 // own capacity and runtime detection implementation.
 func deviceIdentity(current uint32) fwota.DeviceIdentity {
 	var identity fwota.DeviceIdentity
-	fwota.EncodeID(identity.ProductID[:], "moonlamp")
-	fwota.EncodeID(identity.BoardID[:], "generic-esp32-devkit-30pin")
-	fwota.EncodeID(identity.FlashLayoutID[:], "lunar-esp32-ab-v1")
-	identity.HardwareRevision = 0 // Unknown development PCB revision.
-	identity.MCUFamily = fwota.MCUFamilyESP32
+	fwota.EncodeID(identity.ProductID[:], boardProfileProductID)
+	fwota.EncodeID(identity.BoardID[:], boardProfileBoardID)
+	fwota.EncodeID(identity.FlashLayoutID[:], boardProfileFlashLayoutID)
+	identity.HardwareRevision = boardProfileHardwareRevision
+	identity.MCUFamily = uint8(boardProfileMCUFamily)
 	identity.MCUVariant = detectedMCUVariant()
 	identity.MCURevision = detectedMCURevision()
-	identity.FlashCapacityBytes = 4 * 1024 * 1024
-	identity.BootloaderABI = 1
-	identity.ReleaseChannel = fwota.ChannelDevelopment
+	identity.FlashCapacityBytes = boardProfileFlashCapacityBytes
+	identity.BootloaderABI = boardProfileBootloaderABI
+	identity.ReleaseChannel = fwota.Channel(boardProfileReleaseChannel)
 	identity.CurrentFirmwareVersion = current
 	return identity
 }
