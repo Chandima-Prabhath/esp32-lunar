@@ -102,12 +102,19 @@ func Start() {
 // that it works, at the least that it can reach the update server.
 func Confirm() error {
 	s, _ := readState()
-	if s.state != stateTrying {
+	if s.state != stateTrying && s.state != statePending {
 		return nil
 	}
+	running, ok := runningSlot()
+	if !ok {
+		return errors.New("cannot determine running slot; refusing OTA confirmation")
+	}
+	if s.state == statePending && running == s.active {
+		return errors.New("bootloader did not enter trying state; refusing OTA confirmation")
+	}
 	s.state = stateConfirmed
-	if running, ok := runningSlot(); ok && running != s.active {
-		// The bootloader could not load the new image and fell back.
+	if running != s.active {
+		// The bootloader could not load the candidate and fell back.
 		s.active, s.rejected = running, s.pending
 	}
 	if err := writeState(s); err != nil {
@@ -117,7 +124,11 @@ func Confirm() error {
 	esp.TIMG1.WDTWPROTECT.Set(0x50D83AA1)
 	esp.TIMG1.WDTCONFIG0.Set(0)
 	esp.TIMG1.WDTWPROTECT.Set(0)
-	println("ota: new firmware confirmed")
+	if s.rejected == s.pending && s.pending != 0 {
+		println("ota: fallback confirmed; rejected version", s.rejected)
+	} else {
+		println("ota: new firmware confirmed")
+	}
 	return nil
 }
 
