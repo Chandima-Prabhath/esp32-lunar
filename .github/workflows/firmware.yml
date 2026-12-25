@@ -62,7 +62,7 @@ jobs:
       - name: Validate shell scripts
         run: |
           bash -n flash-esp32.sh build.sh bootloader/build.sh bootloader/build-esp32s3.sh
-          sh -n tools/emulator/run-esp32.sh
+          sh -n tools/emulator/run-esp32.sh tools/emulator/run-esp32s3.sh
           python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py tools/esp32s3/prepare_target.py tools/esp32s3/inspect_elf.py tools/esp32s3/inspect_bootloader_elf.py
           python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
           python3 -m unittest discover -s tools/esp32s3 -p 'test_inspect_bootloader_elf.py' -v
@@ -279,6 +279,14 @@ jobs:
         env:
           ESPTOOL: ${{ runner.temp }}/bin/esptool
         run: sh tools/emulator/run-esp32.sh
+      - name: Emulate ESP32-S3 ROM, bootloader, and TinyGo application
+        if: github.ref != 'refs/heads/main' || vars.OTA_RELEASE_PROFILE == ''
+        env:
+          ESPTOOL: ${{ runner.temp }}/bin/esptool
+          S3_FIXTURE_DIR: ${{ runner.temp }}/esp32s3-fixture
+          S3_PACKAGE_DIR: ${{ runner.temp }}/esp32s3-package
+          S3_EMULATOR_OUT_DIR: ${{ runner.temp }}/esp32s3-emulator
+        run: sh tools/emulator/run-esp32s3.sh
       - name: Sign and publish development OTA v2 (manual opt-in)
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.publish_development == true
         env:

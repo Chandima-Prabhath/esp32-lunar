@@ -35,6 +35,7 @@ var flashAPIFixture = exerciseFlashAPI
 func main() {
 	result = consumeFlashData()
 	runtime.KeepAlive(flashAPIFixture)
+	println("ESP32-S3 TinyGo application reached main")
 	for {
 	}
 }
