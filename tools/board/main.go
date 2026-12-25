@@ -356,6 +356,10 @@ func validate(args []string) error {
 	return nil
 }
 
+func validSlug(value string) bool {
+	return regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`).MatchString(value)
+}
+
 func importProfiles(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	reportPath := fs.String("report", "", "discovery JSON report")
@@ -372,8 +376,13 @@ func importProfiles(args []string) error {
 	if *reportPath == "" || *boardID == "" {
 		return errors.New("--report and --board-id are required")
 	}
-	if strings.ContainsAny(*boardID, "/\\") || strings.TrimSpace(*boardID) != *boardID {
-		return errors.New("--board-id must be a simple profile identifier")
+	if !validSlug(*boardID) {
+		return errors.New("--board-id must be a lowercase kebab-case identifier")
+	}
+	for name, value := range map[string]string{"--board-family": *boardFamily, "--tinygo-target": *target, "--flash-layout-id": *layout} {
+		if value != "" && value != "unknown" && !validSlug(value) {
+			return fmt.Errorf("%s must be a lowercase kebab-case identifier", name)
+		}
 	}
 	if *pins < 0 {
 		return errors.New("--connector-pins cannot be negative")
@@ -384,6 +393,9 @@ func importProfiles(args []string) error {
 	}
 	mcuID := strings.ToLower(strings.ReplaceAll(r.Device.ChipVariant, "_", "-"))
 	mcuID = strings.ReplaceAll(mcuID, " ", "-")
+	if !validSlug(mcuID) {
+		return fmt.Errorf("unsupported MCU identifier %q from esptool", r.Device.ChipVariant)
+	}
 	mcuDir := filepath.Join(*outDir, "mcu")
 	boardDir := filepath.Join(*outDir, "boards", *boardID)
 	if err := os.MkdirAll(mcuDir, 0o755); err != nil {
@@ -393,6 +405,12 @@ func importProfiles(args []string) error {
 		return err
 	}
 
+	crystalMHz := "unknown"
+	crystalConfidence := "unknown"
+	if r.Device.CrystalMHz > 0 {
+		crystalMHz = strconv.Itoa(r.Device.CrystalMHz)
+		crystalConfidence = "observed_by_esptool"
+	}
 	mcuYAML := fmt.Sprintf(`schema_version: 1
 profile:
   id: %s
@@ -407,7 +425,7 @@ mcu:
 profile:
   id: %s
   status: candidate
-  generated_from_report: %s
+  generated_from_report: %q
 product:
   id: moonlamp
 board:
@@ -419,8 +437,8 @@ board:
   schematic_verified: false
 mcu_profile: ../../mcu/%s.yaml
 module:
-  crystal_frequency_mhz: %d
-  crystal_confidence: observed_by_esptool
+  crystal_frequency_mhz: %s
+  crystal_confidence: %s
 flash:
   manufacturer_id: "%s"
   device_id: "%s"
@@ -437,7 +455,7 @@ unverified:
   - voltage_regulator
   - power_input_limits
 `, *boardID, filepath.Base(*reportPath), *boardFamily, *pins, mcuID,
-		r.Device.CrystalMHz, r.Flash.ManufacturerID, r.Flash.DeviceID,
+		crystalMHz, crystalConfidence, r.Flash.ManufacturerID, r.Flash.DeviceID,
 		r.Flash.CapacityBytes, r.Flash.Voltage, *target, *layout, *abi)
 
 	mcuPath := filepath.Join(mcuDir, mcuID+".yaml")
