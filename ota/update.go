@@ -6,13 +6,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"device/esp"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"machine"
 	"machine/watchdog"
 	"time"
+
+	fwota "esp32-wifi/ota/v2"
 )
 
 // How long a freshly installed image has to call Confirm.
@@ -131,96 +132,152 @@ func Check(fetch Fetcher, current uint32) error {
 	if publicKey == [32]byte{} {
 		return errors.New("no update key built in: run 'go run ./tools/ota keygen'")
 	}
-	println("OTA: fetching signed metadata in one request")
-	var bundle [2 + 256 + 128]byte
-	bundleLen, err := fetchSmall(fetch, "latest/metadata.bin", bundle[:])
+
+	println("OTA: fetching OTA v2 metadata")
+	var metadata [fwota.MetadataSize]byte
+	metadataLen, err := fetchSmall(fetch, "latest/metadata.bin", metadata[:])
 	if err != nil {
 		return err
 	}
-	rawManifest, sigText, err := splitMetadataBundle(bundle[:bundleLen])
+	if metadataLen != fwota.MetadataSize {
+		return fwota.ErrMalformed
+	}
+	release, signature, err := fwota.ParseMetadata(metadata[:])
 	if err != nil {
 		return err
 	}
-	println("OTA: verifying signature")
-	var sig [64]byte
-	if _, err := hex.Decode(sig[:], sigText); err != nil ||
-		!verifyManifestSignature(&publicKey, rawManifest, &sig) {
-		return errors.New("manifest signature is not valid")
-	}
-	m, err := parseManifest(rawManifest)
+	payload, err := fwota.SigningPayload(release)
 	if err != nil {
 		return err
 	}
-	// A new image must confirm itself before it may replace the other slot,
-	// which is still the fallback.
+	println("OTA: verifying release signature")
+	if !verifyManifestSignature(&publicKey, payload[:], &signature) {
+		return errors.New("OTA v2 release signature is not valid")
+	}
+
+	// A trial image that can fetch and authenticate signed release metadata has
+	// passed its network-startup health check. Confirm it before considering a
+	// subsequent update, preserving the current confirmed slot as fallback.
 	if err := Confirm(); err != nil {
 		return err
 	}
-	s, _ := readState()
-	if m.version <= current || m.version == s.rejected {
+	state, _ := readState()
+	if release.FirmwareVersion == state.rejected {
 		return nil
 	}
-	return install(fetch, m, running^1, s)
+	identity := deviceIdentity(current)
+	if err := fwota.CheckCompatibility(release, identity); err != nil {
+		if errors.Is(err, fwota.ErrNotNewer) {
+			return nil
+		}
+		return err
+	}
+	return installV2(fetch, release, running^1, state)
 }
 
-func install(fetch Fetcher, m manifest, slot uint32, s bootState) error {
+type slotFlashReader struct {
+	base uint32
+}
+
+func (r slotFlashReader) ReadAt(p []byte, offset int64) (int, error) {
+	if offset < 0 || uint64(offset) > uint64(slotSize) ||
+		uint64(len(p)) > uint64(slotSize)-uint64(offset) {
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if err := flashRead(r.base+uint32(offset), p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func installV2(fetch Fetcher, release fwota.Descriptor, slot uint32, state bootState) error {
+	if slot > 1 {
+		return errors.New("invalid OTA target slot")
+	}
 	base, name := uint32(slotA), "a"
 	if slot == 1 {
 		base, name = slotB, "b"
 	}
-	size := m.size[slot]
-	fmt.Printf("ota: installing version %d (%d bytes) into slot %s\n", m.version, size, name)
+	size := release.ImageSize[slot]
+	if size == 0 || size > slotSize {
+		return errors.New("signed image size exceeds OTA slot")
+	}
+	fmt.Printf("ota: installing OTA v2 version %d (%d bytes) into slot %s\n",
+		release.FirmwareVersion, size, name)
 
-	// Erase everything before downloading: an erase stalls the whole chip for
-	// tens of milliseconds, which Wi-Fi traffic does not like.
-	for off := uint32(0); off < size; off += sectorSize {
-		if err := flashErase(base + off); err != nil {
+	// Erase only the inactive slot, and only after signature and compatibility
+	// validation have completed.
+	for offset := uint32(0); offset < size; offset += sectorSize {
+		if err := flashErase(base + offset); err != nil {
 			return err
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	r, err := fetch(fmt.Sprintf("v%d/app-%s.bin", m.version, name))
+	response, err := fetch(fmt.Sprintf("v%d/app-%s.bin", release.FirmwareVersion, name))
 	if err != nil {
 		return err
 	}
-	defer r.Close()
-	// Reuse the flash driver's aligned 4 KiB staging buffer for network input
-	// and flash readback; allocating a second sector-sized buffer is wasteful.
-	chunk := buffer()
-	for off := uint32(0); off < size; {
-		n := int(min(size-off, sectorSize))
-		if _, err := io.ReadFull(r, chunk[:n]); err != nil {
-			return fmt.Errorf("download stopped at %d: %w", off, err)
+	closed := false
+	defer func() {
+		if !closed {
+			_ = response.Close()
 		}
-		if err := flashWrite(base+off, chunk[:n]); err != nil {
+	}()
+	chunk := buffer()
+	for offset := uint32(0); offset < size; {
+		n := int(min(size-offset, sectorSize))
+		if _, err := io.ReadFull(response, chunk[:n]); err != nil {
+			return fmt.Errorf("download stopped at %d: %w", offset, err)
+		}
+		if err := flashWrite(base+offset, chunk[:n]); err != nil {
 			return err
 		}
-		off += uint32(n)
+		offset += uint32(n)
 	}
-	if err := r.Close(); err != nil {
+	var extra [1]byte
+	if n, readErr := response.Read(extra[:]); n != 0 || readErr != io.EOF {
+		if readErr != nil && readErr != io.EOF {
+			return readErr
+		}
+		return errors.New("OTA image has trailing data beyond its signed length")
+	}
+	if err := response.Close(); err != nil {
 		return err
 	}
+	closed = true
 
-	// Hash what is really in flash, not what arrived over the network.
-	h := sha256.New()
-	for off := uint32(0); off < size; off += sectorSize {
-		n := min(size-off, sectorSize)
-		if err := flashRead(base+off, chunk[:n]); err != nil {
+	// Hash the bytes read back from flash, not the network stream.
+	hash := sha256.New()
+	for offset := uint32(0); offset < size; offset += sectorSize {
+		n := min(size-offset, sectorSize)
+		if err := flashRead(base+offset, chunk[:n]); err != nil {
 			return err
 		}
-		h.Write(chunk[:n])
+		_, _ = hash.Write(chunk[:n])
 	}
 	var digest [sha256.Size]byte
-	if !bytes.Equal(h.Sum(digest[:0]), m.sum[slot][:]) {
-		return errors.New("downloaded image does not match the signed hash")
+	hash.Sum(digest[:0])
+	if !bytes.Equal(digest[:], release.ImageSHA256[slot][:]) {
+		return errors.New("installed image does not match the signed SHA-256")
 	}
 
-	s.active, s.state, s.pending = slot, statePending, m.version
-	if err := writeState(s); err != nil {
+	imageDescriptor, err := fwota.ValidateESP32Image(slotFlashReader{base: base}, size)
+	if err != nil {
 		return err
 	}
-	println("ota: installed, restarting")
+	if err := fwota.MatchImageDescriptor(release, imageDescriptor, slot); err != nil {
+		return err
+	}
+
+	state.active, state.state, state.pending = slot, statePending, release.FirmwareVersion
+	if err := writeState(state); err != nil {
+		return err
+	}
+	println("ota: OTA v2 image installed and validated; restarting")
 	time.Sleep(200 * time.Millisecond)
 	machine.CPUReset()
 	return nil
