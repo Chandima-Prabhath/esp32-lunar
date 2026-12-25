@@ -68,7 +68,7 @@ func releaseV2(args []string) error {
 		return err
 	}
 	relocated := [2][]byte{}
-	for slot := range []uint32{slotA, slotB} {
+	for slot, target := range []uint32{slotA, slotB} {
 		relocated[slot], err = relocate(image, dromSym, target)
 		if err != nil {
 			return err
@@ -98,7 +98,7 @@ func releaseV2(args []string) error {
 	descriptor.MinimumFlashBytes = uint32(*flashBytes)
 	descriptor.ImageSize = [2]uint32{finalSize, finalSize}
 
-	for slot, target := range []uint32{slotA, slotB} {
+	for slot := range []uint32{slotA, slotB} {
 		imageDescriptor := fwota.ImageDescriptor{
 			FirmwareVersion: descriptor.FirmwareVersion,
 			HardwareRevisionMin: descriptor.HardwareRevisionMin,
