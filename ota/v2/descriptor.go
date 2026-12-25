@@ -38,6 +38,7 @@ const (
 	MCUFamilyESP32S3 uint8 = 2
 
 	MCUVariantESP32D0WDV3 uint16 = 1
+	MCUVariantESP32S3 uint16 = 1
 	MCUVariantESP32S3R8 uint16 = 2
 )
 
@@ -48,7 +49,7 @@ func validMCUIdentity(family uint8, variant uint16) bool {
 	case MCUFamilyESP32:
 		return variant == MCUVariantESP32D0WDV3
 	case MCUFamilyESP32S3:
-		return variant == MCUVariantESP32S3R8
+		return variant == MCUVariantESP32S3 || variant == MCUVariantESP32S3R8
 	default:
 		return false
 	}

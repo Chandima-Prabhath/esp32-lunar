@@ -1,5 +1,6 @@
 #include "../../layout.h"
 #include "../../core/platform.h"
+#include "identity.h"
 
 #if DEVICE_MCU_PLATFORM != 2u
 #error "ESP32-S3 platform backend selected for a different MCU platform"
@@ -34,33 +35,15 @@ static int in_range(uint32_t address, uint32_t length, uint32_t low, uint32_t hi
 }
 
 static uint32_t chip_revision(void) {
-    uint32_t word3 = REG(EFUSE_BLOCK1_WORD3);
-    uint32_t word5 = REG(EFUSE_BLOCK1_WORD5);
-    uint32_t blk_word4 = REG(EFUSE_BLOCK2_WORD4);
-
-    uint32_t minor_raw = (((word5 >> 23) & 1u) << 3) | ((word3 >> 18) & 7u);
-    uint32_t blk_minor = (word3 >> 24) & 7u;
-    uint32_t blk_major = blk_word4 & 3u;
-
-    /* ESP-IDF/esptool ECO0 compatibility rule. */
-    if ((minor_raw & 7u) == 0u && blk_major == 1u && blk_minor == 1u)
-        return 0u;
-
-    return (((word5 >> 24) & 3u) * 100u) + minor_raw;
+    return s3_detect_mcu_revision(REG(EFUSE_BLOCK1_WORD3),
+                                  REG(EFUSE_BLOCK1_WORD5),
+                                  REG(EFUSE_BLOCK2_WORD4));
 }
 
 static uint32_t chip_variant(void) {
-    uint32_t word3 = REG(EFUSE_BLOCK1_WORD3);
-    uint32_t word4 = REG(EFUSE_BLOCK1_WORD4);
-    uint32_t word5 = REG(EFUSE_BLOCK1_WORD5);
-    uint32_t package = (word3 >> 21) & 7u;
-    uint32_t psram_cap = (((word5 >> 19) & 1u) << 2) | ((word4 >> 3) & 3u);
-
-    /* Package 0 is S3 QFN56; embedded PSRAM capability 1 means 8 MB.
-     * Together these identify the ESP32-S3R8 package used by N16R8 modules.
-     * Unknown package/capacity combinations deliberately fail closed.
-     */
-    return (package == 0u && psram_cap == 1u) ? 2u : 0u;
+    return s3_detect_mcu_variant(REG(EFUSE_BLOCK1_WORD3),
+                                 REG(EFUSE_BLOCK1_WORD4),
+                                 REG(EFUSE_BLOCK1_WORD5));
 }
 
 static void disable_boot_watchdogs(void) {

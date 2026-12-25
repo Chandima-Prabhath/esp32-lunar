@@ -1,12 +1,12 @@
 schema_version: 1
 
-# Candidate silicon profile for the ESP32-S3-WROOM-1-N16R8 module.
+# Silicon profile for the ESP32-S3R8 chip variant with in-package octal PSRAM.
 # Exact silicon revision and eFuse identity remain pending physical discovery.
 profile:
   id: esp32-s3r8
   status: candidate
   evidence:
-    source: Espressif ESP32-S3 series datasheet and ESP32-S3-WROOM-1 module specification
+    source: Espressif ESP32-S3 series datasheet and chip packaging specification
     revision_detection: pending_physical_discovery
 
 mcu:
@@ -29,9 +29,9 @@ capabilities:
 
 limitations:
   - >-
-    This profile is based on the ESP32-S3R8 variant specified for the
-    ESP32-S3-WROOM-1-N16R8 module. Confirm the actual chip marking and runtime
-    identity when the physical development board is available.
+    This profile represents the silicon package variant with 8 MB of
+    in-package octal PSRAM. It is distinct from modules whose N16R8 suffix
+    describes off-package memory assembled on the module.
   - >-
     External flash capacity, crystal configuration, PCB wiring, regulator,
     USB interface, and per-device eFuse/security state are not MCU properties.

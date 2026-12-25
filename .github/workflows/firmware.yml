@@ -75,6 +75,9 @@ jobs:
             bootloader/tests/test_image_descriptor.c bootloader/core/image_descriptor.c \
             -o "$RUNNER_TEMP/test-image-descriptor"
           "$RUNNER_TEMP/test-image-descriptor"
+          cc -std=c11 -Wall -Wextra -Werror \
+            bootloader/tests/test_esp32s3_identity.c -o "$RUNNER_TEMP/test-esp32s3-identity"
+          "$RUNNER_TEMP/test-esp32s3-identity"
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...

@@ -85,9 +85,13 @@ func (p Profile) Validate() error {
 			return errors.New("classic ESP32 platform requires the ESP32-D0WD-V3 MCU identity")
 		}
 	case "esp32s3":
-		if p.MCUFamily != "esp32s3" || p.MCUFamilyID != 2 ||
-			p.MCUVariant != "esp32-s3r8" || p.MCUVariantID != 2 {
-			return errors.New("ESP32-S3 platform requires the ESP32-S3R8 MCU identity")
+		if p.MCUFamily != "esp32s3" || p.MCUFamilyID != 2 {
+			return errors.New("ESP32-S3 platform requires the ESP32-S3 MCU family")
+		}
+		validVariant := (p.MCUVariant == "esp32-s3" && p.MCUVariantID == 1) ||
+			(p.MCUVariant == "esp32-s3r8" && p.MCUVariantID == 2)
+		if !validVariant {
+			return errors.New("ESP32-S3 platform requires a recognized silicon package variant")
 		}
 	default:
 		return errors.New("platform must be esp32 or esp32s3")

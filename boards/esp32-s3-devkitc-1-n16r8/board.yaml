@@ -20,7 +20,7 @@ board:
   pcb_revision: unknown
   schematic_verified: false
 
-mcu_profile: ../../mcu/esp32-s3r8.yaml
+mcu_profile: ../../mcu/esp32-s3.yaml
 
 module:
   model: ESP32-S3-WROOM-1-N16R8
@@ -36,7 +36,8 @@ flash:
 psram:
   capacity_bytes: 8388608
   interface: octal_spi
-  evidence: in_package_ESP32-S3R8_module_specification
+  evidence: ESP32-S3-WROOM-1-N16R8_module_memory_configuration
+  placement: off_package_relative_to_SoC
   physical_bringup: pending
 
 firmware:
