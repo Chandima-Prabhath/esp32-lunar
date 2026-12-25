@@ -2,7 +2,7 @@
 // The candidate image is fully checked before any segment is copied to RAM.
 #include <stdint.h>
 #include "../layout.h"
-#include "core/platform.h"
+#include "platform.h"
 
 // First pass: validate descriptor, all segment ranges, entry point, and the
 // ESP32 XOR checksum. This function does not copy a single segment to RAM.
