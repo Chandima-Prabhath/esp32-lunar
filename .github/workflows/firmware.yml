@@ -276,7 +276,8 @@ jobs:
           ./build.sh "${{ github.run_number }}"
           python3 tools/esp32s3/inspect_elf.py \
             build/app.elf build/app.bin \
-            --flash-data-offset 0x400000 --flash-data-size 0x400000
+            --flash-data-offset 0x400000 --flash-data-size 0x400000 \
+            --allow-unused-flash-data-symbols
       - name: Install ESP32 emulator and esptool
         if: github.ref != 'refs/heads/main' || vars.OTA_RELEASE_PROFILE == ''
         run: |

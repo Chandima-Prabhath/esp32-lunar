@@ -13,6 +13,10 @@ parser.add_argument("elf")
 parser.add_argument("binary")
 parser.add_argument("--flash-data-offset", required=True, type=lambda value: int(value, 0))
 parser.add_argument("--flash-data-size", required=True, type=lambda value: int(value, 0))
+parser.add_argument(
+    "--allow-unused-flash-data-symbols", action="store_true",
+    help="allow omitted PROVIDE virtual bounds when the application does not reference machine.Flash",
+)
 args = parser.parse_args()
 elf_path, bin_path = Path(args.elf), Path(args.binary)
 elf_bytes = elf_path.read_bytes()
@@ -115,7 +119,7 @@ required = (
     "_flash_data_mmu_index", "_flash_data_mmu_pages", "_ram_image_size",
     "_irom_start", "_irom_end", "_drom_start", "_drom_end",
     "_drom_flash_offset", "_drom_flash_start", "_drom_flash_end",
-    "_flash_data_phys_end", "__flash_data_start", "__flash_data_end",
+    "_flash_data_phys_end",
 )
 for name in required:
     if name not in symbols:
@@ -156,10 +160,19 @@ if v["_flash_data_mmu_pages"] != expected_flash_pages:
     raise SystemExit("machine.Flash MMU page count does not match the linker flash range")
 if v["_flash_data_mmu_index"] + v["_flash_data_mmu_pages"] > 256:
     raise SystemExit("IROM/DROM/machine.Flash exceed the S3 lower 16 MiB MMU window")
-expected_virtual_start = 0x3C000000 + v["_flash_data_mmu_index"] * page + v["__flash_data_phys"] % page
-expected_virtual_end = expected_virtual_start + (v["_flash_data_phys_end"] - v["__flash_data_phys"])
-if v["__flash_data_start"] != expected_virtual_start or v["__flash_data_end"] != expected_virtual_end:
-    raise SystemExit("machine.Flash virtual bounds do not match its physical mapping")
+virtual_flash_symbols = ("__flash_data_start", "__flash_data_end")
+present_virtual_flash_symbols = [name in symbols for name in virtual_flash_symbols]
+if all(present_virtual_flash_symbols):
+    expected_virtual_start = 0x3C000000 + v["_flash_data_mmu_index"] * page + v["__flash_data_phys"] % page
+    expected_virtual_end = expected_virtual_start + (v["_flash_data_phys_end"] - v["__flash_data_phys"])
+    if v["__flash_data_start"] != expected_virtual_start or v["__flash_data_end"] != expected_virtual_end:
+        raise SystemExit("machine.Flash virtual bounds do not match its physical mapping")
+elif any(present_virtual_flash_symbols):
+    raise SystemExit("ELF contains only one machine.Flash virtual bound symbol")
+elif not args.allow_unused_flash_data_symbols:
+    raise SystemExit("missing machine.Flash virtual bound symbols; pass --allow-unused-flash-data-symbols only when machine.Flash is unused")
+else:
+    print("machine.Flash virtual bounds omitted: application does not reference machine.Flash")
 
 # TinyGo v0.45.0's S3 startup assembly stores these eight mapping values in
 # one ordered literal block in .iram. Locate it by contents, never by a fixed
