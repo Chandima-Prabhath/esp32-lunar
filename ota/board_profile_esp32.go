@@ -1,3 +1,5 @@
+//go:build esp32
+
 // Code generated from firmware-profile.json; DO NOT EDIT.
 package ota
 

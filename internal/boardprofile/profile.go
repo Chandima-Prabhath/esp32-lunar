@@ -157,7 +157,9 @@ func (p Profile) GoSource() []byte {
 	if p.ReleaseChannel == "stable" {
 		channel = "1"
 	}
-	source := []byte(fmt.Sprintf(`// Code generated from firmware-profile.json; DO NOT EDIT.
+	source := []byte(fmt.Sprintf(`//go:build %s
+
+// Code generated from firmware-profile.json; DO NOT EDIT.
 package ota
 
 const (
@@ -195,7 +197,7 @@ const (
 	boardProfileImageDescriptorReservedOffset = 122
 	boardProfileImageDescriptorReservedSize = 6
 )
-`, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
+`, p.Platform, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,

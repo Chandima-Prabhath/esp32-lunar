@@ -30,7 +30,7 @@ func generateProfile(args []string) error {
 		if profile.Platform == "esp32" {
 			*goOut = "ota/board_profile_esp32.go"
 		} else {
-			*goOut = filepath.Join("build", "generated", profile.Platform, "board_profile.go")
+			*goOut = filepath.Join("ota", "board_profile_"+profile.Platform+".go")
 		}
 	}
 	if *cOut == "" {

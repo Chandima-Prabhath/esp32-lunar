@@ -227,3 +227,8 @@ The current classic ESP32 board is working. Until the new architecture passes it
 ## 8. Development OTA publishing is opt-in
 
 A push to `dev` runs build, test, and emulator validation only. It must not create a versioned GitHub prerelease or update the mutable development OTA feed automatically. Publishing a development OTA release is a separate, explicit `workflow_dispatch` action with the `publish_development` input enabled. This keeps routine implementation commits and CI runs from producing release artifacts or tags. Stable publishing remains separately gated by the production release settings on `main`.
+
+
+## 9. Generated application identities are target-scoped
+
+The board-profile generator writes one Go identity source per MCU platform under `ota/` (for example, `board_profile_esp32.go` and `board_profile_esp32s3.go`). Each generated source carries the matching TinyGo build constraint. This prevents two profiles from defining the same identity constants in one application build and prevents an ESP32-S3 build from accidentally consuming the classic ESP32 profile. Generated C headers remain in their matching bootloader platform directories.

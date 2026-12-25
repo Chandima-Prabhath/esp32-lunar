@@ -45,6 +45,9 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	}
 	goSource := string(p.GoSource())
 	cHeader := string(p.CHeader())
+	if !strings.HasPrefix(goSource, "//go:build esp32\\n\\n") {
+		t.Fatal("classic ESP32 generated source has no platform build constraint")
+	}
 	for _, want := range []string{
 		"boardProfileBoardID",
 		"boardProfilePlatform",
@@ -104,7 +107,8 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatalf("candidate S3 profile rejected: %v", err)
 	}
-	if (!strings.Contains(string(p.GoSource()), "boardProfilePlatform") || !strings.Contains(string(p.GoSource()), `"esp32s3"`)) ||
+	if (!strings.HasPrefix(string(p.GoSource()), "//go:build esp32s3\\n\\n") ||
+		!strings.Contains(string(p.GoSource()), "boardProfilePlatform") || !strings.Contains(string(p.GoSource()), `"esp32s3"`)) ||
 		!strings.Contains(string(p.CHeader()), "#define DEVICE_MCU_PLATFORM 2u") ||
 		!strings.Contains(string(p.ShellEnv()), "MCU_PLATFORM=esp32s3") {
 		t.Fatal("generated artifacts do not select the ESP32-S3 platform")
