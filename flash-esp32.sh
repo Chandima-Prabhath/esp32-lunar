@@ -17,7 +17,7 @@ export ESPTOOL_FLASH_SIZE BOOTLOADER_OFFSET BOOT_STATE_OFFSET
 ./bootloader/build.sh
 go run ./tools/ota release-v2 \
     -unsigned \
-    -bin build/app.bin -elf build/app.elf -version "$VERSION" \
+    -bin build/app.bin -elf build/app.elf -version "$VERSION" -expected-channel development \
     -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
     -o build/dist-v2
 
