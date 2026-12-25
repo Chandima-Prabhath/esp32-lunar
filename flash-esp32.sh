@@ -15,7 +15,11 @@ if [ ! -f "$PROFILE" ]; then
 fi
 go run ./tools/board generate -profile "$PROFILE"
 . "$(dirname "$PROFILE")/flash-layout.env"
-export ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
+if [ "$MCU_PLATFORM" != "esp32" ]; then
+    echo "MCU platform $MCU_PLATFORM is not supported by flash-esp32.sh yet" >&2
+    exit 1
+fi
+export MCU_PLATFORM ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
 ./build.sh "$VERSION"
 if command -v xtensa-esp32-elf-gcc >/dev/null 2>&1; then
     sh ./bootloader/build.sh
