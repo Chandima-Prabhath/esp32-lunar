@@ -62,3 +62,33 @@ func mustJSON(t *testing.T, v any) []byte {
 	if err != nil { t.Fatal(err) }
 	return b
 }
+
+func TestImportProfilesKeepsCrystalAsObservation(t *testing.T) {
+	root := t.TempDir()
+	reportPath := filepath.Join(root, "report.json")
+	report := DiscoveryReport{
+		SchemaVersion: reportSchemaVersion,
+		Device: Device{ChipVariant: "ESP32-D0WD-V3", SiliconRevision: "3.1", CrystalMHz: 40},
+		Flash: Flash{ManufacturerID: "0x68", DeviceID: "0x4016", CapacityBytes: 4 * 1024 * 1024, Voltage: "3.3V"},
+	}
+	data, err := json.Marshal(report)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(reportPath, data, 0600); err != nil { t.Fatal(err) }
+
+	outDir := filepath.Join(root, "generated")
+	if err := importProfiles([]string{"--report", reportPath, "--board-id", "generic-esp32-devkit-30pin", "--out-dir", outDir}); err != nil { t.Fatal(err) }
+
+	boardPath := filepath.Join(outDir, "boards", "generic-esp32-devkit-30pin", "board.yaml")
+	boardData, err := os.ReadFile(boardPath)
+	if err != nil { t.Fatal(err) }
+	boardYAML := string(boardData)
+	if !strings.Contains(boardYAML, "crystal_frequency_estimate_mhz: 40") {
+		t.Fatalf("expected crystal estimate observation in generated board profile:\\n%s", boardYAML)
+	}
+	if strings.Contains(boardYAML, "crystal_frequency_mhz:") || strings.Contains(boardYAML, "crystal_confidence:") {
+		t.Fatalf("esptool estimate must not become module configuration:\\n%s", boardYAML)
+	}
+	if !strings.Contains(boardYAML, "unverified:\\n  - module_crystal_frequency") {
+		t.Fatalf("expected physical crystal frequency to remain unverified:\\n%s", boardYAML)
+	}
+}
