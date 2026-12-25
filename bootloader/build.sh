@@ -5,9 +5,12 @@ set -e
 cd "$(dirname "$0")"
 CC="${CC:-xtensa-esp32-elf-gcc}"
 ESPTOOL="${ESPTOOL:-esptool}"
-FLASH_SIZE="${ESPTOOL_FLASH_SIZE:-4MB}"
-BOOT_OFFSET="${BOOTLOADER_OFFSET:-4096}"
-STATE_OFFSET="${BOOT_STATE_OFFSET:-32768}"
+: "${ESPTOOL_FLASH_SIZE:?source the selected board flash-layout.env first}"
+: "${BOOTLOADER_OFFSET:?source the selected board flash-layout.env first}"
+: "${BOOT_STATE_OFFSET:?source the selected board flash-layout.env first}"
+FLASH_SIZE="$ESPTOOL_FLASH_SIZE"
+BOOT_OFFSET="$BOOTLOADER_OFFSET"
+STATE_OFFSET="$BOOT_STATE_OFFSET"
 tmp=$(mktemp -d)
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
