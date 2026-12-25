@@ -1,0 +1,88 @@
+package v2
+
+import (
+	"errors"
+	"testing"
+)
+
+func matchingDevice(t *testing.T, d Descriptor) DeviceIdentity {
+	t.Helper()
+	var device DeviceIdentity
+	device.ProductID = d.ProductID
+	device.BoardID = d.BoardID
+	device.HardwareRevision = 0
+	device.MCUFamily = d.MCUFamily
+	device.MCUVariant = d.MCUVariant
+	device.FlashCapacityBytes = d.MinimumFlashBytes
+	device.FlashLayoutID = d.FlashLayoutID
+	device.BootloaderABI = d.RequiredBootloaderABI
+	device.ReleaseChannel = d.ReleaseChannel
+	device.CurrentFirmwareVersion = d.FirmwareVersion - 1
+	return device
+}
+
+func TestCheckCompatibilityAcceptsExactDevelopmentTarget(t *testing.T) {
+	d := testDescriptor(t)
+	device := matchingDevice(t, d)
+	if err := CheckCompatibility(d, device); err != nil {
+		t.Fatalf("matching target rejected: %v", err)
+	}
+}
+
+func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
+	d := testDescriptor(t)
+	tests := []struct {
+		name string
+		mutate func(*DeviceIdentity)
+	}{
+		{"product", func(v *DeviceIdentity) { v.ProductID[0] ^= 1 }},
+		{"board", func(v *DeviceIdentity) { v.BoardID[0] ^= 1 }},
+		{"hardware below minimum", func(v *DeviceIdentity) { v.HardwareRevision = 1 }},
+		{"MCU family", func(v *DeviceIdentity) { v.MCUFamily++ }},
+		{"MCU variant", func(v *DeviceIdentity) { v.MCUVariant++ }},
+		{"insufficient flash", func(v *DeviceIdentity) { v.FlashCapacityBytes-- }},
+		{"flash layout", func(v *DeviceIdentity) { v.FlashLayoutID[0] ^= 1 }},
+		{"bootloader ABI", func(v *DeviceIdentity) { v.BootloaderABI++ }},
+		{"release channel", func(v *DeviceIdentity) { v.ReleaseChannel = ChannelStable }},
+		{"unknown hardware revision", func(v *DeviceIdentity) { v.HardwareRevision = 1 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			device := matchingDevice(t, d)
+			tt.mutate(&device)
+			if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+				t.Fatalf("got %v, want ErrIncompatible", err)
+			}
+		})
+	}
+}
+
+func TestCheckCompatibilityRequiresNewerFirmware(t *testing.T) {
+	d := testDescriptor(t)
+	device := matchingDevice(t, d)
+	device.CurrentFirmwareVersion = d.FirmwareVersion
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrNotNewer) {
+		t.Fatalf("equal version: got %v, want ErrNotNewer", err)
+	}
+	device.CurrentFirmwareVersion++
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrNotNewer) {
+		t.Fatalf("older version: got %v, want ErrNotNewer", err)
+	}
+}
+
+func TestCheckCompatibilityStableCannotTargetUnknownRevision(t *testing.T) {
+	d := testDescriptor(t)
+	d.ReleaseChannel = ChannelStable
+	device := matchingDevice(t, d)
+	device.ReleaseChannel = ChannelStable
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("stable release accepted unknown revision: %v", err)
+	}
+	d.HardwareRevisionMin = 1
+	d.HardwareRevisionMax = 3
+	device.HardwareRevision = 2
+	device.CurrentFirmwareVersion = d.FirmwareVersion - 1
+	if err := CheckCompatibility(d, device); err != nil {
+		t.Fatalf("valid stable target rejected: %v", err)
+	}
+}
