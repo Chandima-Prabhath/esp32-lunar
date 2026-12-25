@@ -20,11 +20,12 @@ const (
 )
 
 const (
-	stateMagic     = 0x31415453
-	stateConfirmed = 0
-	statePending   = 1
-	stateTrying    = 2
-	stateLen       = 32
+	stateMagic          = 0x3254534C
+	stateFormatVersion  = 2
+	stateConfirmed      = 0
+	statePending        = 1
+	stateTrying         = 2
+	stateLen            = 32
 )
 
 type bootState struct {
@@ -33,10 +34,15 @@ type bootState struct {
 
 func (s bootState) encode() [stateLen]byte {
 	var b [stateLen]byte
-	for i, v := range [...]uint32{stateMagic, s.seq, s.active, s.state, s.pending, s.rejected, 0} {
-		binary.LittleEndian.PutUint32(b[i*4:], v)
-	}
-	binary.LittleEndian.PutUint32(b[28:], crc32.ChecksumIEEE(b[:28]))
+	binary.LittleEndian.PutUint32(b[0:4], stateMagic)
+	binary.LittleEndian.PutUint16(b[4:6], stateFormatVersion)
+	binary.LittleEndian.PutUint16(b[6:8], stateLen)
+	binary.LittleEndian.PutUint32(b[8:12], s.seq)
+	b[12] = byte(s.active)
+	b[13] = byte(s.state)
+	binary.LittleEndian.PutUint32(b[16:20], s.pending)
+	binary.LittleEndian.PutUint32(b[20:24], s.rejected)
+	binary.LittleEndian.PutUint32(b[28:32], crc32.ChecksumIEEE(b[:28]))
 	return b
 }
 
@@ -53,14 +59,23 @@ func equalBytesString(b []byte, s string) bool {
 }
 
 func decodeState(b []byte) (bootState, bool) {
-	if len(b) < stateLen {
+	if len(b) != stateLen ||
+		binary.LittleEndian.Uint32(b[0:4]) != stateMagic ||
+		binary.LittleEndian.Uint16(b[4:6]) != stateFormatVersion ||
+		binary.LittleEndian.Uint16(b[6:8]) != stateLen ||
+		b[14] != 0 || b[15] != 0 ||
+		binary.LittleEndian.Uint32(b[24:28]) != 0 ||
+		binary.LittleEndian.Uint32(b[28:32]) != crc32.ChecksumIEEE(b[:28]) ||
+		b[12] > 1 || b[13] > stateTrying {
 		return bootState{}, false
 	}
-	u := func(i int) uint32 { return binary.LittleEndian.Uint32(b[i*4:]) }
-	if u(0) != stateMagic || u(7) != crc32.ChecksumIEEE(b[:28]) {
-		return bootState{}, false
-	}
-	return bootState{seq: u(1), active: u(2), state: u(3), pending: u(4), rejected: u(5)}, true
+	return bootState{
+		seq: binary.LittleEndian.Uint32(b[8:12]),
+		active: uint32(b[12]),
+		state: uint32(b[13]),
+		pending: binary.LittleEndian.Uint32(b[16:20]),
+		rejected: binary.LittleEndian.Uint32(b[20:24]),
+	}, true
 }
 
 // Config is stored in its own flash sector, so that no secrets are ever part of
