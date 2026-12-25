@@ -47,6 +47,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	cHeader := string(p.CHeader())
 	for _, want := range []string{
 		"boardProfileBoardID",
+		`boardProfilePlatform = "esp32"`,
 		`"generic-esp32-devkit-30pin"`,
 		"boardProfileMCURevisionMin",
 		"boardProfileReleaseChannel",
@@ -57,6 +58,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	}
 	for _, want := range []string{
 		`#define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"`,
+		"#define DEVICE_MCU_PLATFORM 1u",
 		"#define DEVICE_MCU_REVISION_MIN 301u",
 		"#define DEVICE_RELEASE_CHANNEL 2u",
 		"#define SLOT_A 69632u",
@@ -98,7 +100,9 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 	p.ESPToolFlashSize = "16MB"
 	p.FlashLayoutID = "lunar-esp32s3-candidate"
 	p.TinyGoTarget = "esp32s3-n16r8-devkit"
-	if err := p.Validate(); err != nil { t.Fatalf("candidate S3 profile rejected: %v", err) }
+	if err := p.Validate(); err != nil {
+		t.Fatalf("candidate S3 profile rejected: %v", err)
+	}
 	if !strings.Contains(string(p.GoSource()), `boardProfilePlatform = "esp32s3"`) ||
 		!strings.Contains(string(p.CHeader()), "#define DEVICE_MCU_PLATFORM 2u") ||
 		!strings.Contains(string(p.ShellEnv()), "MCU_PLATFORM=esp32s3") {
@@ -109,11 +113,16 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 func TestProfileRejectsPlatformAndMCUIdentityMismatch(t *testing.T) {
 	p := developmentProfile()
 	p.Platform = "esp32s3"
-	if err := p.Validate(); err == nil { t.Fatal("classic ESP32 identity accepted on ESP32-S3 platform") }
+	if err := p.Validate(); err == nil {
+		t.Fatal("classic ESP32 identity accepted on ESP32-S3 platform")
+	}
 	p = developmentProfile()
 	p.Platform = "unknown"
-	if err := p.Validate(); err == nil { t.Fatal("unknown platform accepted") }
+	if err := p.Validate(); err == nil {
+		t.Fatal("unknown platform accepted")
+	}
 }
+
 func TestStableProfileRequiresVerifiedProductionBoard(t *testing.T) {
 	p := developmentProfile()
 	p.ReleaseChannel = "stable"
