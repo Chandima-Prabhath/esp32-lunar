@@ -68,6 +68,7 @@ static struct boot_image_identity classic_identity(void) {
         .hardware_revision_max = 0,
         .mcu_family = 1,
         .mcu_variant = 1,
+        .detected_mcu_variant = 1,
         .mcu_revision = 301,
         .mcu_revision_min = 301,
         .mcu_revision_max = 301,
@@ -89,6 +90,7 @@ static struct boot_image_identity s3_identity(void) {
         .hardware_revision_max = 0,
         .mcu_family = 2,
         .mcu_variant = 2,
+        .detected_mcu_variant = 2,
         .mcu_revision = 0,
         .mcu_revision_min = 0,
         .mcu_revision_max = 0,
@@ -115,6 +117,9 @@ int main(void) {
     assert(boot_image_descriptor_validate(raw, &s3, 123, 0, &image_size));
     assert(image_size == 4096);
     assert(!boot_image_descriptor_validate(raw, &classic, 123, 0, &image_size));
+    s3.detected_mcu_variant = 1;
+    assert(!boot_image_descriptor_validate(raw, &s3, 123, 0, &image_size));
+    s3.detected_mcu_variant = 2;
 
     make_descriptor(raw, &classic, 1, 1);
     raw[122] = 1;
