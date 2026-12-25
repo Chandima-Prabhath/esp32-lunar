@@ -85,10 +85,10 @@ func (p Profile) Validate() error {
 		p.SlotBOffset%p.FlashSectorSizeBytes != 0 ||
 		p.SlotSizeBytes == 0 || p.SlotSizeBytes%p.FlashSectorSizeBytes != 0 ||
 		p.BootloaderOffset >= p.BootStateOffset ||
-		p.BootStateOffset+2*p.FlashSectorSizeBytes > p.ConfigOffset ||
-		p.ConfigOffset+p.FlashSectorSizeBytes > p.SlotAOffset ||
-		p.SlotAOffset+p.SlotSizeBytes > p.SlotBOffset ||
-		p.SlotBOffset+p.SlotSizeBytes > p.FlashCapacityBytes {
+		uint64(p.BootStateOffset)+2*uint64(p.FlashSectorSizeBytes) > uint64(p.ConfigOffset) ||
+		uint64(p.ConfigOffset)+uint64(p.FlashSectorSizeBytes) > uint64(p.SlotAOffset) ||
+		uint64(p.SlotAOffset)+uint64(p.SlotSizeBytes) > uint64(p.SlotBOffset) ||
+		uint64(p.SlotBOffset)+uint64(p.SlotSizeBytes) > uint64(p.FlashCapacityBytes) {
 		return errors.New("flash layout is unaligned, overlapping, or exceeds flash capacity")
 	}
 	switch p.ReleaseChannel {
