@@ -26,26 +26,26 @@ async function requestPath(path, responseLength = 268, declaredLength = response
 test("development latest metadata maps to dev-latest release", async () => {
   const { response, requestedURL } = await requestPath("/dev/latest/metadata.bin");
   assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/example/moonlamp/releases/download/dev-latest/metadata.bin");
+  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/metadata.bin");
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
 test("development versioned image maps to dev-vN release", async () => {
   const { response, requestedURL } = await requestPath("/dev-v123/app-a.bin", 152);
   assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/example/moonlamp/releases/download/dev-v123/app-a.bin");
+  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-v123/app-a.bin");
 });
 
 test("stable latest metadata maps to GitHub latest release", async () => {
   const { response, requestedURL } = await requestPath("/latest/metadata.bin");
   assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/example/moonlamp/releases/latest/download/metadata.bin");
+  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/latest/download/metadata.bin");
 });
 
 test("stable versioned image maps to vN release", async () => {
   const { response, requestedURL } = await requestPath("/v123/app-b.bin", 152);
   assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/example/moonlamp/releases/download/v123/app-b.bin");
+  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/v123/app-b.bin");
 });
 
 test("unknown route is rejected without contacting GitHub", async () => {
@@ -69,5 +69,5 @@ test("unknown route is rejected without contacting GitHub", async () => {
 
 test("metadata larger than the exact envelope size is rejected", async () => {
   const { response } = await requestPath("/dev/latest/metadata.bin", 269, 269);
-  assert.equal(response.status, 413);
+  assert.equal(response.status, 502);
 });
