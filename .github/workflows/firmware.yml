@@ -6,6 +6,12 @@ on:
     paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_development:
+        description: "Publish a signed development OTA release (normally leave disabled)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -155,8 +161,8 @@ jobs:
         env:
           ESPTOOL: ${{ runner.temp }}/bin/esptool
         run: sh tools/emulator/run-esp32.sh
-      - name: Sign and publish development OTA v2
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
+      - name: Sign and publish development OTA v2 (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.publish_development == true
         env:
           OTA_PRIVATE_KEY: ${{ secrets.OTA_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}

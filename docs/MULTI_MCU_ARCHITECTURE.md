@@ -222,3 +222,8 @@ The matrix must fail if a profile accidentally selects the wrong platform, compi
 ## 8. Safety rule for the existing prototype
 
 The current classic ESP32 board is working. Until the new architecture passes its own tests, keep its existing build, bootloader, flash layout, OTA channel, and physical workflow intact. Refactors must be incremental, test-gated, and reversible. Never use an S3 artifact on the classic ESP32 or vice versa.
+
+
+## 8. Development OTA publishing is opt-in
+
+A push to `dev` runs build, test, and emulator validation only. It must not create a versioned GitHub prerelease or update the mutable development OTA feed automatically. Publishing a development OTA release is a separate, explicit `workflow_dispatch` action with the `publish_development` input enabled. This keeps routine implementation commits and CI runs from producing release artifacts or tags. Stable publishing remains separately gated by the production release settings on `main`.
