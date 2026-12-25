@@ -98,7 +98,7 @@ A passing emulator test is necessary but not sufficient for board verification. 
 | Target | Board | MCU | Status |
 |---|---|---|---|
 | Existing | `generic-esp32-devkit-30pin` | ESP32-D0WD-V3 | Physically booted and OTA-tested |
-| New | `esp32-s3-devkitc-1-n16r8` | ESP32-S3 family / exact silicon variant to be confirmed from board and chip discovery | Candidate; physical validation pending; TinyGo target `esp32s3-n16r8-devkit` |
+| New | `esp32-s3-devkitc-1-n16r8` | ESP32-S3R8 (candidate from the module specification; physical chip identity/revision pending) | Candidate; physical validation pending; TinyGo target `esp32s3-n16r8-devkit` |
 
 The board name indicates the N16R8 configuration (16 MB flash and 8 MB octal PSRAM). The profile must still distinguish the board's published specification from physical discovery. Do not mark flash, PSRAM, crystal, revision, or peripheral details physically verified before the board is available.
 
