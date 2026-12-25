@@ -165,8 +165,8 @@ development board.
 After the production PCB, MCU, flash component, board revision, and bootloader
 profile have been verified, add a canonical `firmware-profile.json` for that
 exact board. Set its status to `verified` and its release channel to
-`stable`, then generate and commit the matching application and bootloader
-identity files:
+`stable`, then generate and commit the matching application, bootloader, and USB
+flash-layout files:
 
 ```sh
 go run ./tools/board generate \
