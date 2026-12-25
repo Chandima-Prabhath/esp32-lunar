@@ -7,12 +7,12 @@ import (
 )
 
 const (
-	ImageDescriptorOffset = 24
-	ImageDescriptorSize = 128
-	ImagePrefixSize = ImageDescriptorOffset + ImageDescriptorSize
-	ImageDescriptorCRCOffset = 118
-	ImageDescriptorReservedOffset = 122
-	ImageDescriptorReservedSize = 6
+	ImageDescriptorOffset               = 24
+	ImageDescriptorSize                 = 128
+	ImagePrefixSize                     = ImageDescriptorOffset + ImageDescriptorSize
+	ImageDescriptorCRCOffset            = 118
+	ImageDescriptorReservedOffset       = 122
+	ImageDescriptorReservedSize         = 6
 )
 
 var imageMagic = [8]byte{'L', 'U', 'N', 'A', 'R', 'I', 'M', 'G'}
