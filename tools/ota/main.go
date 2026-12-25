@@ -17,13 +17,6 @@ import (
 	"strings"
 )
 
-// Keep in step with bootloader/layout.h and ota/layout.go.
-const (
-	slotA    = 0x11000
-	slotB    = 0x201000
-	slotSize = 0x1E0000
-)
-
 func main() {
 	if len(os.Args) < 2 {
 		fail(errors.New("usage: ota keygen|config|release-v2 [flags]"))
@@ -100,7 +93,7 @@ func config(args []string) error {
 
 // relocate turns an image that TinyGo built for flash offset 0x1000 into one
 // that runs from the given slot.
-func relocate(image []byte, dromSym uint32, slot uint32) ([]byte, error) {
+func relocate(image []byte, dromSym uint32, slot, slotSize uint32) ([]byte, error) {
 	out := append([]byte(nil), image...)
 	if len(out) < 24 || out[0] != 0xE9 {
 		return nil, errors.New("not an ESP32 image")
@@ -142,7 +135,7 @@ func relocate(image []byte, dromSym uint32, slot uint32) ([]byte, error) {
 	out[end-1] = sum
 	hash := sha256.Sum256(out[:end])
 	copy(out[end:], hash[:])
-	if len(out) > slotSize {
+	if uint64(len(out)) > uint64(slotSize) {
 		return nil, fmt.Errorf("image is %d bytes, a slot holds %d", len(out), slotSize)
 	}
 	return out, nil
