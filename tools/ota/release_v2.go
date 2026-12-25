@@ -17,6 +17,13 @@ import (
 	fwota "esp32-wifi/ota/v2"
 )
 
+func validateReleasePlatform(profile boardprofile.Profile) error {
+	if profile.Platform != "esp32" {
+		return fmt.Errorf("OTA image packaging for MCU platform %q is not implemented yet", profile.Platform)
+	}
+	return nil
+}
+
 func releaseV2(args []string) error {
 	fs := flag.NewFlagSet("release-v2", flag.ContinueOnError)
 	bin := fs.String("bin", "", "TinyGo .bin output")
@@ -34,6 +41,9 @@ func releaseV2(args []string) error {
 	}
 	profile, err := boardprofile.Load(*profilePath)
 	if err != nil {
+		return err
+	}
+	if err := validateReleasePlatform(profile); err != nil {
 		return err
 	}
 	channel := fwota.ChannelDevelopment
