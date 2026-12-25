@@ -48,6 +48,20 @@ The script creates its merged flash image, eFuse fixture, and log under
 `build/`. It does not open a serial port, access a USB device, flash hardware,
 or burn physical eFuses.
 
+## Flash-mapped image layout invariant
+
+TinyGo's ESP32 startup maps DROM and IROM through 64 KiB flash-MMU pages. The
+OTA-v2 descriptor occupies 128 bytes immediately after the 24-byte ESP image
+header. Inserting it shifts the flash payloads, so the packager must also move
+the DROM payload to a new 64 KiB boundary, insert the matching gap after the
+RAM-image hash, and update `_drom_flash_addr`. IROM then follows DROM using
+TinyGo's page-count rule.
+
+The host regression test checks both A and B slot images: the embedded DROM
+pointer, the actual DROM and IROM payload offsets, the ESP image checksum, and
+the appended RAM-image SHA-256. The emulator then checks that the complete
+image boots through TinyGo `main()`.
+
 ## What emulation does not prove
 
 A pass is strong evidence that the ROM-to-application boot path, image layout,
