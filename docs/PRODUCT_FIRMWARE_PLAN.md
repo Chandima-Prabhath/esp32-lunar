@@ -118,7 +118,7 @@ The device identifier is separate from compatibility identity. Use the factory-p
 Do not trust a board ID supplied by an unauthenticated customer portal or ordinary mutable configuration file.
 
 - Detect MCU family/variant using silicon identification APIs/registers where supported.
-- Detect actual flash capacity at runtime and compare it with the image requirement.
+- Compare the verified board-profile flash capacity with the image requirement. The current prototype uses a 4 MiB profile value; live JEDEC flash-capacity detection remains open.
 - Compile the board identity and flash-layout ID into the board-specific firmware and bootloader.
 - Where the PCB revision cannot be electronically detected, provision it at manufacturing and protect it from normal customer modification. Treat this as a declared manufacturing identity, not a silicon fact.
 - Validate that the compiled target agrees with detected silicon before enabling OTA.
@@ -174,10 +174,10 @@ Each artifact is built with its own target compiler settings, linker layout, boo
 ### 4.4 Channels
 
 - `stable`: customer devices by default; points only to signed production releases made from `main`.
-- `development`: engineering/test devices only; may point to dev builds once a separate authenticated/test-only feed exists.
+- `development`: engineering/test devices only; uses the separate `/dev/latest` metadata feed and versioned `dev-vN` assets.
 - A device must not silently switch channels because of a firmware update or customer-facing setting.
 - Production manufacturing provisions the stable channel. Development channel selection requires an engineering process and must not be exposed in the ordinary customer portal.
-- Initially, keep the existing production relay pointed only at releases created by the `main` workflow. Do not create dev releases or let dev artifacts become GitHub's latest production release.
+- The relay keeps `/latest` pointed at the latest stable release and `/dev/latest` pointed at a mutable development metadata release. Development releases are GitHub prereleases and never become the stable latest release.
 
 ## 5. Bootloader and rollback safety
 
@@ -286,25 +286,28 @@ Work in small, independently tested increments on `dev`. The current prototype O
 - [x] Record the current ESP32 chip, generic 30-pin development-board class, TinyGo target, 4 MiB flash, partition map, bootloader ABI, and image layout as candidate MCU/board profiles. Exact vendor/model, PCB revision, GPIO map, and crystal marking remain unverified.
 - [x] Document the prototype manifest, metadata bundle, relay contract, signing-key responsibilities, and boot-state format as part of the replacement design.
 - [x] Define the OTA v2 hardware identity, binary descriptor, metadata envelope, and bootloader image descriptor in `HARDWARE_COMPATIBILITY.md`.
-- [ ] Freeze exact binary field offsets/widths and publish golden vectors.
-- [ ] Implement fail-closed compatibility rules and compatibility test cases.
+- [x] Freeze exact binary field offsets/widths for the OTA v2 and image descriptors.
+- [x] Implement fail-closed compatibility rules and host compatibility tests.
 - [x] Decide on a clean USB reinstallation; no legacy OTA or boot-state migration will be supported.
 
 ### Phase 2 — Host-testable compatibility layer
 
-- [ ] Add shared OTA v2 descriptor types, encoder/decoder, and strict validation.
-- [ ] Add host tests for matching and mismatching product, board, MCU, revision, flash size/layout, and bootloader ABI.
-- [ ] Add malformed magic/length/schema/enum/padding/reserved-byte and overflow tests.
-- [ ] Add metadata envelope and Ed25519 tests proving every compatibility field and artifact digest is signed.
-- [ ] Add release-tool validation so incompatible or incomplete metadata cannot be published.
+- [x] Add OTA v2 descriptor types, encoder/decoder, and strict validation.
+- [x] Add host tests for matching and mismatching product, board, MCU, PCB revision, MCU silicon revision, flash size/layout, and bootloader ABI.
+- [x] Add malformed magic/length/schema/enum/padding/reserved-byte and overflow tests.
+- [x] Add metadata envelope and Ed25519 tests proving compatibility fields are authenticated.
+- [x] Add release tooling that validates descriptor fields and refuses invalid or unsigned stable releases.
+- [ ] Add independent published golden byte/signature vectors and cross-check them with a second implementation.
 
 ### Phase 3 — Classic ESP32 enforcement
 
-- [ ] Add runtime chip/flash identification and cross-check against the compiled board profile.
-- [ ] Compile the classic board identity and flash-layout ID into its firmware.
-- [ ] Check identity before any erase in OTA.
-- [ ] Add bootloader-side image-descriptor, board identity, layout, ABI, flash-capacity and segment-bound checks before copying any segment.
-- [ ] Add tests for wrong-target image rejection and unchanged active slot.
+- [x] Read ESP32 package identity and silicon revision from eFuses and cross-check against the compiled target. Runtime flash-capacity detection remains open; the prototype uses its verified 4 MiB board-profile value.
+- [x] Compile the classic board identity and flash-layout ID into firmware and bootloader (currently duplicated constants; shared profile generation remains to be done).
+- [x] Check signed identity and compatibility before any erase in OTA.
+- [x] Add bootloader-side image-descriptor, board identity, layout, ABI, MCU revision, flash requirement, and segment-bound checks before copying any segment.
+- [x] Add host tests for wrong-target descriptor/image rejection.
+- [ ] Add a shared board-profile generator and tests proving firmware, bootloader, release tooling, and profile data cannot drift.
+- [ ] Add hardware tests proving a rejected update leaves the active slot unchanged.
 - [ ] Verify OTA v2 A/B install, confirmation, rollback and USB recovery on the development ESP32 after the new stack passes automated checks.
 
 ### Phase 4 — Build and release matrix
@@ -312,9 +315,9 @@ Work in small, independently tested increments on `dev`. The current prototype O
 - [ ] Define explicit build configurations per board target.
 - [ ] Make CI build and test each supported target independently.
 - [ ] Produce target-named artifacts and signed target-specific manifests.
-- [ ] Route stable devices only to stable compatible releases.
-- [ ] Keep dev builds out of the stable release endpoint.
-- [ ] Add a separate development feed only when engineering devices need remote dev OTA.
+- [x] Route stable devices only to stable compatible releases.
+- [x] Keep dev builds out of the stable release endpoint.
+- [x] Add a separate development feed for engineering devices.
 
 ### Phase 5 — Platform/core separation
 
