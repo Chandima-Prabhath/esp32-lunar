@@ -277,8 +277,8 @@ Work in small, independently tested increments on `dev`. The current prototype O
 ### Phase 0 — Establish branch/release discipline
 
 - [x] Create `dev` from the stable `main` baseline.
-- [x] Ensure dev pushes run CI but do not create production releases.
-- [ ] Document and verify main-only stable release behaviour.
+- [x] Ensure dev pushes run CI and publish only prerelease artifacts to the development feed; they cannot publish to the stable endpoint.
+- [x] Define main-only stable release behaviour: stable publication is gated to `main`, an explicitly enabled release, a verified non-generic board profile, and the stable channel.
 - [ ] Protect `main` with required CI/review rules where repository settings permit.
 
 ### Phase 1 — Inventory and compatibility specification
@@ -302,8 +302,8 @@ Work in small, independently tested increments on `dev`. The current prototype O
 ### Phase 3 — Classic ESP32 enforcement
 
 - [x] Read ESP32 package identity and silicon revision from eFuses and cross-check against the compiled target. Runtime flash-capacity detection remains open; the prototype uses its verified 4 MiB board-profile value.
-- [x] Compile the classic board identity and flash-layout ID into firmware and bootloader (currently duplicated constants; shared profile generation remains to be done).
-- [x] Check signed identity and compatibility before any erase in OTA.
+- [x] Generate the classic board identity, hardware/MCU revision bounds, flash layout, bootloader ABI, OTA image-format constants, and TinyGo target from one canonical profile for firmware, bootloader, release tooling, and USB flashing.
+- [x] Check signed release identity, compatibility, signed image size, and the image compatibility prefix before erasing the inactive slot; verify the complete image and readback digest before committing pending state.
 - [x] Add bootloader-side image-descriptor, board identity, layout, ABI, MCU revision, flash requirement, and segment-bound checks before copying any segment.
 - [x] Add host tests for wrong-target descriptor/image rejection.
 - [x] Add a shared board-profile generator and CI checks proving firmware, bootloader, release tooling, and profile data use the same canonical identity.
@@ -312,8 +312,8 @@ Work in small, independently tested increments on `dev`. The current prototype O
 
 ### Phase 4 — Build and release matrix
 
-- [ ] Define explicit build configurations per board target.
-- [ ] Make CI build and test each supported target independently.
+- [x] Define an explicit canonical build configuration per supported board target (currently the classic ESP32 development board only).
+- [x] Make CI build and test the currently supported target independently; add another matrix entry only when a second hardware target is implemented.
 - [ ] Produce target-named artifacts and signed target-specific manifests.
 - [x] Route stable devices only to stable compatible releases.
 - [x] Keep dev builds out of the stable release endpoint.
@@ -346,8 +346,8 @@ Hardware compatibility is not complete until all of the following are true:
 - An image requiring more flash than installed is rejected.
 - An image with a different flash layout is rejected.
 - An image requiring an unsupported bootloader ABI is rejected.
-- Every rejection happens before erasing the inactive slot.
-- The bootloader independently refuses to boot a wrong-target image.
+- Signature, release compatibility, signed-size, and image-descriptor compatibility rejections happen before erasing the inactive slot. Full segment/entry-point/checksum validation happens after writeback but before pending-state commit.
+- The bootloader independently refuses to boot a wrong-target or wrong-version image.
 - Corrupt, unsigned, altered, truncated, or oversized manifests/images are rejected.
 - A failed update leaves the last confirmed firmware bootable.
 - The release service never offers a dev build to a stable customer device.
