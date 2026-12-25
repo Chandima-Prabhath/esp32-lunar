@@ -63,8 +63,9 @@ jobs:
         run: |
           bash -n flash-esp32.sh build.sh bootloader/build.sh bootloader/build-esp32s3.sh
           sh -n tools/emulator/run-esp32.sh
-          python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py tools/esp32s3/prepare_target.py tools/esp32s3/inspect_elf.py
+          python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py tools/esp32s3/prepare_target.py tools/esp32s3/inspect_elf.py tools/esp32s3/inspect_bootloader_elf.py
           python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
+          python3 -m unittest discover -s tools/esp32s3 -p 'test_inspect_bootloader_elf.py' -v
       - name: Test shared bootloader core
         run: |
           cc -std=c11 -Wall -Wextra -Werror -Ibootloader/core \
@@ -172,6 +173,7 @@ jobs:
             -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
             -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
             -e BOOTLOADER_BOARD_PROFILE_HEADER=platform/esp32s3/board_profile.h \
+            -e BOOTLOADER_ELF_OUTPUT=bootloader-esp32s3.elf \
             -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
             bash -lc 'CC=xtensa-esp32s3-elf-gcc ESPTOOL=esptool.py ./bootloader/build-esp32s3.sh'
           size=$(stat -c%s bootloader/bootloader-esp32s3.bin)
@@ -183,7 +185,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bootloader-esp32s3-${{ github.run_number }}
-          path: bootloader/bootloader-esp32s3.bin
+          path: |
+            bootloader/bootloader-esp32s3.bin
+            bootloader/bootloader-esp32s3.elf
           if-no-files-found: error
           retention-days: 14
       - name: Build and size-check OTA bootloader

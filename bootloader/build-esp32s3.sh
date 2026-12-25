@@ -50,6 +50,15 @@ if machine != 0x5E:
     )
 print("S3 bootloader ELF ABI verified: ELF32 little-endian Xtensa.")
 PY
+
+# Audit the linked program headers, not just the final binary size. This
+# verifies that the entry stub, active loader, and static data all remain in
+# the exact RAM windows reserved by ESP-IDF v5.5 for the second-stage loader.
+python3 ../tools/esp32s3/inspect_bootloader_elf.py "$tmp/boot.elf"
+if [ -n "${BOOTLOADER_ELF_OUTPUT:-}" ]; then
+    cp "$tmp/boot.elf" "$BOOTLOADER_ELF_OUTPUT"
+fi
+
 esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
 if printf '%s' "$esptool_version" | grep -Eq 'v?5\.'; then
     "$ESPTOOL" --chip esp32s3 elf2image --flash-mode dio --flash-freq 40m --flash-size "$ESPTOOL_FLASH_SIZE" \
