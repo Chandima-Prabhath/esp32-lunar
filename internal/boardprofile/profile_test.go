@@ -93,7 +93,7 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 	p.MCUFamily = "esp32s3"
 	p.MCUFamilyID = 2
 	p.MCUVariant = "esp32-s3r8"
-	p.MCUVariantID = 1
+	p.MCUVariantID = 2
 	p.MCURevisionMin = 0
 	p.MCURevisionMax = 0
 	p.FlashCapacityBytes = 16 * 1024 * 1024
