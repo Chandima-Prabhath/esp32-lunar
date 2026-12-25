@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds firmware for the selected board profile.
-# Source its flash-layout.env and export TINYGO_TARGET before running.
+# Source its flash-layout.env before running; only implemented platforms are accepted.
 set -e
 version="${1:-1}"
 : "${MCU_PLATFORM:?source the selected board flash-layout.env first}"
