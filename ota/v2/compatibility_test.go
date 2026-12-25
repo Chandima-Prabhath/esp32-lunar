@@ -31,24 +31,26 @@ func TestCheckCompatibilityAcceptsExactDevelopmentTarget(t *testing.T) {
 
 func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
 	d := testDescriptor(t)
+	d.HardwareRevisionMin = 1
+	d.HardwareRevisionMax = 3
 	tests := []struct {
 		name string
 		mutate func(*DeviceIdentity)
 	}{
 		{"product", func(v *DeviceIdentity) { v.ProductID[0] ^= 1 }},
 		{"board", func(v *DeviceIdentity) { v.BoardID[0] ^= 1 }},
-		{"hardware below minimum", func(v *DeviceIdentity) { v.HardwareRevision = 1 }},
+		{"hardware below minimum", func(v *DeviceIdentity) { v.HardwareRevision = 0 }},
 		{"MCU family", func(v *DeviceIdentity) { v.MCUFamily++ }},
 		{"MCU variant", func(v *DeviceIdentity) { v.MCUVariant++ }},
 		{"insufficient flash", func(v *DeviceIdentity) { v.FlashCapacityBytes-- }},
 		{"flash layout", func(v *DeviceIdentity) { v.FlashLayoutID[0] ^= 1 }},
 		{"bootloader ABI", func(v *DeviceIdentity) { v.BootloaderABI++ }},
 		{"release channel", func(v *DeviceIdentity) { v.ReleaseChannel = ChannelStable }},
-		{"unknown hardware revision", func(v *DeviceIdentity) { v.HardwareRevision = 1 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			device := matchingDevice(t, d)
+			device.HardwareRevision = 2
 			tt.mutate(&device)
 			if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
 				t.Fatalf("got %v, want ErrIncompatible", err)
