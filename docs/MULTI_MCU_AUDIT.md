@@ -278,3 +278,12 @@ The following changes have since been committed to `dev`:
 **This is groundwork, not S3 firmware support.** The S3 application flash/identity backend, bootloader startup/linker/ROM backend, S3 image relocation/validation, and S3 emulator runner are still absent. There is intentionally no S3 `firmware-profile.json` or OTA release feed yet. The S3 board remains candidate-only and cannot be built, packaged, flashed or OTA-updated by the current pipeline.
 
 The next implementation phase is to split common boot-state/image policy from classic ESP32 hardware operations, while keeping the existing emulator and physical ESP32 regression green. Then the S3 backend can be implemented against its own memory map, ROM API and startup contract.
+
+
+### Shared bootloader core extraction — first slice
+
+The durable boot-state record has now been extracted into `bootloader/core/boot_state.h`. The record layout, CRC-32 validation, reserved-field checks, pending-version rule, and write preparation are platform-independent and no longer live inside the classic ESP32 bootloader implementation.
+
+The existing classic bootloader now calls the shared validation and record-preparation functions. `bootloader/layout.h` checks at compile time that the generated board profile's state constants match the shared contract. A host C test suite covers valid confirmed/pending/trying records, sequence preparation, CRC corruption, invalid state fields and reserved bytes; CI compiles and runs it with warnings treated as errors.
+
+This is deliberately a narrow extraction: ROM flash calls, eFuse detection, watchdog registers, RAM segment allow-lists, startup, linker layout and image handoff remain classic ESP32-specific. The next extraction should isolate image descriptor and boot policy from those hardware operations, keeping the existing emulator boot path as a regression gate.
