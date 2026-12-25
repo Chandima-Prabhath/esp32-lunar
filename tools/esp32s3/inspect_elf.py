@@ -188,7 +188,19 @@ literal_offsets = [offset for offset in range(0, len(iram_bytes) - len(literal_b
 if len(literal_offsets) != 1:
     raise SystemExit(f"expected one S3 startup MMU literal block in .iram, found {len(literal_offsets)}")
 
-# Parse the ESP image and compare all four payload sections with the ELF.
+ram_image_size = v["_ram_image_size"]
+irom_offset = (ram_image_size & ~(page - 1)) + (v["_irom_start"] & (page - 1))
+if irom_offset < ram_image_size:
+    irom_offset += page
+drom_min_offset = irom_offset + (v["_irom_end"] - v["_irom_start"])
+drom_offset = (drom_min_offset & ~(page - 1)) + (v["_drom_start"] & (page - 1))
+if drom_offset < drom_min_offset:
+    drom_offset += page
+
+# Parse the ESP image and compare its RAM payloads with the ELF. TinyGo's ESP
+# image writer relocates the two flash-address words in .data after laying out
+# IROM/DROM; validate those patched values against the offsets computed above
+# while requiring every other .data byte and the entire .iram section to match.
 if len(bin_bytes) < 24 or bin_bytes[0] != 0xE9:
     raise SystemExit("fixture binary is not an ESP image")
 off = 24
@@ -202,35 +214,41 @@ for _ in range(bin_bytes[1]):
         raise SystemExit("truncated ESP image segment payload")
     segments[address] = bin_bytes[off:off + length]
     off += length
-for name in (".data", ".iram"):
-    section = by_name[name]
-    expected = section_bytes(name)
-    actual = segments.get(section["addr"])
-    if actual is None:
-        available = ", ".join(f"0x{address:08x}" for address in sorted(segments))
-        raise SystemExit(
-            f"ESP binary has no segment for ELF {name} at 0x{section['addr']:08x}; "
-            f"available segment addresses: {available}"
-        )
-    if actual != expected:
-        mismatch = next(
-            (index for index, (left, right) in enumerate(zip(expected, actual)) if left != right),
-            min(len(expected), len(actual)),
-        )
-        raise SystemExit(
-            f"ESP binary RAM segment does not match ELF {name}: "
-            f"ELF size={len(expected)}, image size={len(actual)}, "
-            f"first differing byte offset=0x{mismatch:x}"
-        )
 
-ram_image_size = v["_ram_image_size"]
-irom_offset = (ram_image_size & ~(page - 1)) + (v["_irom_start"] & (page - 1))
-if irom_offset < ram_image_size:
-    irom_offset += page
-drom_min_offset = irom_offset + (v["_irom_end"] - v["_irom_start"])
-drom_offset = (drom_min_offset & ~(page - 1)) + (v["_drom_start"] & (page - 1))
-if drom_offset < drom_min_offset:
-    drom_offset += page
+iram_section = by_name[".iram"]
+iram_expected = section_bytes(".iram")
+iram_actual = segments.get(iram_section["addr"])
+if iram_actual != iram_expected:
+    raise SystemExit("ESP binary RAM segment does not match ELF .iram")
+
+data_expected = bytearray(section_bytes(".data"))
+data_actual = segments.get(data_section["addr"])
+if data_actual is None or len(data_actual) != len(data_expected):
+    actual_size = "missing" if data_actual is None else str(len(data_actual))
+    raise SystemExit(
+        f"ESP binary .data segment size mismatch: ELF size={len(data_expected)}, image size={actual_size}"
+    )
+for symbol_name, expected_flash_offset in (
+    ("_irom_flash_addr", irom_offset),
+    ("_drom_flash_addr", drom_offset),
+):
+    word_offset = v[symbol_name] - data_section["addr"]
+    if word_offset < 0 or word_offset + 4 > len(data_actual):
+        raise SystemExit(f"{symbol_name} is outside the binary .data segment")
+    actual_flash_offset = struct.unpack_from("<I", data_actual, word_offset)[0]
+    if actual_flash_offset != expected_flash_offset:
+        raise SystemExit(
+            f"{symbol_name} relocation mismatch: expected flash+0x{expected_flash_offset:x}, "
+            f"image contains flash+0x{actual_flash_offset:x}"
+        )
+    data_expected[word_offset:word_offset + 4] = data_actual[word_offset:word_offset + 4]
+if data_actual != data_expected:
+    mismatch = next(
+        index for index, (left, right) in enumerate(zip(data_expected, data_actual)) if left != right
+    )
+    raise SystemExit(
+        f"ESP binary .data differs from ELF outside TinyGo flash relocations at offset 0x{mismatch:x}"
+    )
 for name, offset, start_symbol, end_symbol in (
     (".text", irom_offset, "_irom_start", "_irom_end"),
     (".rodata", drom_offset, "_drom_start", "_drom_end"),
