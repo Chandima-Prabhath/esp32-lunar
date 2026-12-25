@@ -27,8 +27,14 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
     -T platform/esp32s3/boot.ld -o "$tmp/boot.elf" \
     platform/esp32s3/start.S core/boot.c core/image_descriptor.c \
     platform/esp32s3/platform.c platform/esp32s3/runtime.c -lgcc
-"$ESPTOOL" --chip esp32s3 elf2image --flash-mode dio --flash-freq 40m \
-    --flash-size "$ESPTOOL_FLASH_SIZE" -o bootloader-esp32s3.bin "$tmp/boot.elf"
+esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
+if printf '%s' "$esptool_version" | grep -Eq 'v?5\.'; then
+    "$ESPTOOL" --chip esp32s3 elf2image --flash-mode dio --flash-freq 40m --flash-size "$ESPTOOL_FLASH_SIZE" \
+        -o bootloader-esp32s3.bin "$tmp/boot.elf"
+else
+    "$ESPTOOL" --chip esp32s3 elf2image --flash_mode dio --flash_freq 40m --flash_size "$ESPTOOL_FLASH_SIZE" \
+        -o bootloader-esp32s3.bin "$tmp/boot.elf"
+fi
 size=$(wc -c < bootloader-esp32s3.bin)
 max_size=$((BOOT_STATE_OFFSET - BOOTLOADER_OFFSET))
 if [ "$size" -gt "$max_size" ]; then
