@@ -98,11 +98,11 @@ A passing emulator test is necessary but not sufficient for board verification. 
 | Target | Board | MCU | Status |
 |---|---|---|---|
 | Existing | `generic-esp32-devkit-30pin` | ESP32-D0WD-V3 | Physically booted and OTA-tested |
-| New | `esp32-s3-devkitc-1-n16r8` | ESP32-S3 family / exact silicon variant to be confirmed from board and chip discovery | Candidate; physical validation pending |
+| New | `esp32-s3-devkitc-1-n16r8` | ESP32-S3 family / exact silicon variant to be confirmed from board and chip discovery | Candidate; physical validation pending; TinyGo target `esp32s3-n16r8-devkit` |
 
 The board name indicates the N16R8 configuration (16 MB flash and 8 MB octal PSRAM). The profile must still distinguish the board's published specification from physical discovery. Do not mark flash, PSRAM, crystal, revision, or peripheral details physically verified before the board is available.
 
-Use the official TinyGo target only after confirming it exists in the exact pinned TinyGo release and that the build works. Toolchain target availability alone does not prove the bootloader or OTA path works.
+The pinned TinyGo v0.45.0 source contains the target `esp32s3-n16r8-devkit`. It inherits the ESP32-S3 target, enables the `esp32s3_n16r8_devkit` and `machine.psram` build tags, and declares an 8 MB PSRAM region. This is the correct starting target for the named board; it is not named `esp32s3-devkitc-1-n16r8`. Target availability alone does not prove this repository's application, custom bootloader, or OTA path works. See the [TinyGo v0.45.0 target definition](https://github.com/tinygo-org/tinygo/blob/v0.45.0/targets/esp32s3-n16r8-devkit.json) and [board pin mapping](https://github.com/tinygo-org/tinygo/blob/v0.45.0/src/machine/board_esp32s3-n16r8-devkit.go).
 
 ## 4. Proposed repository structure
 
