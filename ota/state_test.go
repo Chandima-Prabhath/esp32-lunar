@@ -2,6 +2,7 @@ package ota
 
 import (
 	"encoding/binary"
+	"hash/crc32"
 	"testing"
 )
 
@@ -30,6 +31,7 @@ func TestBootStateV2RejectsInvalidRecords(t *testing.T) {
 		{"record size", func(b []byte) { b[6] = 0 }},
 		{"active slot", func(b []byte) { b[12] = 2 }},
 		{"state", func(b []byte) { b[13] = 3 }},
+		{"pending without version", func(b []byte) { b[13] = statePending; clear(b[16:20]); binary.LittleEndian.PutUint32(b[28:32], crc32.ChecksumIEEE(b[:28])) }},
 		{"reserved byte", func(b []byte) { b[14] = 1 }},
 		{"reserved word", func(b []byte) { b[24] = 1 }},
 		{"CRC", func(b []byte) { b[28] ^= 1 }},
