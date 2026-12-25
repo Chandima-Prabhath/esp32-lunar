@@ -40,9 +40,11 @@ jobs:
           go run ./tools/board generate \
             -profile "$profile" \
             -go-out "$RUNNER_TEMP/board_profile_esp32.go" \
-            -c-out "$RUNNER_TEMP/board_profile.h"
+            -c-out "$RUNNER_TEMP/board_profile.h" \
+            -sh-out "$RUNNER_TEMP/flash-layout.env"
           diff -u ota/board_profile_esp32.go "$RUNNER_TEMP/board_profile_esp32.go"
           diff -u bootloader/board_profile.h "$RUNNER_TEMP/board_profile.h"
+          diff -u boards/generic-esp32-devkit-30pin/flash-layout.env "$RUNNER_TEMP/flash-layout.env"
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
