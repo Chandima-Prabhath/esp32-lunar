@@ -11,9 +11,13 @@ func matchingDevice(t *testing.T, d Descriptor) DeviceIdentity {
 	device.ProductID = d.ProductID
 	device.BoardID = d.BoardID
 	device.HardwareRevision = 0
+	device.HardwareRevisionMin = d.HardwareRevisionMin
+	device.HardwareRevisionMax = d.HardwareRevisionMax
 	device.MCUFamily = d.MCUFamily
 	device.MCUVariant = d.MCUVariant
 	device.MCURevision = d.MCURevisionMin
+	device.MCURevisionMin = d.MCURevisionMin
+	device.MCURevisionMax = d.MCURevisionMax
 	device.FlashCapacityBytes = d.MinimumFlashBytes
 	device.SlotSizeBytes = MaxImageSize
 	device.FlashLayoutID = d.FlashLayoutID
@@ -87,6 +91,8 @@ func TestCheckCompatibilityStableCannotTargetUnknownRevision(t *testing.T) {
 	d.HardwareRevisionMin = 1
 	d.HardwareRevisionMax = 3
 	device.HardwareRevision = 2
+	device.HardwareRevisionMin = 1
+	device.HardwareRevisionMax = 3
 	device.CurrentFirmwareVersion = d.FirmwareVersion - 1
 	if err := CheckCompatibility(d, device); err != nil {
 		t.Fatalf("valid stable target rejected: %v", err)
