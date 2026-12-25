@@ -1,7 +1,7 @@
 #!/bin/bash
 # USB install: rebuild bootloader, initialize empty v2 boot state and install
 # a development-channel OTA v2 image into slot A. Never use tinygo flash.
-# Usage: ./flash-esp32.sh [port] [version]
+# Usage: ./flash-esp32.sh [port] [version] [firmware-profile.json]
 set -e
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/tinygo/bin:$PATH"
@@ -22,7 +22,7 @@ export ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
 go run ./tools/ota release-v2 \
     -unsigned \
     -bin build/app.bin -elf build/app.elf -version "$VERSION" -expected-channel development \
-    -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
+    -profile "$PROFILE" \
     -o build/dist-v2
 
 head -c "$((FLASH_SECTOR_SIZE_BYTES * 2))" /dev/zero | tr '\0' '\377' > build/blank-state.bin
