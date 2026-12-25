@@ -180,17 +180,16 @@ func takeSetupRequest() bool {
 // foreground loop. A deadline-based state machine lets OTA maintenance run
 // between LED transitions and naturally resumes after a synchronous OTA check.
 var (
-	appLED       = machine.LED
-	appLEDOn     bool
+	appLEDOn      bool
 	nextLEDChange time.Time
 )
 
 // appInit is called once after Wi-Fi connects. Initialize application
 // state here; do not start a goroutine.
 func appInit() {
-	appLED.Configure(machine.PinConfig{Mode: machine.PinOutput})
+	configureStatusLED()
 	appLEDOn = false
-	appLED.Set(false)
+	setStatusLED(false)
 	nextLEDChange = time.Now().Add(500 * time.Millisecond)
 }
 
@@ -203,7 +202,7 @@ func appLoop() {
 	}
 
 	appLEDOn = !appLEDOn
-	appLED.Set(appLEDOn)
+	setStatusLED(appLEDOn)
 	// Schedule from now rather than trying to catch up after an OTA pause.
 	nextLEDChange = now.Add(500 * time.Millisecond)
 }
