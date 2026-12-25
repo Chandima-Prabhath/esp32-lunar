@@ -9,6 +9,8 @@ PORT="${1:-/dev/ttyUSB0}"
 VERSION="${2:-1}"
 ESPTOOL="${ESPTOOL:-esptool}"
 
+go run ./tools/board generate \
+    -profile boards/generic-esp32-devkit-30pin/firmware-profile.json
 ./build.sh "$VERSION"
 ./bootloader/build.sh
 go run ./tools/ota release-v2 \
