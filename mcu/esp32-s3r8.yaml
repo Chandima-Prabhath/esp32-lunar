@@ -1,0 +1,37 @@
+schema_version: 1
+
+# Silicon profile for the ESP32-S3R8 chip variant with in-package octal PSRAM.
+# Exact silicon revision and eFuse identity remain pending physical discovery.
+profile:
+  id: esp32-s3r8
+  status: candidate
+  evidence:
+    source: Espressif ESP32-S3 series datasheet and chip packaging specification
+    revision_detection: pending_physical_discovery
+
+mcu:
+  family: esp32s3
+  variant: ESP32-S3R8
+  family_id: 2
+  variant_id: 2
+  silicon_revision: unknown_pending_physical_discovery
+  cpu_cores: 2
+  rated_max_frequency_mhz: 240
+  radios:
+    - wifi
+    - bluetooth_le
+
+capabilities:
+  in_package_psram:
+    capacity_bytes: 8388608
+    interface: octal_spi
+  cpu_architecture: xtensa_lx7
+
+limitations:
+  - >-
+    This profile represents the silicon package variant with 8 MB of
+    in-package octal PSRAM. It is distinct from modules whose N16R8 suffix
+    describes off-package memory assembled on the module.
+  - >-
+    External flash capacity, crystal configuration, PCB wiring, regulator,
+    USB interface, and per-device eFuse/security state are not MCU properties.

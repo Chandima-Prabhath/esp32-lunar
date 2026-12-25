@@ -26,19 +26,10 @@ if [ "$BOOTLOADER_OFFSET" -ne 0 ]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-# This standalone ROM bootloader needs only the S3 target identity from sdkconfig.
-cat > "$tmp/sdkconfig.h" <<'EOF'
-#ifndef LUNAR_ESP32S3_BOOTLOADER_SDKCONFIG_H
-#define LUNAR_ESP32S3_BOOTLOADER_SDKCONFIG_H
-#define CONFIG_IDF_TARGET "esp32s3"
-#define CONFIG_IDF_TARGET_ESP32S3 1
-#endif
-EOF
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -Wl,-z,max-page-size=0x100 \
     -DCONFIG_IDF_TARGET_ESP32S3=1 \
-    -I"$tmp" \
     -I"$IDF_PATH/components/hal/include" \
     -I"$IDF_PATH/components/hal/platform_port/include" \
     -I"$IDF_PATH/components/hal/esp32s3/include" \

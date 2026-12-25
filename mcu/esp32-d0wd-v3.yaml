@@ -1,0 +1,33 @@
+schema_version: 1
+
+# Silicon capabilities only. External flash, crystal, PCB wiring and security
+# fuse state belong to a module/board or per-device discovery report.
+profile:
+  id: esp32-d0wd-v3
+  status: candidate
+  evidence:
+    source: esptool_chip_detection_and_espefuse_summary
+    tool_version: "5.5.0"
+
+mcu:
+  family: esp32
+  variant: ESP32-D0WD-V3
+  family_id: 1
+  variant_id: 1
+  silicon_revision: "3.1"
+  package_id: 1
+  cpu_cores: 2
+  rated_max_frequency_mhz: 240
+  radios:
+    - wifi
+    - bluetooth
+
+capabilities:
+  vref_calibration_in_efuse: true
+  coding_scheme: none
+
+limitations:
+  - >-
+    This profile describes the detected silicon, not a complete development
+    board or module. Do not infer GPIO wiring, flash capacity, crystal
+    frequency, USB interface, regulator, or onboard LED from this file.

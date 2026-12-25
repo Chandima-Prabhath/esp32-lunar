@@ -1,0 +1,60 @@
+schema_version: 1
+
+# Candidate board profile based on Espressif's published ordering code.
+# Physical discovery and integration tests are pending board arrival.
+profile:
+  id: esp32-s3-devkitc-1-n16r8
+  status: candidate
+  evidence:
+    source: Espressif ESP32-S3-DevKitC-1 v1.1 user guide and ESP32-S3-WROOM-1 module specification
+    physical_discovery: pending
+    tinygo_version: "0.45.0"
+    tinygo_target: esp32s3-n16r8-devkit
+    emulator_version: "1.6.0"
+    emulator_chip: esp32s3
+
+board:
+  family: esp32-s3-devkitc-1
+  vendor: Espressif
+  model: ESP32-S3-DevKitC-1-N16R8
+  pcb_revision: unknown
+  schematic_verified: false
+
+mcu_profile: ../../mcu/esp32-s3.yaml
+
+module:
+  model: ESP32-S3-WROOM-1-N16R8
+  crystal_frequency_mhz: unknown
+  crystal_confidence: unverified
+
+flash:
+  interface: spi
+  capacity_bytes: 16777216
+  capacity_evidence: published_module_ordering_code
+  detection_method: pending_physical_flash_id
+
+psram:
+  capacity_bytes: 8388608
+  interface: octal_spi
+  evidence: ESP32-S3-WROOM-1-N16R8_module_memory_configuration
+  placement: off_package_relative_to_SoC
+  physical_bringup: pending
+
+firmware:
+  platform: esp32s3
+  toolchain: tinygo
+  target: esp32s3-n16r8-devkit
+  note: >-
+    Use the pinned TinyGo board target and its board mapping. This candidate
+    does not yet have a generated firmware-profile.json because the application,
+    bootloader and emulator runners still have only a classic ESP32 backend.
+
+unverified:
+  - actual_chip_variant_and_revision
+  - flash_jedec_id_and_capacity
+  - psram_runtime_detection_and_bringup
+  - crystal_frequency_against_board_revision_schematic
+  - pcb_revision
+  - usb_uart_or_native_usb_workflow
+  - power_input_and_regulator_limits
+  - peripheral_wiring_and_electrical_limits

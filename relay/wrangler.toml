@@ -1,0 +1,3 @@
+name = "esp32-lunar"
+main = "worker.js"
+compatibility_date = "2026-12-01"
