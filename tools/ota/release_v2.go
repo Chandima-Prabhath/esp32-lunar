@@ -49,12 +49,12 @@ func releaseV2(args []string) error {
 		return err
 	}
 	relocated := [2][]byte{}
-	for slot, target := range []uint32{slotA, slotB} {
-		relocated[slot], err = relocate(image, dromSym, target)
+	for slot, target := range []uint32{profile.SlotAOffset, profile.SlotBOffset} {
+		relocated[slot], err = relocate(image, dromSym, target, profile.SlotSizeBytes)
 		if err != nil {
 			return err
 		}
-		if len(relocated[slot])+fwota.ImageDescriptorSize > slotSize {
+		if uint64(len(relocated[slot])+fwota.ImageDescriptorSize) > uint64(profile.SlotSizeBytes) {
 			return fmt.Errorf("slot %c image plus descriptor exceeds slot capacity", 'A'+slot)
 		}
 	}
@@ -81,7 +81,7 @@ func releaseV2(args []string) error {
 	descriptor.MinimumFlashBytes = profile.FlashCapacityBytes
 	descriptor.ImageSize = [2]uint32{finalSize, finalSize}
 
-	for slot := range []uint32{slotA, slotB} {
+	for slot := range []uint32{profile.SlotAOffset, profile.SlotBOffset} {
 		imageDescriptor := fwota.ImageDescriptor{
 			FirmwareVersion: descriptor.FirmwareVersion,
 			HardwareRevisionMin: descriptor.HardwareRevisionMin,
