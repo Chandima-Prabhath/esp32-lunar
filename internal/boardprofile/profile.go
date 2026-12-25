@@ -146,18 +146,41 @@ const (
 	boardProfileMCURevisionMin = %d
 	boardProfileMCURevisionMax = %d
 	boardProfileFlashCapacityBytes = %d
+	boardProfileSectorSize = %d
+	boardProfileBootloaderOffset = %d
+	boardProfileStateAddr = %d
+	boardProfileConfigAddr = %d
+	boardProfileSlotA = %d
+	boardProfileSlotB = %d
+	boardProfileSlotSize = %d
 	boardProfileFlashLayoutID = %q
 	boardProfileBootloaderABI = %d
 	boardProfileReleaseChannel = %s
 )
 `, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.MCUFamilyID, p.MCUVariantID,
-		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes, p.FlashLayoutID,
+		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
+		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,
 		p.BootloaderABI, channel))
 	formatted, err := format.Source(source)
 	if err != nil {
 		panic(fmt.Sprintf("format generated board identity: %v", err))
 	}
 	return formatted
+}
+
+// ShellEnv generates numeric flash layout variables for USB flashing scripts.
+func (p Profile) ShellEnv() []byte {
+	return []byte(fmt.Sprintf(`# Generated from firmware-profile.json; DO NOT EDIT.
+FLASH_SECTOR_SIZE_BYTES=%d
+BOOTLOADER_OFFSET=%d
+BOOT_STATE_OFFSET=%d
+CONFIG_OFFSET=%d
+SLOT_A_OFFSET=%d
+SLOT_B_OFFSET=%d
+SLOT_SIZE_BYTES=%d
+`, p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes))
 }
 
 func (p Profile) CHeader() []byte {
@@ -179,11 +202,20 @@ func (p Profile) CHeader() []byte {
 #define DEVICE_MCU_REVISION_MIN %du
 #define DEVICE_MCU_REVISION_MAX %du
 #define DEVICE_FLASH_CAPACITY_BYTES %du
+#define SECTOR %du
+#define BOOTLOADER_OFFSET %du
+#define STATE_ADDR %du
+#define CONFIG_ADDR %du
+#define SLOT_A %du
+#define SLOT_B %du
+#define SLOT_SIZE %du
 #define DEVICE_BOOTLOADER_ABI %du
 #define DEVICE_RELEASE_CHANNEL %du
 
 #endif
 `, p.ProductID, p.BoardID, p.FlashLayoutID, p.HardwareRevisionMin,
 		p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
-		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes, p.BootloaderABI, channel))
+		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
+		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.BootloaderABI, channel))
 }
