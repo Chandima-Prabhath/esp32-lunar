@@ -81,6 +81,23 @@ jobs:
           go test ./portal/...
           go test ./tools/board/...
           go test ./tools/ota/...
+      - name: Build and inspect ESP32-S3 TinyGo ELF fixture
+        run: |
+          mkdir -p "$RUNNER_TEMP/esp32s3-fixture"
+          tinygo build -target=esp32s3-n16r8-devkit -stack-size=16kb \
+            -o "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" ./tools/esp32s3-fixture
+          tinygo build -target=esp32s3-n16r8-devkit -stack-size=16kb \
+            -o "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" ./tools/esp32s3-fixture
+          python3 tools/esp32s3/inspect_elf.py "$RUNNER_TEMP/esp32s3-fixture/fixture.elf"
+      - name: Upload ESP32-S3 ELF inspection fixture
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-tinygo-fixture-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/esp32s3-fixture/fixture.elf
+            ${{ runner.temp }}/esp32s3-fixture/fixture.bin
+          if-no-files-found: error
+          retention-days: 14
       - name: Build and size-check OTA bootloader
         env:
           OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}

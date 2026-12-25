@@ -360,3 +360,24 @@ Pinned references:
 - Espressif [ESP32-S3 eFuse register definitions](https://github.com/espressif/esp-idf/blob/v5.5/components/soc/esp32s3/register/soc/efuse_reg.h)
 
 The S3 packager, bootloader, and emulator remain disabled. No S3 flash-layout profile has been approved, and no physical hardware has been tested.
+
+## 12. CI fixture for the pinned ESP32-S3 TinyGo linker contract
+
+CI now builds a minimal application with the exact TinyGo target
+`esp32s3-n16r8-devkit` twice: once as an ELF for inspection and once as the
+ESP image binary. The fixture references a read-only string from non-inlined
+code so the linker must retain flash-backed data as well as executable code.
+
+The inspection step checks that the ELF is Xtensa, contains load segments in
+the ESP32-S3 IROM and DROM virtual windows, and exports exactly one instance
+of each startup-layout symbol:
+
+- `_irom_flash_addr`, `_drom_flash_addr`
+- `_irom_mmu_pages`, `_drom_mmu_index`, `_drom_mmu_pages`
+- `__flash_data_phys`, `_flash_data_mmu_index`, `_flash_data_mmu_pages`
+
+CI retains both fixture outputs as a 14-day artifact. This is a compiler/linker
+contract test only: it does not package an OTA release, validate a relocated
+image, build the S3 bootloader, emulate S3 startup, or claim hardware support.
+Those remain separate gates. The fixture is intentionally independent of the
+candidate board's unverified flash geometry.
