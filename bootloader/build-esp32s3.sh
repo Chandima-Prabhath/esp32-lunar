@@ -29,6 +29,14 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -Wl,-z,max-page-size=0x100 \
+    -DCONFIG_IDF_TARGET_ESP32S3=1 \
+    -I"$IDF_PATH/components/hal/include" \
+    -I"$IDF_PATH/components/hal/platform_port/include" \
+    -I"$IDF_PATH/components/hal/esp32s3/include" \
+    -I"$IDF_PATH/components/soc/include" \
+    -I"$IDF_PATH/components/soc/esp32s3/include" \
+    -I"$IDF_PATH/components/soc/esp32s3/register" \
+    -I"$IDF_PATH/components/esp_common/include" \
     -DBOOTLOADER_BOARD_PROFILE_HEADER=\"$BOOTLOADER_BOARD_PROFILE_HEADER\" \
     -T platform/esp32s3/boot.ld -o "$tmp/boot.elf" \
     platform/esp32s3/start.S core/boot.c core/image_descriptor.c \

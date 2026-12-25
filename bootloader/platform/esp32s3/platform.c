@@ -19,9 +19,18 @@
 #define rom_cache_enable_i ROM(void, 0x40001878, uint32_t)
 #define rom_cache_disable_d ROM(uint32_t, 0x40001884, void)
 #define rom_cache_enable_d ROM(void, 0x40001890, uint32_t)
-#define rom_flash_wait_idle ROM(int, 0x40000960, esp_rom_spiflash_chip_t *)
-#define rom_flash_read_status ROM(int, 0x40000ab0, esp_rom_spiflash_chip_t *, uint32_t *)
-#define rom_flash_read_status_high ROM(int, 0x40000abc, esp_rom_spiflash_chip_t *, uint32_t *)
+typedef struct {
+    uint32_t device_id, chip_size, block_size, sector_size, page_size, status_mask;
+} s3_rom_flash_chip_t;
+typedef struct {
+    s3_rom_flash_chip_t chip;
+    uint8_t dummy_len_plus[3];
+    uint8_t sig_matrix;
+} s3_rom_flash_legacy_data_t;
+#define ROM_FLASH_DATA (*(s3_rom_flash_legacy_data_t * volatile *)0x3fceffe4u)
+#define rom_flash_wait_idle ROM(int, 0x40000960, s3_rom_flash_chip_t *)
+#define rom_flash_read_status ROM(int, 0x40000ab0, s3_rom_flash_chip_t *, uint32_t *)
+#define rom_flash_read_status_high ROM(int, 0x40000abc, s3_rom_flash_chip_t *, uint32_t *)
 
 #define REG(a) (*(volatile uint32_t *)(a))
 
@@ -53,7 +62,7 @@ static uint32_t s3_execute_flash_command(uint8_t command, uint32_t mosi_data,
     spi_flash_ll_set_command(&SPIMEM_LL_APB, command, 8u);
     spi_flash_ll_set_addr_bitlen(&SPIMEM_LL_APB, 0u);
     spi_flash_ll_set_usr_address(&SPIMEM_LL_APB, 0u, 0u);
-    const uint32_t dummy = miso_len ? g_rom_spiflash_dummy_len_plus[1] : 0u;
+    const uint32_t dummy = miso_len ? ROM_FLASH_DATA->dummy_len_plus[1] : 0u;
     spi_flash_ll_set_dummy(&SPIMEM_LL_APB, dummy);
     spi_flash_ll_set_mosi_bitlen(&SPIMEM_LL_APB, mosi_len);
     spi_flash_ll_set_buffer_data(&SPIMEM_LL_APB, &mosi_data, mosi_len / 8u);
@@ -68,7 +77,7 @@ static uint32_t s3_execute_flash_command(uint8_t command, uint32_t mosi_data,
 }
 
 static int s3_flash_unlock(void) {
-    esp_rom_spiflash_chip_t *chip = &g_rom_flashchip;
+    s3_rom_flash_chip_t *chip = &ROM_FLASH_DATA->chip;
     uint32_t status1 = 0u, status2_raw = 0u;
     if (rom_flash_wait_idle(chip) != 0 || rom_flash_read_status(chip, &status1) != 0) return -1;
     const uint32_t device_id = chip->device_id;
