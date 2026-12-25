@@ -163,20 +163,25 @@ Stable publishing is deliberately gated. Do not enable it for the generic
 development board.
 
 After the production PCB, MCU, flash component, board revision, and bootloader
-profile have been verified, configure these repository variables:
+profile have been verified, add a canonical `firmware-profile.json` for that
+exact board. Set its status to `verified` and its release channel to
+`stable`, then generate and commit the matching application and bootloader
+identity files:
+
+```sh
+go run ./tools/board generate \
+  -profile boards/YOUR-BOARD/firmware-profile.json
+```
+
+Configure these repository variables:
 
 - `OTA_RELEASE_ENABLED=true`
-- `OTA_RELEASE_BOARD`
-- `OTA_RELEASE_LAYOUT`
-- `OTA_RELEASE_HW_REV_MIN` and `OTA_RELEASE_HW_REV_MAX`
-- `OTA_RELEASE_FLASH_BYTES`
-- `OTA_RELEASE_BOOT_ABI`
-- `OTA_RELEASE_MCU_REV_MIN` and `OTA_RELEASE_MCU_REV_MAX`
+- `OTA_RELEASE_PROFILE=boards/YOUR-BOARD/firmware-profile.json`
 
-The existing `OTA_PRIVATE_KEY` Actions secret is also required. Only the
-protected `main` workflow can publish stable releases. The device checks the
-signed channel and exact board identity; the server-side feed separation is
-not the only protection.
+The existing `OTA_PRIVATE_KEY` Actions secret is also required. CI verifies
+that the generated Go and C identities match the selected profile. Only the
+protected `main` workflow can publish stable releases. The current generic
+development profile cannot pass stable-profile validation.
 
 ## OTA v2 contract
 
