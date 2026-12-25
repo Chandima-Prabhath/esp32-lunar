@@ -2,24 +2,24 @@
 package ota
 
 const (
-	boardProfileProductID          = "moonlamp"
-	boardProfileBoardID            = "generic-esp32-devkit-30pin"
+	boardProfileProductID           = "moonlamp"
+	boardProfileBoardID             = "generic-esp32-devkit-30pin"
 	boardProfileHardwareRevision    = 0
 	boardProfileHardwareRevisionMin = 0
 	boardProfileHardwareRevisionMax = 0
-	boardProfileMCUFamily          = 1
-	boardProfileMCUVariant         = 1
-	boardProfileMCURevisionMin     = 301
-	boardProfileMCURevisionMax     = 301
-	boardProfileFlashCapacityBytes = 4194304
-	boardProfileSectorSize        = 4096
-	boardProfileBootloaderOffset   = 4096
-	boardProfileStateAddr          = 32768
-	boardProfileConfigAddr         = 40960
-	boardProfileSlotA              = 69632
-	boardProfileSlotB              = 2101248
-	boardProfileSlotSize           = 1966080
-	boardProfileFlashLayoutID      = "lunar-esp32-ab-v1"
-	boardProfileBootloaderABI      = 1
-	boardProfileReleaseChannel     = 2
+	boardProfileMCUFamily           = 1
+	boardProfileMCUVariant          = 1
+	boardProfileMCURevisionMin      = 301
+	boardProfileMCURevisionMax      = 301
+	boardProfileFlashCapacityBytes  = 4194304
+	boardProfileSectorSize          = 4096
+	boardProfileBootloaderOffset    = 4096
+	boardProfileStateAddr           = 32768
+	boardProfileConfigAddr          = 40960
+	boardProfileSlotA               = 69632
+	boardProfileSlotB               = 2101248
+	boardProfileSlotSize            = 1966080
+	boardProfileFlashLayoutID       = "lunar-esp32-ab-v1"
+	boardProfileBootloaderABI       = 1
+	boardProfileReleaseChannel      = 2
 )
