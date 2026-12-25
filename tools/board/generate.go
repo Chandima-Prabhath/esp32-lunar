@@ -13,8 +13,8 @@ import (
 func generateProfile(args []string) error {
 	fs := flag.NewFlagSet("generate", flag.ContinueOnError)
 	profilePath := fs.String("profile", "", "canonical firmware-profile.json (required)")
-	goOut := fs.String("go-out", "ota/board_profile_esp32.go", "generated TinyGo identity source")
-	cOut := fs.String("c-out", "bootloader/board_profile.h", "generated bootloader identity header")
+	goOut := fs.String("go-out", "", "generated TinyGo identity source (default: platform-specific)")
+	cOut := fs.String("c-out", "", "generated bootloader identity header (default: platform-specific)")
 	shOut := fs.String("sh-out", "", "generated shell flash layout variables (default: beside profile)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -22,12 +22,26 @@ func generateProfile(args []string) error {
 	if *profilePath == "" {
 		return errors.New("generate requires -profile")
 	}
-	if *shOut == "" {
-		*shOut = filepath.Join(filepath.Dir(*profilePath), "flash-layout.env")
-	}
 	profile, err := boardprofile.Load(*profilePath)
 	if err != nil {
 		return err
+	}
+	if *goOut == "" {
+		if profile.Platform == "esp32" {
+			*goOut = "ota/board_profile_esp32.go"
+		} else {
+			*goOut = filepath.Join("build", "generated", profile.Platform, "board_profile.go")
+		}
+	}
+	if *cOut == "" {
+		if profile.Platform == "esp32" {
+			*cOut = "bootloader/board_profile.h"
+		} else {
+			*cOut = filepath.Join("bootloader", "platform", profile.Platform, "board_profile.h")
+		}
+	}
+	if *shOut == "" {
+		*shOut = filepath.Join(filepath.Dir(*profilePath), "flash-layout.env")
 	}
 	if err := os.MkdirAll(filepath.Dir(*goOut), 0o755); err != nil {
 		return err
