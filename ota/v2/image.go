@@ -10,6 +10,9 @@ const (
 	ImageDescriptorOffset = 24
 	ImageDescriptorSize = 128
 	ImagePrefixSize = ImageDescriptorOffset + ImageDescriptorSize
+	ImageDescriptorCRCOffset = 118
+	ImageDescriptorReservedOffset = 122
+	ImageDescriptorReservedSize = 6
 )
 
 var imageMagic = [8]byte{'L', 'U', 'N', 'A', 'R', 'I', 'M', 'G'}
@@ -58,7 +61,7 @@ func validateImageDescriptor(d ImageDescriptor) error {
 		!validID(d.BoardID[:]) ||
 		!validID(d.FlashLayoutID[:]) ||
 		d.MinimumFlashBytes == 0 ||
-		d.ImageSize == 0 || d.ImageSize > MaxImageSize {
+		d.ImageSize < ImagePrefixSize || d.ImageSize > MaxImageSize {
 		return ErrImageDescriptor
 	}
 	return nil
@@ -87,7 +90,7 @@ func MarshalImageDescriptor(d ImageDescriptor) ([ImageDescriptorSize]byte, error
 	copy(out[86:110], d.FlashLayoutID[:])
 	binary.LittleEndian.PutUint32(out[110:114], d.MinimumFlashBytes)
 	binary.LittleEndian.PutUint32(out[114:118], d.ImageSize)
-	binary.LittleEndian.PutUint32(out[118:122], crc32IEEE(out[:118]))
+	binary.LittleEndian.PutUint32(out[ImageDescriptorCRCOffset:ImageDescriptorCRCOffset+4], crc32IEEE(out[:ImageDescriptorCRCOffset]))
 	return out, nil
 }
 
@@ -98,10 +101,10 @@ func ParseImageDescriptor(raw []byte) (ImageDescriptor, error) {
 		!bytes.Equal(raw[0:8], imageMagic[:]) ||
 		binary.LittleEndian.Uint16(raw[8:10]) != 1 ||
 		binary.LittleEndian.Uint16(raw[10:12]) != ImageDescriptorSize ||
-		binary.LittleEndian.Uint32(raw[118:122]) != crc32IEEE(raw[:118]) {
+		binary.LittleEndian.Uint32(raw[ImageDescriptorCRCOffset:ImageDescriptorCRCOffset+4]) != crc32IEEE(raw[:ImageDescriptorCRCOffset]) {
 		return d, ErrImageDescriptor
 	}
-	for _, value := range raw[122:ImageDescriptorSize] {
+	for _, value := range raw[ImageDescriptorReservedOffset:ImageDescriptorReservedOffset+ImageDescriptorReservedSize] {
 		if value != 0 {
 			return ImageDescriptor{}, ErrImageDescriptor
 		}
