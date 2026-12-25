@@ -1,13 +1,12 @@
-// Flash layout and boot state, shared by the bootloader and the firmware.
-// ota/layout.go and tools/ota/main.go repeat these values.
+// Boot-state format; board identity and flash layout come from board_profile.h.
 #pragma once
 #include <stdint.h>
+#include "board_profile.h"
 
 #define STATE_MAGIC 0x3254534Cu // "LST2"
 #define STATE_FORMAT_VERSION 2u
 #define STATE_RECORD_SIZE 32u
-// Generated from boards/<board>/firmware-profile.json.
-#include "board_profile.h"#define STATE_CONFIRMED 0u
+#define STATE_CONFIRMED 0u
 #define STATE_PENDING 1u
 #define STATE_TRYING 2u
 
