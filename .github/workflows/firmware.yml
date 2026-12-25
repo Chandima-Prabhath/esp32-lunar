@@ -96,6 +96,54 @@ jobs:
           python3 tools/esp32s3/inspect_elf.py \
             "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" \
             --flash-data-offset 0x400000 --flash-data-size 0x400000
+      - name: Package ESP32-S3 image fixture without OTA signing
+        run: |
+          out="$RUNNER_TEMP/esp32s3-package"
+          go run ./tools/ota release-v2 \
+            -bin "$RUNNER_TEMP/esp32s3-fixture/fixture.bin" \
+            -elf "$RUNNER_TEMP/esp32s3-fixture/fixture.elf" \
+            -version "$GITHUB_RUN_NUMBER" \
+            -profile tools/ota/testdata/esp32s3-test-profile.json \
+            -unsigned -o "$out"
+          test -s "$out/app-a.bin"
+          test -s "$out/app-b.bin"
+          test ! -e "$out/metadata.bin"
+          python3 - "$out" <<'PY'
+          import hashlib
+          import pathlib
+          import struct
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          images = [(root / "app-a.bin").read_bytes(), (root / "app-b.bin").read_bytes()]
+          for name, image in zip(("slot A", "slot B"), images):
+              if len(image) > 0x1E0000 or image[0] != 0xE9:
+                  raise SystemExit(f"{name}: invalid or oversized ESP image")
+              off = 152
+              checksum = 0xEF
+              for _ in range(image[1]):
+                  if off + 8 > len(image):
+                      raise SystemExit(f"{name}: truncated segment header")
+                  _, length = struct.unpack_from("<II", image, off)
+                  off += 8
+                  if off + length > len(image):
+                      raise SystemExit(f"{name}: truncated segment")
+                  for value in image[off:off + length]:
+                      checksum ^= value
+                  off += length
+              hash_offset = (off + 16) & ~15
+              if hash_offset <= off or hash_offset + 32 > len(image):
+                  raise SystemExit(f"{name}: missing ESP image checksum/hash")
+              if image[hash_offset - 1] != checksum:
+                  raise SystemExit(f"{name}: ESP image checksum mismatch")
+              if hashlib.sha256(image[:hash_offset]).digest() != image[hash_offset:hash_offset + 32]:
+                  raise SystemExit(f"{name}: ESP image SHA-256 mismatch")
+          if images[0] == images[1]:
+              raise SystemExit("slot A and slot B images were not independently relocated")
+          if images[0][24:152] != images[1][24:152]:
+              raise SystemExit("slot A and slot B image descriptors differ")
+          print("ESP32-S3 slot images passed descriptor, checksum, SHA-256, and size checks.")
+          PY
       - name: Upload ESP32-S3 ELF inspection fixture
         uses: actions/upload-artifact@v4
         with:
@@ -103,6 +151,8 @@ jobs:
           path: |
             ${{ runner.temp }}/esp32s3-fixture/fixture.elf
             ${{ runner.temp }}/esp32s3-fixture/fixture.bin
+            ${{ runner.temp }}/esp32s3-package/app-a.bin
+            ${{ runner.temp }}/esp32s3-package/app-b.bin
           if-no-files-found: error
           retention-days: 14
       - name: Build and size-check OTA bootloader

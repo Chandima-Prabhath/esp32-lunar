@@ -57,13 +57,26 @@ func TestInsertImageDescriptorRejectsTruncatedImage(t *testing.T) {
 	}
 }
 
-func TestReleaseV2RejectsUnimplementedPlatform(t *testing.T) {
-	profile := boardprofile.Profile{Platform: "esp32s3"}
-	if err := validateReleasePlatform(profile); err == nil {
-		t.Fatal("classic ESP32 image packager accepted ESP32-S3 profile")
-	}
-	profile.Platform = "esp32"
-	if err := validateReleasePlatform(profile); err != nil {
+func TestReleaseV2PlatformAndSigningGates(t *testing.T) {
+	classic := boardprofile.Profile{Platform: "esp32"}
+	if err := validateReleasePlatform(classic); err != nil {
 		t.Fatalf("classic ESP32 profile rejected: %v", err)
+	}
+	if err := validateReleaseSigningPlatform(classic, false); err != nil {
+		t.Fatalf("classic ESP32 signed release rejected: %v", err)
+	}
+
+	s3 := boardprofile.Profile{Platform: "esp32s3"}
+	if err := validateReleasePlatform(s3); err != nil {
+		t.Fatalf("ESP32-S3 image packager rejected: %v", err)
+	}
+	if err := validateReleaseSigningPlatform(s3, true); err != nil {
+		t.Fatalf("ESP32-S3 unsigned validation package rejected: %v", err)
+	}
+	if err := validateReleaseSigningPlatform(s3, false); err == nil {
+		t.Fatal("signed ESP32-S3 OTA accepted before its bootloader and rollback path exist")
+	}
+	if err := validateReleasePlatform(boardprofile.Profile{Platform: "esp32c3"}); err == nil {
+		t.Fatal("unsupported MCU platform accepted")
 	}
 }

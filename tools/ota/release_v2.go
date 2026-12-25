@@ -18,8 +18,17 @@ import (
 )
 
 func validateReleasePlatform(profile boardprofile.Profile) error {
-	if profile.Platform != "esp32" {
+	switch profile.Platform {
+	case "esp32", "esp32s3":
+		return nil
+	default:
 		return fmt.Errorf("OTA image packaging for MCU platform %q is not implemented yet", profile.Platform)
+	}
+}
+
+func validateReleaseSigningPlatform(profile boardprofile.Profile, unsigned bool) error {
+	if profile.Platform == "esp32s3" && !unsigned {
+		return errors.New("signed ESP32-S3 OTA is disabled until its bootloader and rollback path are implemented")
 	}
 	return nil
 }
@@ -46,6 +55,9 @@ func releaseV2(args []string) error {
 	if err := validateReleasePlatform(profile); err != nil {
 		return err
 	}
+	if err := validateReleaseSigningPlatform(profile, *unsigned); err != nil {
+		return err
+	}
 	channel := fwota.ChannelDevelopment
 	if profile.ReleaseChannel == "stable" {
 		channel = fwota.ChannelStable
@@ -58,16 +70,36 @@ func releaseV2(args []string) error {
 	if err != nil {
 		return err
 	}
-	dromSym, err := symbol(*elfPath, "_drom_flash_addr")
-	if err != nil {
-		return err
-	}
 	relocated := [2][]byte{}
-	for slot, target := range []uint32{profile.SlotAOffset, profile.SlotBOffset} {
-		relocated[slot], err = relocate(image, dromSym, target, profile.SlotSizeBytes)
+	slots := []uint32{profile.SlotAOffset, profile.SlotBOffset}
+	switch profile.Platform {
+	case "esp32":
+		dromSym, err := symbol(*elfPath, "_drom_flash_addr")
 		if err != nil {
 			return err
 		}
+		for slot, target := range slots {
+			relocated[slot], err = relocate(image, dromSym, target, profile.SlotSizeBytes)
+			if err != nil {
+				return err
+			}
+		}
+	case "esp32s3":
+		layout, err := loadESP32S3ELFLayout(*elfPath, profile)
+		if err != nil {
+			return err
+		}
+		if err := validateESP32S3ELFImage(*elfPath, image, layout); err != nil {
+			return err
+		}
+		for slot, target := range slots {
+			relocated[slot], err = relocateESP32S3(image, layout, profile, target, profile.SlotSizeBytes)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	for slot := range relocated {
 		if uint64(len(relocated[slot])+fwota.ImageDescriptorSize) > uint64(profile.SlotSizeBytes) {
 			return fmt.Errorf("slot %c image plus descriptor exceeds slot capacity", 'A'+slot)
 		}
@@ -144,7 +176,11 @@ func releaseV2(args []string) error {
 				return err
 			}
 		}
-		fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\n", profile.BoardID, finalSize)
+		if profile.Platform == "esp32s3" {
+			fmt.Printf("ESP32-S3 development images packaged for validation only: board %s, image size %d bytes; signed OTA remains disabled until S3 bootloader support exists\n", profile.BoardID, finalSize)
+		} else {
+			fmt.Printf("OTA v2 development images packaged for USB only: board %s, image size %d bytes; no OTA metadata emitted\n", profile.BoardID, finalSize)
+		}
 		return nil
 	}
 

@@ -504,3 +504,26 @@ startup MMU literal block all agree with the selected partition. It also
 checks the emitted ESP binary payload against the ELF. The S3 application
 packager, bootloader, emulator and final physical layout remain unimplemented
 and disabled.
+
+
+## 16. ESP32-S3 OTA image relocation (validation-only stage)
+
+The OTA image packager now has a dedicated ESP32-S3 path. It reads the pinned
+TinyGo ELF linker symbols, checks the emitted binary's RAM segments and
+flash-mapped payloads against that ELF, verifies the original ESP checksum and
+SHA-256, then recalculates IROM/DROM physical page bases for each A/B slot
+after accounting for the 128-byte image descriptor. It patches only the two
+slot-dependent flash-address words in the ROM-loaded data segment. The
+profile-selected `machine.Flash` partition mapping remains fixed and shared
+between both slots.
+
+CI packages the real TinyGo S3 fixture twice using a synthetic test profile,
+then checks both descriptor-prefixed images, their segment checksums, appended
+SHA-256 digests, sizes and independent slot relocation. The synthetic
+`0x400000..0x800000` data range and test slot geometry are validation inputs,
+not an approved product layout.
+
+This does not enable ESP32-S3 OTA installation. S3 packaging is currently
+limited to unsigned validation images with no OTA metadata. Signed S3 releases
+are rejected until the S3 bootloader platform, image-loading path and rollback
+behavior are implemented and tested. No S3 physical hardware has been tested.
