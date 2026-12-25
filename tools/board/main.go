@@ -60,7 +60,7 @@ var (
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal(errors.New("usage: board discover|validate|import [flags]"))
+		fatal(errors.New("usage: board discover|validate|import|generate [flags]"))
 	}
 	var err error
 	switch os.Args[1] {
