@@ -26,6 +26,13 @@ type Profile struct {
 	MCURevisionMin uint16 `json:"mcu_revision_min"`
 	MCURevisionMax uint16 `json:"mcu_revision_max"`
 	FlashCapacityBytes uint32 `json:"flash_capacity_bytes"`
+	FlashSectorSizeBytes uint32 `json:"flash_sector_size_bytes"`
+	BootloaderOffset uint32 `json:"bootloader_offset"`
+	BootStateOffset uint32 `json:"boot_state_offset"`
+	ConfigOffset uint32 `json:"config_offset"`
+	SlotAOffset uint32 `json:"slot_a_offset"`
+	SlotBOffset uint32 `json:"slot_b_offset"`
+	SlotSizeBytes uint32 `json:"slot_size_bytes"`
 	FlashLayoutID string `json:"flash_layout_id"`
 	BootloaderABI uint16 `json:"bootloader_abi"`
 	ReleaseChannel string `json:"release_channel"`
@@ -69,6 +76,20 @@ func (p Profile) Validate() error {
 	}
 	if p.MCURevisionMax < p.MCURevisionMin || p.FlashCapacityBytes == 0 || p.BootloaderABI == 0 {
 		return errors.New("invalid MCU revision range, flash capacity, or bootloader ABI")
+	}
+	if p.FlashSectorSizeBytes != 4096 ||
+		p.BootloaderOffset%p.FlashSectorSizeBytes != 0 ||
+		p.BootStateOffset%p.FlashSectorSizeBytes != 0 ||
+		p.ConfigOffset%p.FlashSectorSizeBytes != 0 ||
+		p.SlotAOffset%p.FlashSectorSizeBytes != 0 ||
+		p.SlotBOffset%p.FlashSectorSizeBytes != 0 ||
+		p.SlotSizeBytes == 0 || p.SlotSizeBytes%p.FlashSectorSizeBytes != 0 ||
+		p.BootloaderOffset >= p.BootStateOffset ||
+		p.BootStateOffset+2*p.FlashSectorSizeBytes > p.ConfigOffset ||
+		p.ConfigOffset+p.FlashSectorSizeBytes > p.SlotAOffset ||
+		p.SlotAOffset+p.SlotSizeBytes > p.SlotBOffset ||
+		p.SlotBOffset+p.SlotSizeBytes > p.FlashCapacityBytes {
+		return errors.New("flash layout is unaligned, overlapping, or exceeds flash capacity")
 	}
 	switch p.ReleaseChannel {
 	case "development":
