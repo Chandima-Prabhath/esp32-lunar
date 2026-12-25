@@ -6,7 +6,11 @@ import (
 	"errors"
 )
 
-const ImageDescriptorSize = 128
+const (
+	ImageDescriptorOffset = 24
+	ImageDescriptorSize = 128
+	ImagePrefixSize = ImageDescriptorOffset + ImageDescriptorSize
+)
 
 var imageMagic = [8]byte{'L', 'U', 'N', 'A', 'R', 'I', 'M', 'G'}
 
