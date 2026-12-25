@@ -10,6 +10,11 @@ import fwota "esp32-wifi/ota/v2"
 // own capacity and runtime detection implementation.
 func deviceIdentity(current uint32) fwota.DeviceIdentity {
 	var identity fwota.DeviceIdentity
+	// Fail closed if a generated profile is accidentally paired with this
+	// classic-ESP32-only runtime backend.
+	if boardProfilePlatform != "esp32" || boardProfileMCUFamily != fwota.MCUFamilyESP32 {
+		return identity
+	}
 	fwota.EncodeID(identity.ProductID[:], boardProfileProductID)
 	fwota.EncodeID(identity.BoardID[:], boardProfileBoardID)
 	fwota.EncodeID(identity.FlashLayoutID[:], boardProfileFlashLayoutID)
