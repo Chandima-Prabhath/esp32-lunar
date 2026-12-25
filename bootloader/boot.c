@@ -83,7 +83,9 @@ static int validate_image_descriptor(uint32_t base, uint32_t expected_version, u
     for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
     if (read_le16(d + 8) != 1u || read_le16(d + 10) != OTA_IMAGE_DESCRIPTOR_SIZE) return 0;
     if (read_le32(d + OTA_IMAGE_DESCRIPTOR_CRC_OFFSET) != crc32_ieee(d, OTA_IMAGE_DESCRIPTOR_CRC_OFFSET)) return 0;
-    for (uint32_t i = OTA_IMAGE_DESCRIPTOR_RESERVED_OFFSET; i < OTA_IMAGE_DESCRIPTOR_SIZE; i++) if (d[i] != 0) return 0;
+    for (uint32_t i = 0; i < OTA_IMAGE_DESCRIPTOR_RESERVED_SIZE; i++) {
+        if (d[OTA_IMAGE_DESCRIPTOR_RESERVED_OFFSET + i] != 0) return 0;
+    }
 
     uint32_t firmware_version = read_le32(d + 12);
     uint16_t hw_min = read_le16(d + 16);
