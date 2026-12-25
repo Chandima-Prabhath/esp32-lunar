@@ -91,14 +91,26 @@ func config(args []string) error {
 	return os.WriteFile(*out, b, 0o600)
 }
 
-// relocate turns an image that TinyGo built for flash offset 0x1000 into one
-// that runs from the given slot.
+// relocate turns a TinyGo ESP32 image built for flash offset 0x1000 into
+// an OTA-slot image. The OTA descriptor is inserted at byte offset 24 later,
+// so this function also reserves enough space to keep the flash-mapped DROM
+// payload 64 KiB aligned after that insertion.
 func relocate(image []byte, dromSym uint32, slot, slotSize uint32) ([]byte, error) {
+	if slot < 0x1000 {
+		return nil, errors.New("OTA slot offset is below the TinyGo image base")
+	}
 	out := append([]byte(nil), image...)
 	if len(out) < 24 || out[0] != 0xE9 {
 		return nil, errors.New("not an ESP32 image")
 	}
+
+	const (
+		esp32ImageFlashBase = uint64(0x1000)
+		esp32MMUPageSize    = uint64(64 * 1024)
+	)
+
 	off, patched := 24, false
+	var dromPadding uint64
 	sum := byte(0xEF)
 	for i := 0; i < int(out[1]); i++ {
 		if off+8 > len(out) {
@@ -110,14 +122,30 @@ func relocate(image []byte, dromSym uint32, slot, slotSize uint32) ([]byte, erro
 		if n < 0 || off+n > len(out) {
 			return nil, errors.New("truncated image")
 		}
-		if dromSym >= addr && int(dromSym-addr)+4 <= n {
+		if dromSym >= addr && uint64(dromSym-addr)+4 <= uint64(n) {
+			if patched {
+				return nil, errors.New("_drom_flash_addr appears in more than one image segment")
+			}
 			p := out[off+int(dromSym-addr):]
 			old := binary.LittleEndian.Uint32(p)
-			if old&0xFFFF != 0 {
-				return nil, fmt.Errorf("unexpected DROM address %#x: has TinyGo's image layout changed?", old)
+			if old < uint32(esp32ImageFlashBase) || uint64(old)%esp32MMUPageSize != 0 {
+				return nil, fmt.Errorf("unexpected DROM address %#x: expected a 64 KiB-aligned TinyGo image address", old)
 			}
-			// slot-0x1000 is a multiple of 64K, so pages stay aligned.
-			binary.LittleEndian.PutUint32(p, old+slot-0x1000)
+
+			// TinyGo lays DROM out on a 64 KiB boundary relative to the
+			// original 0x1000 image base. OTA inserts a 128-byte descriptor
+			// after the 24-byte ESP header, shifting every flash payload.
+			// Move DROM to the next valid MMU page and insert matching
+			// padding after the RAM-image hash below. IROM follows DROM
+			// using the same page-count calculation in TinyGo startup.
+			dromBeforePrefix := uint64(old) + uint64(slot) - esp32ImageFlashBase
+			dromAfterPrefix := dromBeforePrefix + uint64(fwota.ImageDescriptorSize)
+			alignedDROM := (dromAfterPrefix + esp32MMUPageSize - 1) &^ (esp32MMUPageSize - 1)
+			if alignedDROM > uint64(^uint32(0)) {
+				return nil, errors.New("relocated DROM address exceeds ESP32 flash address range")
+			}
+			dromPadding = alignedDROM - dromAfterPrefix
+			binary.LittleEndian.PutUint32(p, uint32(alignedDROM))
 			patched = true
 		}
 		for _, c := range out[off : off+n] {
@@ -128,15 +156,28 @@ func relocate(image []byte, dromSym uint32, slot, slotSize uint32) ([]byte, erro
 	if !patched {
 		return nil, errors.New("_drom_flash_addr not found in the image")
 	}
+
 	end := (off + 16) &^ 15 // checksum is the last byte before end
 	if end+32 > len(out) {
 		return nil, errors.New("truncated image")
 	}
 	out[end-1] = sum
 	hash := sha256.Sum256(out[:end])
-	copy(out[end:], hash[:])
-	if uint64(len(out)) > uint64(slotSize) {
-		return nil, fmt.Errorf("image is %d bytes, a slot holds %d", len(out), slotSize)
+	copy(out[end:end+32], hash[:])
+
+	// Insert the alignment gap after the RAM image's checksum and SHA-256,
+	// before TinyGo's already page-aligned DROM/IROM flash payloads. The OTA
+	// descriptor is inserted before all segments by insertImageDescriptor.
+	padding := int(dromPadding)
+	if uint64(len(out))+dromPadding+uint64(fwota.ImageDescriptorSize) > uint64(slotSize) {
+		return nil, fmt.Errorf("relocated image plus OTA descriptor and DROM alignment padding exceeds slot capacity %d", slotSize)
+	}
+	if padding != 0 {
+		padded := make([]byte, len(out)+padding)
+		hashEnd := end + 32
+		copy(padded[:hashEnd], out[:hashEnd])
+		copy(padded[hashEnd+padding:], out[hashEnd:])
+		out = padded
 	}
 	return out, nil
 }
