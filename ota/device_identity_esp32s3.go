@@ -95,3 +95,10 @@ func deviceIdentity(current uint32) fwota.DeviceIdentity {
 	identity.CurrentFirmwareVersion = current
 	return identity
 }
+
+ // CurrentDeviceIdentity returns the runtime-detected identity for this MCU
+ // combined with its generated board profile. Unknown or mismatched hardware
+ // returns a zero identity so release compatibility fails closed.
+func CurrentDeviceIdentity(current uint32) fwota.DeviceIdentity {
+	return deviceIdentity(current)
+}

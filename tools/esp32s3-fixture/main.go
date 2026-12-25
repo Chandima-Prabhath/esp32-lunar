@@ -3,6 +3,8 @@ package main
 import (
 	"machine"
 	"runtime"
+
+	"esp32-wifi/ota"
 )
 
 const message = "ESP32-S3 TinyGo OTA layout inspection fixture: flash-backed read-only data."
@@ -35,6 +37,19 @@ var flashAPIFixture = exerciseFlashAPI
 func main() {
 	result = consumeFlashData()
 	runtime.KeepAlive(flashAPIFixture)
+
+	identity := ota.CurrentDeviceIdentity(0)
+	println("S3 identity detected", "family", identity.MCUFamily,
+		"variant", identity.MCUVariant, "revision", identity.MCURevision,
+		"flash bytes", identity.FlashCapacityBytes)
+	if identity.MCUFamily != 2 || identity.MCUVariant != 1 ||
+		identity.MCURevision != 0 || identity.FlashCapacityBytes != 16*1024*1024 {
+		println("ESP32-S3 runtime identity validation failed")
+		for {
+		}
+	}
+
+	println("ESP32-S3 runtime identity verified")
 	println("ESP32-S3 TinyGo application reached main")
 	for {
 	}
