@@ -35,6 +35,23 @@ func TestCheckCompatibilityAcceptsExactDevelopmentTarget(t *testing.T) {
 	}
 }
 
+func TestCheckCompatibilityAcceptsExactS3TargetAndRejectsClassicCrossTarget(t *testing.T) {
+	d := s3TestDescriptor(t)
+	device := matchingDevice(t, d)
+	if err := CheckCompatibility(d, device); err != nil { t.Fatalf("matching S3 target rejected: %v", err) }
+	device.MCUFamily = MCUFamilyESP32
+	device.MCUVariant = MCUVariantESP32D0WDV3
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("S3 release accepted by classic ESP32 device: %v", err)
+	}
+	device = matchingDevice(t, d)
+	d.MCUFamily = MCUFamilyESP32
+	d.MCUVariant = MCUVariantESP32D0WDV3
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("classic ESP32 release accepted by S3 device: %v", err)
+	}
+}
+
 func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
 	d := testDescriptor(t)
 	d.HardwareRevisionMin = 1
