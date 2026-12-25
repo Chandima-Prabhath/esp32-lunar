@@ -14,7 +14,7 @@ import (
 	"esp32-wifi/ota/edwards25519"
 )
 
-func verifyManifestSignature(publicKey *[32]byte, message []byte, signature *[64]byte) bool {
+func verifyReleaseSignature(publicKey *[32]byte, message []byte, signature *[64]byte) bool {
 	if len(message) > 256 || signature[63]&0xe0 != 0 {
 		return false
 	}
