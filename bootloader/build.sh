@@ -12,7 +12,7 @@ FLASH_SIZE="$ESPTOOL_FLASH_SIZE"
 BOOT_OFFSET="$BOOTLOADER_OFFSET"
 STATE_OFFSET="$BOOT_STATE_OFFSET"
 tmp=$(mktemp -d)
-"$CC" -std=c11 -Os -mlittle-endian -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
+"$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -T boot.ld -o "$tmp/boot.elf" start.S boot.c -lgcc
 esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
