@@ -1,0 +1,95 @@
+package boardprofile
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func developmentProfile() Profile {
+	return Profile{
+		SchemaVersion: 1,
+		Status: "candidate",
+		ProductID: "moonlamp",
+		BoardID: "generic-esp32-devkit-30pin",
+		HardwareRevisionMin: 0,
+		HardwareRevisionMax: 0,
+		MCUFamily: "esp32",
+		MCUFamilyID: 1,
+		MCUVariant: "esp32-d0wd-v3",
+		MCUVariantID: 1,
+		MCURevisionMin: 301,
+		MCURevisionMax: 301,
+		FlashCapacityBytes: 4194304,
+		FlashLayoutID: "lunar-esp32-ab-v1",
+		BootloaderABI: 1,
+		ReleaseChannel: "development",
+	}
+}
+
+func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
+	p := developmentProfile()
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	goSource := string(p.GoSource())
+	cHeader := string(p.CHeader())
+	for _, want := range []string{
+		`boardProfileBoardID = "generic-esp32-devkit-30pin"`,
+		"boardProfileMCURevisionMin = 301",
+		"boardProfileReleaseChannel = 2",
+	} {
+		if !strings.Contains(goSource, want) {
+			t.Fatalf("generated Go source missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		`#define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"`,
+		"#define DEVICE_MCU_REVISION_MIN 301u",
+		"#define DEVICE_RELEASE_CHANNEL 2u",
+	} {
+		if !strings.Contains(cHeader, want) {
+			t.Fatalf("generated C header missing %q", want)
+		}
+	}
+}
+
+func TestStableProfileRequiresVerifiedProductionBoard(t *testing.T) {
+	p := developmentProfile()
+	p.ReleaseChannel = "stable"
+	if err := p.Validate(); err == nil {
+		t.Fatal("candidate generic board accepted for stable release")
+	}
+	p.Status = "verified"
+	p.BoardID = "moonlamp-rev-a"
+	p.HardwareRevisionMin = 1
+	p.HardwareRevisionMax = 1
+	if err := p.Validate(); err != nil {
+		t.Fatalf("verified production profile rejected: %v", err)
+	}
+}
+
+func TestLoadRejectsUnknownAndTrailingJSON(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile.json")
+	valid := `{"schema_version":1,"profile_status":"candidate","product_id":"moonlamp","board_id":"generic-esp32-devkit-30pin","hardware_revision_min":0,"hardware_revision_max":0,"mcu_family":"esp32","mcu_family_id":1,"mcu_variant":"esp32-d0wd-v3","mcu_variant_id":1,"mcu_revision_min":301,"mcu_revision_max":301,"flash_capacity_bytes":4194304,"flash_layout_id":"lunar-esp32-ab-v1","bootloader_abi":1,"release_channel":"development"}`
+	for _, content := range []string{
+		strings.TrimSuffix(valid, "}") + `,"unexpected":true}`,
+		valid + ` {`,
+		valid + ` {}`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("accepted invalid profile data: %s", content)
+		}
+	}
+	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("valid profile rejected: %v", err)
+	}
+}
