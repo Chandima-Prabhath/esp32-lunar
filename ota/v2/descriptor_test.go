@@ -64,7 +64,7 @@ func TestDescriptorRejectsUnsupportedMCUFamilyVariantPairs(t *testing.T) {
 		{"unknown family", 99, 1},
 		{"unknown classic ESP32 variant", MCUFamilyESP32, 99},
 		{"unknown S3 variant", MCUFamilyESP32S3, 99},
-		{"classic family with S3 variant", MCUFamilyESP32, MCUVariantESP32S3R8 + 1},
+		{"classic family with S3 variant", MCUFamilyESP32, MCUVariantESP32S3R8},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
