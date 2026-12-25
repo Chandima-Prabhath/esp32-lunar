@@ -45,7 +45,7 @@ func TestDevelopmentProfileValidatesAndGeneratesBothTargets(t *testing.T) {
 	}
 	goSource := string(p.GoSource())
 	cHeader := string(p.CHeader())
-	if !strings.HasPrefix(goSource, "//go:build esp32\n\n") {
+	if !strings.HasPrefix(goSource, "//go:build !esp32s3\n\n") {
 		t.Fatal("classic ESP32 generated source has no platform build constraint")
 	}
 	for _, want := range []string{

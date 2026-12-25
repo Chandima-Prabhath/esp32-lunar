@@ -153,6 +153,12 @@ func Load(path string) (Profile, error) {
 }
 
 func (p Profile) GoSource() []byte {
+	buildConstraint := p.Platform
+	if p.Platform == "esp32" {
+		// Keep the default classic identity available to host-side Go tests,
+		// while excluding it from the ESP32-S3 application build.
+		buildConstraint = "!esp32s3"
+	}
 	channel := "2"
 	if p.ReleaseChannel == "stable" {
 		channel = "1"
@@ -197,7 +203,7 @@ const (
 	boardProfileImageDescriptorReservedOffset = 122
 	boardProfileImageDescriptorReservedSize = 6
 )
-`, p.Platform, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
+`, buildConstraint, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,
