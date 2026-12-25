@@ -64,6 +64,36 @@ jobs:
           fi
       - name: Build
         run: ./build.sh "${{ github.run_number }}"
+      - name: Sign and publish development OTA v2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
+        env:
+          OTA_PRIVATE_KEY: ${{ secrets.OTA_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [ -z "$OTA_PRIVATE_KEY" ]; then
+            echo "::error::Add the OTA_PRIVATE_KEY repository secret before publishing development OTA releases"
+            exit 1
+          fi
+          go run ./tools/ota release-v2 \
+            -bin build/app.bin -elf build/app.elf \
+            -version "${{ github.run_number }}" -channel development \
+            -board generic-esp32-devkit-30pin -flash-layout lunar-esp32-ab-v1 \
+            -hardware-rev-min 0 -hardware-rev-max 0 \
+            -minimum-flash-bytes 4194304 -bootloader-abi 1 \
+            -mcu-revision-min 301 -mcu-revision-max 301 \
+            -o dist-dev
+          gh release create "dev-v${{ github.run_number }}" \
+            dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin \
+            --prerelease --title "Development firmware ${{ github.run_number }}" \
+            --notes "Development OTA v2 build from ${{ github.sha }}"
+          if gh release view dev-latest >/dev/null 2>&1; then
+            gh release upload dev-latest dist-dev/metadata.bin --clobber
+          else
+            gh release create dev-latest dist-dev/metadata.bin --prerelease \
+              --title "Development latest" \
+              --notes "Mutable metadata pointer for the development OTA feed"
+          fi
       - name: Sign and release OTA v2
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.OTA_RELEASE_ENABLED == 'true'
         env:
