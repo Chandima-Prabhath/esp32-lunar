@@ -3,12 +3,6 @@
 #pragma once
 #include <stdint.h>
 
-#define SECTOR 0x1000u
-#define STATE_ADDR 0x8000u // two sectors
-#define SLOT_A 0x11000u    // slots start at N*64K + 0x1000, see README
-#define SLOT_B 0x201000u
-#define SLOT_SIZE 0x1E0000u
-
 #define STATE_MAGIC 0x3254534Cu // "LST2"
 #define STATE_FORMAT_VERSION 2u
 #define STATE_RECORD_SIZE 32u
