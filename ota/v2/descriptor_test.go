@@ -17,6 +17,8 @@ func testDescriptor(t *testing.T) Descriptor {
 	d.ReleaseChannel = ChannelDevelopment
 	d.MCUFamily = MCUFamilyESP32
 	d.MCUVariant = MCUVariantESP32D0WDV3
+	d.MCURevisionMin = 301
+	d.MCURevisionMax = 301
 	if !EncodeID(d.ProductID[:], "moonlamp") ||
 		!EncodeID(d.BoardID[:], "generic-esp32-devkit-30pin") ||
 		!EncodeID(d.FlashLayoutID[:], "lunar-esp32-ab-v1") {
@@ -43,14 +45,14 @@ func TestDescriptorRoundTripAndOffsets(t *testing.T) {
 	if binary.LittleEndian.Uint16(raw[0:2]) != 2 ||
 		binary.LittleEndian.Uint16(raw[2:4]) != DescriptorSize ||
 		binary.LittleEndian.Uint32(raw[4:8]) != want.FirmwareVersion ||
-		binary.LittleEndian.Uint32(raw[98:102]) != want.MinimumFlashBytes ||
+		binary.LittleEndian.Uint32(raw[106:110]) != want.MinimumFlashBytes ||
 		binary.LittleEndian.Uint32(raw[102:106]) != want.ImageSize[0] ||
-		binary.LittleEndian.Uint32(raw[138:142]) != want.ImageSize[1] {
+		binary.LittleEndian.Uint32(raw[142:146]) != want.ImageSize[1] {
 		t.Fatal("descriptor fields are not encoded at their specified offsets")
 	}
-	if !bytes.Equal(raw[18:26], []byte("moonlamp")) ||
-		!bytes.Equal(raw[42:68], []byte("generic-esp32-devkit-30pin")) ||
-		!bytes.Equal(raw[74:91], []byte("lunar-esp32-ab-v1")) {
+	if !bytes.Equal(raw[22:30], []byte("moonlamp")) ||
+		!bytes.Equal(raw[46:72], []byte("generic-esp32-devkit-30pin")) ||
+		!bytes.Equal(raw[78:95], []byte("lunar-esp32-ab-v1")) {
 		t.Fatal("identifier fields are not canonically encoded")
 	}
 	got, err := ParseDescriptor(raw[:])
@@ -102,13 +104,14 @@ func TestParseDescriptorRejectsMalformedFields(t *testing.T) {
 		{"unknown channel", func(b []byte) { b[14] = 9 }},
 		{"unknown MCU family", func(b []byte) { b[15] = 9 }},
 		{"unknown MCU variant", func(b []byte) { b[16] = 9 }},
-		{"invalid identifier", func(b []byte) { b[18] = 'M' }},
-		{"nonzero identifier padding", func(b []byte) { b[27] = 'x' }},
-		{"reserved byte", func(b []byte) { b[174] = 1 }},
+		{"invalid identifier", func(b []byte) { b[22] = 'M' }},
+		{"nonzero identifier padding", func(b []byte) { b[31] = 'x' }},
+		{"reserved byte", func(b []byte) { b[178] = 1 }},
 		{"zero firmware version", func(b []byte) { clear(b[4:8]) }},
 		{"invalid hardware range", func(b []byte) { binary.LittleEndian.PutUint16(b[8:10], 2); binary.LittleEndian.PutUint16(b[10:12], 1) }},
-		{"zero image size", func(b []byte) { clear(b[102:106]) }},
-		{"oversized image", func(b []byte) { binary.LittleEndian.PutUint32(b[138:142], MaxImageSize+1) }},
+		{"invalid MCU revision range", func(b []byte) { binary.LittleEndian.PutUint16(b[18:20], 302); binary.LittleEndian.PutUint16(b[20:22], 301) }},
+		{"zero image size", func(b []byte) { clear(b[106:110]) }},
+		{"oversized image", func(b []byte) { binary.LittleEndian.PutUint32(b[142:146], MaxImageSize+1) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
