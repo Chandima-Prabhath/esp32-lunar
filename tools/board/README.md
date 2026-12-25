@@ -18,9 +18,12 @@ Use the ROM bootloader flash-ID command to avoid the temporary stub flasher:
 go run ./tools/board discover --port /dev/ttyUSB0 --out build/discovery/esp32.json
 ```
 
-The report includes chip variant/revision, any reported crystal frequency,
-flash manufacturer/device IDs, capacity, voltage (when reported), esptool
-version, method and timestamp. The tool deliberately does not persist raw
+The report includes chip variant/revision, esptool's estimated crystal
+frequency (when reported), flash manufacturer/device IDs, capacity, voltage
+(when reported), esptool version, method and timestamp. The crystal value is
+an observation inferred by esptool from UART timing; it is not a direct
+measurement of the physical crystal and must not be used by itself to set
+board clock configuration. The tool deliberately does not persist raw
 terminal output because the esptool connection banner includes the factory
 MAC address. A failed or partial flash identification produces no report.
 
@@ -61,8 +64,9 @@ profile or approves a profile automatically.
 
 - esptool CLI text is parsed using strict, fixture-tested patterns. Keep
   esptool pinned in development/CI and add fixtures when upgrading versions.
-- Crystal frequency is an observation reported by esptool, not proof of the
-  crystal marking or board schematic.
+- Crystal frequency is an estimate reported by esptool from UART timing, not
+  a direct measurement or proof of the crystal marking or board schematic.
+  It is recorded as an observation, not module configuration.
 - Flash IDs/capacity identify the attached flash device, not the board vendor.
 - GPIO wiring, LED polarity, USB-UART bridge, regulator and electrical limits
   require separate board-level verification.
