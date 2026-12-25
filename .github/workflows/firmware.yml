@@ -77,11 +77,8 @@ jobs:
           fi
           go run ./tools/ota release-v2 \
             -bin build/app.bin -elf build/app.elf \
-            -version "${{ github.run_number }}" -channel development \
-            -board generic-esp32-devkit-30pin -flash-layout lunar-esp32-ab-v1 \
-            -hardware-rev-min 0 -hardware-rev-max 0 \
-            -minimum-flash-bytes 4194304 -bootloader-abi 1 \
-            -mcu-revision-min 301 -mcu-revision-max 301 \
+            -version "${{ github.run_number }}" \
+            -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
             -o dist-dev
           gh release create "dev-v${{ github.run_number }}" \
             dist-dev/app-a.bin dist-dev/app-b.bin dist-dev/metadata.bin \
@@ -99,33 +96,17 @@ jobs:
         env:
           OTA_PRIVATE_KEY: ${{ secrets.OTA_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
-          OTA_RELEASE_BOARD: ${{ vars.OTA_RELEASE_BOARD }}
-          OTA_RELEASE_LAYOUT: ${{ vars.OTA_RELEASE_LAYOUT }}
-          OTA_RELEASE_HW_REV_MIN: ${{ vars.OTA_RELEASE_HW_REV_MIN }}
-          OTA_RELEASE_HW_REV_MAX: ${{ vars.OTA_RELEASE_HW_REV_MAX }}
-          OTA_RELEASE_FLASH_BYTES: ${{ vars.OTA_RELEASE_FLASH_BYTES }}
-          OTA_RELEASE_BOOT_ABI: ${{ vars.OTA_RELEASE_BOOT_ABI }}
-          OTA_RELEASE_MCU_REV_MIN: ${{ vars.OTA_RELEASE_MCU_REV_MIN }}
-          OTA_RELEASE_MCU_REV_MAX: ${{ vars.OTA_RELEASE_MCU_REV_MAX }}
+          OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
         run: |
           set -eu
-          for name in OTA_PRIVATE_KEY OTA_RELEASE_BOARD OTA_RELEASE_LAYOUT OTA_RELEASE_HW_REV_MIN OTA_RELEASE_HW_REV_MAX OTA_RELEASE_FLASH_BYTES OTA_RELEASE_BOOT_ABI OTA_RELEASE_MCU_REV_MIN OTA_RELEASE_MCU_REV_MAX; do
-            eval "value=\${$name}"
-            if [ -z "$value" ]; then
-              echo "::error::$name must be configured before stable OTA releases are enabled"
-              exit 1
-            fi
-          done
+          if [ -z "$OTA_PRIVATE_KEY" ] || [ -z "$OTA_RELEASE_PROFILE" ]; then
+            echo "::error::OTA_PRIVATE_KEY and OTA_RELEASE_PROFILE must be configured before stable OTA releases are enabled"
+            exit 1
+          fi
+          test -f "$OTA_RELEASE_PROFILE"
           go run ./tools/ota release-v2 \
             -bin build/app.bin -elf build/app.elf \
-            -version "${{ github.run_number }}" -channel stable \
-            -board "$OTA_RELEASE_BOARD" -flash-layout "$OTA_RELEASE_LAYOUT" \
-            -hardware-rev-min "$OTA_RELEASE_HW_REV_MIN" \
-            -hardware-rev-max "$OTA_RELEASE_HW_REV_MAX" \
-            -minimum-flash-bytes "$OTA_RELEASE_FLASH_BYTES" \
-            -bootloader-abi "$OTA_RELEASE_BOOT_ABI" \
-            -mcu-revision-min "$OTA_RELEASE_MCU_REV_MIN" \
-            -mcu-revision-max "$OTA_RELEASE_MCU_REV_MAX" \
+            -version "${{ github.run_number }}" -profile "$OTA_RELEASE_PROFILE" \
             -o dist
           gh release create "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin \
             --latest --title "Firmware ${{ github.run_number }}" \
