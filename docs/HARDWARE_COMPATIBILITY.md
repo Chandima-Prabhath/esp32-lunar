@@ -161,13 +161,14 @@ Each relocated slot image carries a **128-byte** fixed-layout image descriptor a
 | 23 | 2 | MCU variant enum |
 | 25 | 2 | MCU silicon revision minimum |
 | 27 | 2 | MCU silicon revision maximum |
-| 29 | 24 | Product ID |
-| 53 | 32 | Board ID |
-| 85 | 24 | Flash-layout ID |
-| 109 | 4 | Minimum flash bytes |
-| 113 | 4 | Final slot image size in bytes |
-| 117 | 4 | CRC-32/IEEE over bytes 0..116 |
-| 121 | 7 | Reserved; all zero |
+| 29 | 1 | Release channel (1 stable, 2 development) |
+| 30 | 24 | Product ID |
+| 54 | 32 | Board ID |
+| 86 | 24 | Flash-layout ID |
+| 110 | 4 | Minimum flash bytes |
+| 114 | 4 | Final slot image size in bytes |
+| 118 | 4 | CRC-32/IEEE over bytes 0..117 |
+| 122 | 6 | Reserved; all zero |
 
 Identifier encoding and validation rules are identical to the OTA v2 descriptor. The image descriptor's slot-size field must equal the actual image length for that slot. Its firmware version and target identity must match the signed release descriptor.
 
