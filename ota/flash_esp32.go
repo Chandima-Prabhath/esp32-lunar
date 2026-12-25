@@ -39,6 +39,33 @@ static int ota_flash_op(int op, uint32_t addr, uint32_t len) {
 	return res;
 }
 
+// ESP32 wafer revision: major*100 + minor, following ESP-IDF's eFuse
+// revision encoding. These are read-only eFuse/system registers.
+static uint32_t ota_chip_revision(void) {
+	uint32_t word3 = *(volatile uint32_t *)0x3FF5A00C;
+	uint32_t word5 = *(volatile uint32_t *)0x3FF5A014;
+	uint32_t syscon_date = *(volatile uint32_t *)0x3FF6607C;
+	uint32_t rev_bits = (((syscon_date >> 31) & 1) << 2) |
+		(((word5 >> 20) & 1) << 1) | ((word3 >> 15) & 1);
+	uint32_t major = 0;
+	switch (rev_bits) {
+	case 0: major = 0; break;
+	case 1: major = 1; break;
+	case 3: major = 2; break;
+	case 7: major = 3; break;
+	default: return 0; // Unknown eFuse encoding: fail closed.
+	}
+	return major * 100 + ((word5 >> 24) & 3);
+}
+
+// The current board profile maps package ID 1 to ESP32-D0WD-V3.
+// Unknown package IDs intentionally map to an unsupported variant.
+static uint32_t ota_chip_variant(void) {
+	uint32_t word3 = *(volatile uint32_t *)0x3FF5A00C;
+	uint32_t package_id = (word3 >> 9) & 7;
+	return package_id == 1 ? 1 : 0;
+}
+
 static uint8_t *ota_buffer(void) { return (uint8_t *)ota_buf; }
 */
 import "C"
@@ -65,6 +92,14 @@ func runningSlot() (uint32, bool) {
 		return 1, true
 	}
 	return 0, false // flashed directly with "tinygo flash": no bootloader
+}
+
+func detectedMCURevision() uint16 {
+	return uint16(C.ota_chip_revision())
+}
+
+func detectedMCUVariant() uint16 {
+	return uint16(C.ota_chip_variant())
 }
 
 func buffer() []byte {
