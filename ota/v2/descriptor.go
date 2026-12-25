@@ -47,24 +47,47 @@ type Descriptor struct {
 	ReleaseChannel Channel
 	MCUFamily uint8
 	MCUVariant uint16
-	ProductID string
-	BoardID string
-	FlashLayoutID string
+	ProductID [24]byte
+	BoardID [32]byte
+	FlashLayoutID [24]byte
 	MinimumFlashBytes uint32
 	ImageSize [2]uint32
 	ImageSHA256 [2][32]byte
 }
 
-func validID(s string, width int) bool {
-	if len(s) == 0 || len(s) > width {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+func validID(src []byte) bool {
+	end := len(src)
+	for i, c := range src {
+		if c == 0 {
+			end = i
+			for _, tail := range src[i:] {
+				if tail != 0 {
+					return false
+				}
+			}
+			break
+		}
 		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
 			return false
 		}
 	}
+	return end > 0
+}
+
+// EncodeID writes a lowercase ASCII identifier into a zero-padded fixed field.
+// It returns false for an empty, oversized, or invalid identifier.
+func EncodeID(dst []byte, value string) bool {
+	if len(value) == 0 || len(value) > len(dst) {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	clear(dst)
+	copy(dst, value)
 	return true
 }
 
@@ -75,9 +98,9 @@ func validate(d Descriptor) error {
 		(d.ReleaseChannel != ChannelStable && d.ReleaseChannel != ChannelDevelopment) ||
 		d.MCUFamily != MCUFamilyESP32 ||
 		d.MCUVariant != MCUVariantESP32D0WDV3 ||
-		!validID(d.ProductID, 24) ||
-		!validID(d.BoardID, 32) ||
-		!validID(d.FlashLayoutID, 24) ||
+		!validID(d.ProductID[:]) ||
+		!validID(d.BoardID[:]) ||
+		!validID(d.FlashLayoutID[:]) ||
 		d.MinimumFlashBytes == 0 {
 		return ErrInvalid
 	}
@@ -87,26 +110,6 @@ func validate(d Descriptor) error {
 		}
 	}
 	return nil
-}
-
-func putID(dst []byte, value string) {
-	clear(dst)
-	copy(dst, value)
-}
-
-func readID(src []byte) (string, bool) {
-	end := bytes.IndexByte(src, 0)
-	if end < 0 {
-		end = len(src)
-	} else {
-		for _, b := range src[end:] {
-			if b != 0 {
-				return "", false
-			}
-		}
-	}
-	value := string(src[:end])
-	return value, validID(value, len(src))
 }
 
 // MarshalDescriptor encodes a descriptor into its canonical 192-byte form.
@@ -124,9 +127,9 @@ func MarshalDescriptor(d Descriptor) ([DescriptorSize]byte, error) {
 	out[14] = byte(d.ReleaseChannel)
 	out[15] = d.MCUFamily
 	binary.LittleEndian.PutUint16(out[16:18], d.MCUVariant)
-	putID(out[18:42], d.ProductID)
-	putID(out[42:74], d.BoardID)
-	putID(out[74:98], d.FlashLayoutID)
+	copy(out[18:42], d.ProductID[:])
+	copy(out[42:74], d.BoardID[:])
+	copy(out[74:98], d.FlashLayoutID[:])
 	binary.LittleEndian.PutUint32(out[98:102], d.MinimumFlashBytes)
 	binary.LittleEndian.PutUint32(out[102:106], d.ImageSize[0])
 	copy(out[106:138], d.ImageSHA256[0][:])
@@ -149,14 +152,10 @@ func ParseDescriptor(raw []byte) (Descriptor, error) {
 			return d, ErrMalformed
 		}
 	}
-	var ok bool
-	if d.ProductID, ok = readID(raw[18:42]); !ok {
-		return Descriptor{}, ErrMalformed
-	}
-	if d.BoardID, ok = readID(raw[42:74]); !ok {
-		return Descriptor{}, ErrMalformed
-	}
-	if d.FlashLayoutID, ok = readID(raw[74:98]); !ok {
+	copy(d.ProductID[:], raw[18:42])
+	copy(d.BoardID[:], raw[42:74])
+	copy(d.FlashLayoutID[:], raw[74:98])
+	if !validID(d.ProductID[:]) || !validID(d.BoardID[:]) || !validID(d.FlashLayoutID[:]) {
 		return Descriptor{}, ErrMalformed
 	}
 	d.FirmwareVersion = binary.LittleEndian.Uint32(raw[4:8])
