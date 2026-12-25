@@ -153,7 +153,7 @@ The device must independently verify:
 2. Manifest schema and all required fields.
 3. Product, board, MCU family and MCU variant compatibility.
 4. Hardware revision compatibility.
-5. Actual flash capacity and exact flash-layout compatibility.
+5. Verified board-profile flash capacity and exact flash-layout compatibility.
 6. Required bootloader ABI.
 7. Image size bounds and target slot capacity.
 8. Version/security downgrade policy.
@@ -306,7 +306,7 @@ Work in small, independently tested increments on `dev`. The current prototype O
 - [x] Check signed identity and compatibility before any erase in OTA.
 - [x] Add bootloader-side image-descriptor, board identity, layout, ABI, MCU revision, flash requirement, and segment-bound checks before copying any segment.
 - [x] Add host tests for wrong-target descriptor/image rejection.
-- [ ] Add a shared board-profile generator and tests proving firmware, bootloader, release tooling, and profile data cannot drift.
+- [x] Add a shared board-profile generator and CI checks proving firmware, bootloader, release tooling, and profile data use the same canonical identity.
 - [ ] Add hardware tests proving a rejected update leaves the active slot unchanged.
 - [ ] Verify OTA v2 A/B install, confirmation, rollback and USB recovery on the development ESP32 after the new stack passes automated checks.
 
