@@ -79,7 +79,8 @@ static int id_matches(const uint8_t *field, uint32_t width, const char *expected
 }
 
 static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
-    uint8_t d[IMAGE_DESCRIPTOR_SIZE];
+    uint32_t d_words[IMAGE_DESCRIPTOR_SIZE / 4];
+    uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
     if (rom_read(base + IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, sizeof d) != 0) return 0;
     for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
@@ -102,11 +103,13 @@ static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
     uint32_t actual_mcu_variant = chip_variant();
 
     if (firmware_version == 0 || hw_max < hw_min ||
+        hw_min < DEVICE_HARDWARE_REVISION_MIN || hw_max > DEVICE_HARDWARE_REVISION_MAX ||
         DEVICE_HARDWARE_REVISION < hw_min || DEVICE_HARDWARE_REVISION > hw_max ||
         boot_abi != DEVICE_BOOTLOADER_ABI ||
         mcu_family != DEVICE_MCU_FAMILY || mcu_variant != DEVICE_MCU_VARIANT ||
         actual_mcu_variant != DEVICE_MCU_VARIANT ||
         mcu_rev_max < mcu_rev_min ||
+        mcu_rev_min < DEVICE_MCU_REVISION_MIN || mcu_rev_max > DEVICE_MCU_REVISION_MAX ||
         actual_mcu_revision < mcu_rev_min || actual_mcu_revision > mcu_rev_max ||
         channel != DEVICE_RELEASE_CHANNEL ||
         minimum_flash == 0 || minimum_flash > DEVICE_FLASH_CAPACITY_BYTES ||
