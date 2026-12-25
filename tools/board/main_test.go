@@ -83,12 +83,12 @@ func TestImportProfilesKeepsCrystalAsObservation(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	boardYAML := string(boardData)
 	if !strings.Contains(boardYAML, "crystal_frequency_estimate_mhz: 40") {
-		t.Fatalf("expected crystal estimate observation in generated board profile:\\n%s", boardYAML)
+		t.Fatalf("expected crystal estimate observation in generated board profile:\n%s", boardYAML)
 	}
 	if strings.Contains(boardYAML, "crystal_frequency_mhz:") || strings.Contains(boardYAML, "crystal_confidence:") {
-		t.Fatalf("esptool estimate must not become module configuration:\\n%s", boardYAML)
+		t.Fatalf("esptool estimate must not become module configuration:\n%s", boardYAML)
 	}
-	if !strings.Contains(boardYAML, "unverified:\\n  - module_crystal_frequency") {
-		t.Fatalf("expected physical crystal frequency to remain unverified:\\n%s", boardYAML)
+	if !strings.Contains(boardYAML, "unverified:\n  - module_crystal_frequency") {
+		t.Fatalf("expected physical crystal frequency to remain unverified:\n%s", boardYAML)
 	}
 }
