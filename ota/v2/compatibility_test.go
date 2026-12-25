@@ -67,6 +67,21 @@ func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
 	}
 }
 
+func TestCheckCompatibilityRejectsDescriptorRangesOutsideProfile(t *testing.T) {
+	d := testDescriptor(t)
+	device := matchingDevice(t, d)
+	d.HardwareRevisionMax++
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("broader hardware revision range accepted: %v", err)
+	}
+	d = testDescriptor(t)
+	device = matchingDevice(t, d)
+	d.MCURevisionMax++
+	if err := CheckCompatibility(d, device); !errors.Is(err, ErrIncompatible) {
+		t.Fatalf("broader MCU revision range accepted: %v", err)
+	}
+}
+
 func TestCheckCompatibilityRequiresNewerFirmware(t *testing.T) {
 	d := testDescriptor(t)
 	device := matchingDevice(t, d)
