@@ -50,7 +50,10 @@ jobs:
           node --check relay/worker.js
           npm test --prefix relay
       - name: Validate shell scripts
-        run: bash -n flash-esp32.sh build.sh bootloader/build.sh
+        run: |
+          bash -n flash-esp32.sh build.sh bootloader/build.sh
+          sh -n tools/emulator/run-esp32.sh
+          python3 -m py_compile tools/emulator/make_esp32_efuse.py
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
@@ -121,6 +124,21 @@ jobs:
           . "$(dirname "$profile")/flash-layout.env"
           export TINYGO_TARGET
           ./build.sh "${{ github.run_number }}"
+      - name: Install ESP32 emulator and esptool
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/v1.6.0/install.sh | sh -s -- --version 1.6.0 --bin-dir "$RUNNER_TEMP/esp-emu-bin" --quiet
+          echo "$RUNNER_TEMP/esp-emu-bin" >> "$GITHUB_PATH"
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/esptool-python" esptool==5.5.0
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/esptool" <<'EOF'
+          #!/bin/sh
+          PYTHONPATH="$RUNNER_TEMP/esptool-python" exec python3 -m esptool "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/esptool"
+      - name: Emulate ESP32 ROM, OTA bootloader, and TinyGo startup
+        env:
+          ESPTOOL: ${{ runner.temp }}/bin/esptool
+        run: sh tools/emulator/run-esp32.sh
       - name: Sign and publish development OTA v2
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
         env:
