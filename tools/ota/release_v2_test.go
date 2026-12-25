@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"esp32-wifi/internal/boardprofile"
 	fwota "esp32-wifi/ota/v2"
 )
 
@@ -53,5 +54,16 @@ func TestInsertImageDescriptorRejectsTruncatedImage(t *testing.T) {
 		if _, err := insertImageDescriptor(image, descriptor); err == nil {
 			t.Fatalf("accepted malformed image with %d bytes", len(image))
 		}
+	}
+}
+
+func TestReleaseV2RejectsUnimplementedPlatform(t *testing.T) {
+	profile := boardprofile.Profile{Platform: "esp32s3"}
+	if err := validateReleasePlatform(profile); err == nil {
+		t.Fatal("classic ESP32 image packager accepted ESP32-S3 profile")
+	}
+	profile.Platform = "esp32"
+	if err := validateReleasePlatform(profile); err != nil {
+		t.Fatalf("classic ESP32 profile rejected: %v", err)
 	}
 }
