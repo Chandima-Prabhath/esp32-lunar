@@ -23,6 +23,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 "$CC" -std=c11 -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin \
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
+    -Wl,-z,max-page-size=0x100 \
     -DBOOTLOADER_BOARD_PROFILE_HEADER=\"$BOOTLOADER_BOARD_PROFILE_HEADER\" \
     -T platform/esp32s3/boot.ld -o "$tmp/boot.elf" \
     platform/esp32s3/start.S core/boot.c core/image_descriptor.c \
