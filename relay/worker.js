@@ -5,7 +5,8 @@ const METADATA_SIZE = 268;
 const MAX_IMAGE_SIZE = 0x1e0000;
 
 async function releaseAsset(tag, file) {
-  const where = tag === "latest" ? "latest/download" : `download/${tag}`;
+  const releaseTag = tag === "dev/latest" ? "dev-latest" : tag;
+  const where = tag === "latest" ? "latest/download" : `download/${releaseTag}`;
   return fetch(`https://github.com/${REPO}/releases/${where}/${file}`);
 }
 
