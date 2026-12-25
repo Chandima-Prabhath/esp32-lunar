@@ -478,5 +478,3 @@ func validateS3RAMSectionData(
 	}
 	return nil
 }
-	return nil
-}
