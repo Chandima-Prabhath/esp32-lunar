@@ -14,11 +14,15 @@ func deviceIdentity(current uint32) fwota.DeviceIdentity {
 	fwota.EncodeID(identity.BoardID[:], boardProfileBoardID)
 	fwota.EncodeID(identity.FlashLayoutID[:], boardProfileFlashLayoutID)
 	identity.HardwareRevision = boardProfileHardwareRevision
+	identity.HardwareRevisionMin = boardProfileHardwareRevisionMin
+	identity.HardwareRevisionMax = boardProfileHardwareRevisionMax
 	identity.MCUFamily = uint8(boardProfileMCUFamily)
 	identity.MCUVariant = detectedMCUVariant()
 	if identity.MCUVariant != uint16(boardProfileMCUVariant) {
 		identity.MCUVariant = 0
 	}
+	identity.MCURevisionMin = boardProfileMCURevisionMin
+	identity.MCURevisionMax = boardProfileMCURevisionMax
 	identity.MCURevision = detectedMCURevision()
 	if identity.MCURevision < boardProfileMCURevisionMin || identity.MCURevision > boardProfileMCURevisionMax {
 		identity.MCURevision = 0
