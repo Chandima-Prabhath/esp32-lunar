@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -36,7 +37,7 @@ func releaseV2(args []string) error {
 	}
 	if *bin == "" || *elfPath == "" || *version == 0 || *board == "" ||
 		*layout == "" || *flashBytes == 0 || *bootABI == 0 ||
-		*hwMin > 0xFFFF || *hwMax > 0xFFFF || *flashBytes > 0xFFFFFFFF || *bootABI > 0xFFFF {
+		*version > 0xFFFFFFFF || *hwMin > 0xFFFF || *hwMax > 0xFFFF || *flashBytes > 0xFFFFFFFF || *bootABI > 0xFFFF {
 		return errors.New("release-v2 requires -bin, -elf, -version, -board, -flash-layout, -minimum-flash-bytes and -bootloader-abi; numeric identity fields must fit their encoded widths")
 	}
 	if *hwMax < *hwMin {
@@ -67,7 +68,7 @@ func releaseV2(args []string) error {
 		return err
 	}
 	relocated := [2][]byte{}
-	for slot, target := range []uint32{slotA, slotB} {
+	for slot := range []uint32{slotA, slotB} {
 		relocated[slot], err = relocate(image, dromSym, target)
 		if err != nil {
 			return err
@@ -124,7 +125,6 @@ func releaseV2(args []string) error {
 		}
 		descriptor.ImageSHA256[slot] = sha256.Sum256(finalImage)
 		relocated[slot] = finalImage
-		_ = target
 	}
 	if _, err := fwota.MarshalDescriptor(descriptor); err != nil {
 		return err
