@@ -3,7 +3,7 @@ name: firmware
 on:
   push:
     branches: [main, master, dev]
-    paths-ignore: ["**.md", "relay/**"]
+    paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
 
