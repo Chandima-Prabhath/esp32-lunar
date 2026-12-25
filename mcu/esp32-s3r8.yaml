@@ -12,6 +12,8 @@ profile:
 mcu:
   family: esp32s3
   variant: ESP32-S3R8
+  family_id: 2
+  variant_id: 2
   silicon_revision: unknown_pending_physical_discovery
   cpu_cores: 2
   rated_max_frequency_mhz: 240
