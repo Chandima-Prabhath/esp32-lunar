@@ -295,7 +295,7 @@ func installV2(fetch Fetcher, release fwota.Descriptor, slot uint32, state bootS
 		return errors.New("installed image does not match the signed SHA-256")
 	}
 
-	imageDescriptor, err := fwota.ValidateESP32Image(slotFlashReader{base: base}, size)
+	imageDescriptor, err = fwota.ValidateESP32Image(slotFlashReader{base: base}, size)
 	if err != nil {
 		return err
 	}
