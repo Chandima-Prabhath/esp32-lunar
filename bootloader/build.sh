@@ -16,7 +16,7 @@ tmp=$(mktemp -d)
     -fno-jump-tables -fno-tree-switch-conversion -nostdlib -Wall -Werror \
     -T boot.ld -o "$tmp/boot.elf" start.S boot.c -lgcc
 esptool_version=$("$ESPTOOL" version 2>/dev/null || true)
-if printf '%s' "$esptool_version" | grep -Eq 'v?5\\.'; then
+if printf '%s' "$esptool_version" | grep -Eq 'v?5\.'; then
     "$ESPTOOL" --chip esp32 elf2image --flash-mode dio --flash-freq 40m --flash-size "$FLASH_SIZE" \
         -o bootloader.bin "$tmp/boot.elf"
 else
