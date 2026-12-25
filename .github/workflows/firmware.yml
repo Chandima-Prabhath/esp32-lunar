@@ -53,8 +53,19 @@ jobs:
           go test ./tools/board/...
           go test ./tools/ota/...
       - name: Build and size-check OTA bootloader
+        env:
+          OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
         run: |
-          docker run --rm -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
+          profile="boards/generic-esp32-devkit-30pin/firmware-profile.json"
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ -n "$OTA_RELEASE_PROFILE" ]; then
+            profile="$OTA_RELEASE_PROFILE"
+          fi
+          . "$(dirname "$profile")/flash-layout.env"
+          docker run --rm \
+            -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
+            -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
+            -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
+            -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
             bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool ./bootloader/build.sh'
           size=$(stat -c%s bootloader/bootloader.bin)
           if [ "$size" -gt $((0x7000)) ]; then
