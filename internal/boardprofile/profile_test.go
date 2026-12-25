@@ -115,6 +115,30 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 	}
 }
 
+func TestESP32S3ProfileCanRepresentROMBootloaderAtZero(t *testing.T) {
+	p := developmentProfile()
+	p.Platform = "esp32s3"
+	p.BoardID = "esp32-s3-devkitc-1-n16r8"
+	p.MCUFamily = "esp32s3"
+	p.MCUFamilyID = 2
+	p.MCUVariant = "esp32-s3r8"
+	p.MCUVariantID = 2
+	p.MCURevisionMin = 0
+	p.MCURevisionMax = 0
+	p.FlashCapacityBytes = 16 * 1024 * 1024
+	p.ESPToolFlashSize = "16MB"
+	p.FlashLayoutID = "lunar-esp32s3-candidate"
+	p.TinyGoTarget = "esp32s3-n16r8-devkit"
+	p.BootloaderOffset = 0
+
+	if err := p.Validate(); err != nil {
+		t.Fatalf("S3 profile with ROM bootloader offset 0 rejected: %v", err)
+	}
+	if p.BootloaderOffset != 0 {
+		t.Fatal("test profile no longer represents the S3 ROM bootloader offset")
+	}
+}
+
 func TestProfileRejectsPlatformAndMCUIdentityMismatch(t *testing.T) {
 	p := developmentProfile()
 	p.Platform = "esp32s3"

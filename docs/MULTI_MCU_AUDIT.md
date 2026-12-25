@@ -296,3 +296,35 @@ The boot coordinator has now moved to `bootloader/core/boot.c` and depends on th
 The original classic ESP32 implementations now live in `bootloader/platform/esp32/platform.c`. That backend owns ROM flash read/write/erase, chip revision/package detection, watchdog setup, flash-size register configuration, segment/entry address allow-lists, RAM copying, UART logging/flush and final entry-point handoff. The bootloader build links the shared core with this explicit backend.
 
 This split preserves a platform-specific implementation for the current board while making the core's hardware dependency explicit and replaceable. It does **not** yet make the bootloader portable by itself: the classic `start.S`, `boot.ld`, compiler and esptool invocation are still selected by the existing classic ESP32 build script. The next cleanup is to move startup/linker/build configuration under `platform/esp32`, then add an S3 implementation of the same platform contract.
+
+
+## 10. ESP32-S3 ROM boot offset and TinyGo image-relocation research (2026-12-25)
+
+The exact S3 boot flow has now been checked against Espressif's official ESP-IDF documentation, rather than inferred from the classic ESP32 layout.
+
+### ROM bootloader offset is platform-specific
+
+- ESP32-S3 ROM loads the second-stage bootloader image from flash offset `0x0`. This is explicitly stated in Espressif's [ESP32-S3 application startup flow](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/startup.html).
+- Espressif's [ESP32-S3 partition-table documentation](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/partition-tables.html) also identifies the primary second-stage bootloader at offset `0x0`.
+- The same S3 documentation gives the default partition-table offset as `0x8000` and the default factory application offset as `0x10000`. Those are ESP-IDF defaults, not an approved layout for this custom bootloader.
+- The current classic ESP32 profile places its bootloader at `0x1000`. The S3 backend must therefore build and flash its bootloader at `0x0`; changing only the profile's generated offset would be insufficient because the current build script, linker script, compiler selection, esptool chip selection and emulator runner are classic-ESP32-specific.
+
+The profile schema can represent a zero bootloader offset, but no S3 `firmware-profile.json` or final S3 flash geometry is being created yet. In particular, do not assume that the ESP-IDF default partition table should be inserted into this custom A/B layout.
+
+### TinyGo v0.45.0 S3 OTA relocation requirements
+
+The pinned S3 linker script and startup assembly expose additional relocation requirements beyond the classic ESP32 DROM pointer:
+
+- The S3 linker places IROM and DROM in separate virtual windows but maps them through one shared 64 KiB MMU page table. The TinyGo image builder computes separate physical IROM and DROM offsets and patches `_irom_flash_addr` and `_drom_flash_addr` in a RAM-loaded segment.
+- The S3 startup assembly also reads `__flash_data_phys`, `_flash_data_mmu_index` and `_flash_data_mmu_pages` to map the `machine.Flash` region. The linker derives `__flash_data_phys` from the linked DROM layout; it is embedded as a literal consumed by startup.
+- The OTA descriptor insertion adds 128 bytes after the 24-byte ESP image header. Slot relocation also changes physical flash placement. The S3 packager must correctly account for both changes for IROM, DROM and the `machine.Flash` mapping, not just patch the two obvious address variables.
+- The S3 target reserves the upper DROM cache window for PSRAM. The custom bootloader must validate and load only segments safe before application startup has initialized PSRAM. It must not blindly accept the full PSRAM address range as a bootloader-copy destination.
+
+Pinned source references:
+- [TinyGo v0.45.0 S3 linker script](https://github.com/tinygo-org/tinygo/blob/v0.45.0/targets/esp32s3.ld)
+- [TinyGo v0.45.0 S3 startup assembly](https://github.com/tinygo-org/tinygo/blob/v0.45.0/src/device/esp/esp32s3.S)
+- [TinyGo v0.45.0 ESP image builder](https://github.com/tinygo-org/tinygo/blob/v0.45.0/builder/esp.go)
+
+### Implementation gate
+
+Before enabling S3 release packaging, build a real minimal S3 ELF with the pinned TinyGo target and inspect the emitted ELF symbols and image segments. Then implement a dedicated S3 relocator with tests that verify both slot images, descriptor insertion, checksum/hash recalculation, IROM/DROM mappings, and the `machine.Flash` physical mapping. The S3 bootloader backend and emulator test must independently validate the resulting image. Until those checks pass, S3 release packaging remains explicitly disabled.
