@@ -24,6 +24,7 @@ func deviceIdentity(current uint32) fwota.DeviceIdentity {
 		identity.MCURevision = 0
 	}
 	identity.FlashCapacityBytes = boardProfileFlashCapacityBytes
+	identity.SlotSizeBytes = boardProfileSlotSize
 	identity.BootloaderABI = boardProfileBootloaderABI
 	identity.ReleaseChannel = fwota.Channel(boardProfileReleaseChannel)
 	identity.CurrentFirmwareVersion = current
