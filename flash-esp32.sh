@@ -7,9 +7,13 @@ cd "$(dirname "$0")"
 export PATH="$HOME/.local/tinygo/bin:$PATH"
 PORT="${1:-/dev/ttyUSB0}"
 VERSION="${2:-1}"
+PROFILE="${3:-boards/generic-esp32-devkit-30pin/firmware-profile.json}"
 ESPTOOL="${ESPTOOL:-esptool}"
 
-PROFILE=boards/generic-esp32-devkit-30pin/firmware-profile.json
+if [ ! -f "$PROFILE" ]; then
+    echo "board profile not found: $PROFILE" >&2
+    exit 1
+fi
 go run ./tools/board generate -profile "$PROFILE"
 . "$(dirname "$PROFILE")/flash-layout.env"
 export ESPTOOL_FLASH_SIZE TINYGO_TARGET BOOTLOADER_OFFSET BOOT_STATE_OFFSET
