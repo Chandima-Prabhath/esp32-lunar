@@ -191,7 +191,7 @@ func releaseV2(args []string) error {
 // The ESP segment XOR checksum is unchanged because the descriptor is not a
 // loadable segment and the segment payloads remain byte-for-byte identical.
 func insertImageDescriptor(image []byte, descriptor [fwota.ImageDescriptorSize]byte) ([]byte, error) {
-	if len(image) < 24 || image[0] != 0xE9 {
+	if len(image) < fwota.ImageDescriptorOffset || image[0] != 0xE9 {
 		return nil, errors.New("cannot insert descriptor into a non-ESP32 image")
 	}
 	off := 24
