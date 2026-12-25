@@ -33,6 +33,47 @@ func testDescriptor(t *testing.T) Descriptor {
 	return d
 }
 
+func s3TestDescriptor(t *testing.T) Descriptor {
+	t.Helper()
+	d := testDescriptor(t)
+	d.MCUFamily = MCUFamilyESP32S3
+	d.MCUVariant = MCUVariantESP32S3R8
+	d.MCURevisionMin = 0
+	d.MCURevisionMax = 0
+	d.MinimumFlashBytes = 16 * 1024 * 1024
+	if !EncodeID(d.BoardID[:], "esp32-s3-devkitc-1-n16r8") || !EncodeID(d.FlashLayoutID[:], "lunar-esp32s3-candidate") {
+		t.Fatal("failed to encode S3 test identifiers")
+	}
+	return d
+}
+
+func TestS3DescriptorRoundTripAndMetadataSigning(t *testing.T) {
+	want := s3TestDescriptor(t)
+	raw, err := MarshalDescriptor(want)
+	if err != nil { t.Fatalf("marshal S3 descriptor: %v", err) }
+	got, err := ParseDescriptor(raw[:])
+	if err != nil { t.Fatalf("parse S3 descriptor: %v", err) }
+	if got != want { t.Fatalf("S3 descriptor round trip mismatch: got %+v want %+v", got, want) }
+	payload, err := SigningPayload(want)
+	if err != nil { t.Fatalf("signing payload: %v", err) }
+	if len(payload) != SignaturePayloadSize { t.Fatalf("unexpected signing payload size: %d", len(payload)) }
+}
+
+func TestDescriptorRejectsUnsupportedMCUFamilyVariantPairs(t *testing.T) {
+	tests := []struct { name string; family uint8; variant uint16 }{
+		{"unknown family", 99, 1},
+		{"unknown classic ESP32 variant", MCUFamilyESP32, 99},
+		{"unknown S3 variant", MCUFamilyESP32S3, 99},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := testDescriptor(t)
+			d.MCUFamily, d.MCUVariant = tt.family, tt.variant
+			if _, err := MarshalDescriptor(d); err == nil { t.Fatal("unsupported MCU identity accepted") }
+		})
+	}
+}
+
 func TestDescriptorRoundTripAndOffsets(t *testing.T) {
 	want := testDescriptor(t)
 	raw, err := MarshalDescriptor(want)
