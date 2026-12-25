@@ -22,6 +22,7 @@ type ImageDescriptor struct {
 	MCUVariant uint16
 	MCURevisionMin uint16
 	MCURevisionMax uint16
+	ReleaseChannel Channel
 	ProductID [24]byte
 	BoardID [32]byte
 	FlashLayoutID [24]byte
@@ -48,6 +49,7 @@ func validateImageDescriptor(d ImageDescriptor) error {
 		d.MCUFamily != MCUFamilyESP32 ||
 		d.MCUVariant != MCUVariantESP32D0WDV3 ||
 		d.MCURevisionMax < d.MCURevisionMin ||
+		(d.ReleaseChannel != ChannelStable && d.ReleaseChannel != ChannelDevelopment) ||
 		!validID(d.ProductID[:]) ||
 		!validID(d.BoardID[:]) ||
 		!validID(d.FlashLayoutID[:]) ||
@@ -75,12 +77,13 @@ func MarshalImageDescriptor(d ImageDescriptor) ([ImageDescriptorSize]byte, error
 	binary.LittleEndian.PutUint16(out[23:25], d.MCUVariant)
 	binary.LittleEndian.PutUint16(out[25:27], d.MCURevisionMin)
 	binary.LittleEndian.PutUint16(out[27:29], d.MCURevisionMax)
-	copy(out[29:53], d.ProductID[:])
-	copy(out[53:85], d.BoardID[:])
-	copy(out[85:109], d.FlashLayoutID[:])
-	binary.LittleEndian.PutUint32(out[109:113], d.MinimumFlashBytes)
-	binary.LittleEndian.PutUint32(out[113:117], d.ImageSize)
-	binary.LittleEndian.PutUint32(out[117:121], crc32IEEE(out[:117]))
+	out[29] = byte(d.ReleaseChannel)
+	copy(out[30:54], d.ProductID[:])
+	copy(out[54:86], d.BoardID[:])
+	copy(out[86:110], d.FlashLayoutID[:])
+	binary.LittleEndian.PutUint32(out[110:114], d.MinimumFlashBytes)
+	binary.LittleEndian.PutUint32(out[114:118], d.ImageSize)
+	binary.LittleEndian.PutUint32(out[118:122], crc32IEEE(out[:118]))
 	return out, nil
 }
 
@@ -91,10 +94,10 @@ func ParseImageDescriptor(raw []byte) (ImageDescriptor, error) {
 		!bytes.Equal(raw[0:8], imageMagic[:]) ||
 		binary.LittleEndian.Uint16(raw[8:10]) != 1 ||
 		binary.LittleEndian.Uint16(raw[10:12]) != ImageDescriptorSize ||
-		binary.LittleEndian.Uint32(raw[117:121]) != crc32IEEE(raw[:117]) {
+		binary.LittleEndian.Uint32(raw[118:122]) != crc32IEEE(raw[:118]) {
 		return d, ErrImageDescriptor
 	}
-	for _, value := range raw[121:ImageDescriptorSize] {
+	for _, value := range raw[122:ImageDescriptorSize] {
 		if value != 0 {
 			return ImageDescriptor{}, ErrImageDescriptor
 		}
@@ -107,11 +110,12 @@ func ParseImageDescriptor(raw []byte) (ImageDescriptor, error) {
 	d.MCUVariant = binary.LittleEndian.Uint16(raw[23:25])
 	d.MCURevisionMin = binary.LittleEndian.Uint16(raw[25:27])
 	d.MCURevisionMax = binary.LittleEndian.Uint16(raw[27:29])
-	copy(d.ProductID[:], raw[29:53])
-	copy(d.BoardID[:], raw[53:85])
-	copy(d.FlashLayoutID[:], raw[85:109])
-	d.MinimumFlashBytes = binary.LittleEndian.Uint32(raw[109:113])
-	d.ImageSize = binary.LittleEndian.Uint32(raw[113:117])
+	d.ReleaseChannel = Channel(raw[29])
+	copy(d.ProductID[:], raw[30:54])
+	copy(d.BoardID[:], raw[54:86])
+	copy(d.FlashLayoutID[:], raw[86:110])
+	d.MinimumFlashBytes = binary.LittleEndian.Uint32(raw[110:114])
+	d.ImageSize = binary.LittleEndian.Uint32(raw[114:118])
 	if err := validateImageDescriptor(d); err != nil {
 		return ImageDescriptor{}, err
 	}
@@ -130,6 +134,7 @@ func MatchImageDescriptor(release Descriptor, image ImageDescriptor, slot uint32
 		release.MCUVariant != image.MCUVariant ||
 		release.MCURevisionMin != image.MCURevisionMin ||
 		release.MCURevisionMax != image.MCURevisionMax ||
+		release.ReleaseChannel != image.ReleaseChannel ||
 		!bytes.Equal(release.ProductID[:], image.ProductID[:]) ||
 		!bytes.Equal(release.BoardID[:], image.BoardID[:]) ||
 		!bytes.Equal(release.FlashLayoutID[:], image.FlashLayoutID[:]) ||
