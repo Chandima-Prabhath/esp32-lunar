@@ -76,7 +76,7 @@ static int id_matches(const uint8_t *field, uint32_t width, const char *expected
 }
 
 static int validate_image_descriptor(uint32_t base, uint32_t expected_version, uint32_t rejected_version, uint32_t *image_size_out) {
-    uint32_t d_words[OTA_OTA_IMAGE_DESCRIPTOR_SIZE / 4];
+    uint32_t d_words[OTA_IMAGE_DESCRIPTOR_SIZE / 4];
     uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
     if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, OTA_IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
