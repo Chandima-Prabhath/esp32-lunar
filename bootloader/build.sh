@@ -5,6 +5,11 @@ set -e
 cd "$(dirname "$0")"
 CC="${CC:-xtensa-esp32-elf-gcc}"
 ESPTOOL="${ESPTOOL:-esptool}"
+: "${MCU_PLATFORM:?source the selected board flash-layout.env first}"
+if [ "$MCU_PLATFORM" != "esp32" ]; then
+    echo "MCU platform $MCU_PLATFORM has no bootloader backend in this script" >&2
+    exit 1
+fi
 : "${ESPTOOL_FLASH_SIZE:?source the selected board flash-layout.env first}"
 : "${BOOTLOADER_OFFSET:?source the selected board flash-layout.env first}"
 : "${BOOT_STATE_OFFSET:?source the selected board flash-layout.env first}"
