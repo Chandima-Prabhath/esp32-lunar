@@ -105,7 +105,7 @@ jobs:
           fi
           go run ./tools/ota release-v2 \
             -bin build/app.bin -elf build/app.elf \
-            -version "${{ github.run_number }}" \
+            -version "${{ github.run_number }}" -expected-channel development \
             -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
             -o dist-dev
           if gh release view "dev-v${{ github.run_number }}" >/dev/null 2>&1; then
@@ -138,7 +138,7 @@ jobs:
           test -f "$OTA_RELEASE_PROFILE"
           go run ./tools/ota release-v2 \
             -bin build/app.bin -elf build/app.elf \
-            -version "${{ github.run_number }}" -profile "$OTA_RELEASE_PROFILE" \
+            -version "${{ github.run_number }}" -expected-channel stable -profile "$OTA_RELEASE_PROFILE" \
             -o dist
           if gh release view "v${{ github.run_number }}" >/dev/null 2>&1; then
             gh release upload "v${{ github.run_number }}" dist/app-a.bin dist/app-b.bin dist/metadata.bin --clobber
