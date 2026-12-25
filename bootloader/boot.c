@@ -78,7 +78,7 @@ static int id_matches(const uint8_t *field, uint32_t width, const char *expected
     return 1;
 }
 
-static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
+static int validate_image_descriptor(uint32_t base, uint32_t expected_version, uint32_t rejected_version, uint32_t *image_size_out) {
     uint32_t d_words[IMAGE_DESCRIPTOR_SIZE / 4];
     uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
@@ -102,7 +102,10 @@ static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
     uint32_t actual_mcu_revision = chip_revision();
     uint32_t actual_mcu_variant = chip_variant();
 
-    if (firmware_version == 0 || hw_max < hw_min ||
+    if (firmware_version == 0 ||
+        (expected_version != 0 && firmware_version != expected_version) ||
+        (rejected_version != 0 && firmware_version == rejected_version) ||
+        hw_max < hw_min ||
         hw_min < DEVICE_HARDWARE_REVISION_MIN || hw_max > DEVICE_HARDWARE_REVISION_MAX ||
         DEVICE_HARDWARE_REVISION < hw_min || DEVICE_HARDWARE_REVISION > hw_max ||
         boot_abi != DEVICE_BOOTLOADER_ABI ||
@@ -125,7 +128,7 @@ static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
 
 // First pass: validate descriptor, all segment ranges, entry point, and the
 // ESP32 XOR checksum. This function does not copy a single segment to RAM.
-static int validate_image(uint32_t base) {
+static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rejected_version) {
     uint32_t header[6];
     if (rom_read(base, header, sizeof header) != 0) return 0;
     uint8_t *h = (uint8_t *)header;
@@ -134,7 +137,7 @@ static int validate_image(uint32_t base) {
     if (h[0] != 0xE9 || count == 0 || count > 16) return 0;
 
     uint32_t image_size = 0;
-    if (!validate_image_descriptor(base, &image_size)) return 0;
+    if (!validate_image_descriptor(base, expected_version, rejected_version, &image_size)) return 0;
 
     uint32_t starts[16], ends[16];
     uint32_t off = base + IMAGE_SEGMENTS_OFFSET;
@@ -209,8 +212,8 @@ static uint32_t load_validated_image(uint32_t base) {
     return entry;
 }
 
-static uint32_t load_image(uint32_t base) {
-    if (!validate_image(base)) return 0;
+static uint32_t load_image(uint32_t base, uint32_t expected_version, uint32_t rejected_version) {
+    if (!validate_image(base, expected_version, rejected_version)) return 0;
     return load_validated_image(base);
 }
 
@@ -222,6 +225,7 @@ static int read_state(struct boot_state *best) {
         if (s.magic != STATE_MAGIC || s.format_version != STATE_FORMAT_VERSION ||
             s.record_size != STATE_RECORD_SIZE || s.active > 1 || s.state > STATE_TRYING ||
             s.reserved0[0] != 0 || s.reserved0[1] != 0 || s.reserved1 != 0 ||
+            (s.state != STATE_CONFIRMED && s.pending_version == 0) ||
             s.crc != state_crc(&s)) continue;
         if (found < 0 || s.seq > best->seq) {
             *best = s;
@@ -272,6 +276,7 @@ void __attribute__((noreturn)) boot_main(void) {
         } else {
             s.active ^= 1;
             s.state = STATE_CONFIRMED;
+            s.rejected_version = s.pending_version;
         }
     } else if (s.state == STATE_TRYING) {
         rom_printf("ota-boot: update %u was not confirmed, rolling back\n", s.pending_version);
@@ -284,7 +289,8 @@ void __attribute__((noreturn)) boot_main(void) {
     for (int i = 0; i < 2; i++) {
         uint32_t slot = s.active ^ (uint32_t)i;
         uint32_t base = slot ? SLOT_B : SLOT_A;
-        uint32_t entry = load_image(base);
+        uint32_t expected_version = (s.state == STATE_TRYING && slot == s.active) ? s.pending_version : 0;
+        uint32_t entry = load_image(base, expected_version, s.rejected_version);
         if (entry) {
             if (slot != s.active && s.state == STATE_CONFIRMED) {
                 s.active = (uint8_t)slot;
