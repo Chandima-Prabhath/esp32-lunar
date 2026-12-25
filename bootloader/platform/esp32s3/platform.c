@@ -82,8 +82,6 @@ static int s3_flash_unlock(void) {
     if (rom_flash_wait_idle(chip) != 0 || rom_flash_read_status(chip, &status1) != 0) return -1;
     const uint32_t device_id = chip->device_id;
     const uint8_t manufacturer = (uint8_t)(device_id >> 16);
-    const uint8_t mid = (uint8_t)(device_id >> 8);
-    const uint8_t product = (uint8_t)device_id;
     const int issi_or_mxic = manufacturer == S3_FLASH_ISSI_ID || manufacturer == S3_FLASH_MXIC_ID;
     if (!issi_or_mxic && rom_flash_read_status_high(chip, &status2_raw) != 0) return -1;
     const struct s3_flash_unlock_plan plan =
