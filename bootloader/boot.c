@@ -82,7 +82,7 @@ static int validate_image_descriptor(uint32_t base, uint32_t *image_size_out) {
     uint32_t d_words[IMAGE_DESCRIPTOR_SIZE / 4];
     uint8_t *d = (uint8_t *)d_words;
     static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
-    if (rom_read(base + IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, sizeof d) != 0) return 0;
+    if (rom_read(base + IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
     for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
     if (read_le16(d + 8) != 1u || read_le16(d + 10) != IMAGE_DESCRIPTOR_SIZE) return 0;
     if (read_le32(d + 118) != crc32_ieee(d, 118)) return 0;
