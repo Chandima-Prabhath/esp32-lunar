@@ -21,7 +21,7 @@ go run ./tools/ota release-v2 \
     -mcu-revision-min 301 -mcu-revision-max 301 \
     -o build/dist-v2
 
-head -c 8192 /dev/zero | tr '\\0' '\\377' > build/blank-state.bin
+head -c 8192 /dev/zero | tr '\0' '\377' > build/blank-state.bin
 "$ESPTOOL" --chip esp32 --port "$PORT" --baud 460800 write-flash \
     0x1000 bootloader/bootloader.bin \
     0x8000 build/blank-state.bin \
