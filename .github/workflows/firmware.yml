@@ -35,6 +35,16 @@ jobs:
           go test ./portal/...
           go test ./tools/board/...
           go test ./tools/ota/...
+      - name: Build and size-check OTA bootloader
+        run: |
+          docker run --rm -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
+            bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool ./bootloader/build.sh'
+          size=$(stat -c%s bootloader/bootloader.bin)
+          if [ "$size" -gt $((0x7000)) ]; then
+            echo "::error::Bootloader is $size bytes; maximum before boot-state sectors is 28672"
+            exit 1
+          fi
+          git checkout -- bootloader/bootloader.bin
       - name: Audit OTA verifier heap allocations
         run: |
           set +e
