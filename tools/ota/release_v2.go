@@ -147,6 +147,9 @@ func releaseV2(args []string) error {
 		if err := os.MkdirAll(*outDir, 0o755); err != nil {
 			return err
 		}
+		if err := os.Remove(filepath.Join(*outDir, "metadata.bin")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		for slot, name := range []string{"a", "b"} {
 			if err := os.WriteFile(filepath.Join(*outDir, "app-"+name+".bin"), relocated[slot], 0o644); err != nil {
 				return err
