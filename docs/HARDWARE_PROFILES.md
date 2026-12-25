@@ -32,7 +32,7 @@ Describes the physical module/development board or production PCB:
 - Reference to the MCU profile.
 - External flash identification/capacity and module clock.
 - GPIO/peripheral mapping and electrical limits, only when verified.
-- TinyGo target, bootloader ABI and flash-layout contract.
+- MCU platform backend, TinyGo target, bootloader ABI and flash-layout contract.
 
 A board profile may remain a candidate while some details are unknown. Unknown
 pin mappings must not be filled with assumptions based solely on a 30-pin
@@ -52,7 +52,7 @@ out of the reusable board profile and must not be committed publicly. Store
 them locally or in an appropriately access-controlled manufacturing system.
 Never write eFuses during discovery.
 
-## Current prototype
+## Firmware profile schema\n\nThe canonical JSON firmware profile uses schema version 2 and includes an explicit `platform` field (`esp32` or `esp32s3`). This is separate from the silicon family/variant identity: the platform selects the startup, ROM, memory-map, flash and emulator implementation, while MCU identity describes the chip. Build and flash scripts must reject a platform whose backend is not implemented.\n\n## Current prototype
 
 - MCU candidate: `mcu/esp32-d0wd-v3.yaml`.
 - Board candidate: `boards/generic-esp32-devkit-30pin/board.yaml`.
@@ -106,7 +106,7 @@ a verified schematic remain the authority for board clock configuration.
 Generated MCU candidates are identity-only. They are not replacements for
 existing MCU profiles that contain verified capabilities or limitations.
 
-## Future layout
+## Second development target\n\n- Candidate MCU: `mcu/esp32-s3r8.yaml`.\n- Candidate board: `boards/esp32-s3-devkitc-1-n16r8/board.yaml`.\n- Published configuration: 16 MiB flash and 8 MiB octal PSRAM.\n- Pinned TinyGo target: `esp32s3-n16r8-devkit`.\n- Runtime chip identity, revision, flash ID, PSRAM bring-up, crystal and electrical details remain pending physical discovery.\n\n## Future layout
 
 ```text
 mcu/
