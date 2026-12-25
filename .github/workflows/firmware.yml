@@ -30,9 +30,15 @@ jobs:
           curl -sSfL "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo${TINYGO_VERSION}.linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
       - name: Verify generated board identity
+        env:
+          OTA_RELEASE_PROFILE: ${{ vars.OTA_RELEASE_PROFILE }}
         run: |
+          profile="boards/generic-esp32-devkit-30pin/firmware-profile.json"
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ -n "$OTA_RELEASE_PROFILE" ]; then
+            profile="$OTA_RELEASE_PROFILE"
+          fi
           go run ./tools/board generate \
-            -profile boards/generic-esp32-devkit-30pin/firmware-profile.json \
+            -profile "$profile" \
             -go-out "$RUNNER_TEMP/board_profile_esp32.go" \
             -c-out "$RUNNER_TEMP/board_profile.h"
           diff -u ota/board_profile_esp32.go "$RUNNER_TEMP/board_profile_esp32.go"
