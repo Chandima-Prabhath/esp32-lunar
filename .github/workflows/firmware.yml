@@ -61,7 +61,7 @@ jobs:
           npm test --prefix relay
       - name: Validate shell scripts
         run: |
-          bash -n flash-esp32.sh build.sh bootloader/build.sh
+          bash -n flash-esp32.sh build.sh bootloader/build.sh bootloader/build-esp32s3.sh
           sh -n tools/emulator/run-esp32.sh
           python3 -m py_compile tools/emulator/make_esp32_efuse.py tools/flash/write_chunks.py tools/esp32s3/prepare_target.py tools/esp32s3/inspect_elf.py
           python3 -m unittest discover -s tools/flash -p 'test_*.py' -v
@@ -153,6 +153,37 @@ jobs:
             ${{ runner.temp }}/esp32s3-fixture/fixture.bin
             ${{ runner.temp }}/esp32s3-package/app-a.bin
             ${{ runner.temp }}/esp32s3-package/app-b.bin
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build and size-check ESP32-S3 bootloader backend
+        run: |
+          mkdir -p bootloader/platform/esp32s3
+          go run ./tools/board generate \
+            -profile tools/ota/testdata/esp32s3-test-profile.json \
+            -go-out "$RUNNER_TEMP/board_profile_esp32s3.go" \
+            -c-out bootloader/platform/esp32s3/board_profile.h \
+            -sh-out "$RUNNER_TEMP/flash-layout-esp32s3.env"
+          set -a
+          . "$RUNNER_TEMP/flash-layout-esp32s3.env"
+          set +a
+          docker run --rm \
+            -e MCU_PLATFORM="$MCU_PLATFORM" \
+            -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
+            -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
+            -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
+            -e BOOTLOADER_BOARD_PROFILE_HEADER=platform/esp32s3/board_profile.h \
+            -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
+            bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool.py ./bootloader/build-esp32s3.sh'
+          size=$(stat -c%s bootloader/bootloader-esp32s3.bin)
+          if [ "$size" -gt "$BOOT_STATE_OFFSET" ]; then
+            echo "::error::S3 bootloader is $size bytes; maximum before boot-state sectors is $BOOT_STATE_OFFSET"
+            exit 1
+          fi
+      - name: Upload generated ESP32-S3 bootloader binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootloader-esp32s3-${{ github.run_number }}
+          path: bootloader/bootloader-esp32s3.bin
           if-no-files-found: error
           retention-days: 14
       - name: Build and size-check OTA bootloader

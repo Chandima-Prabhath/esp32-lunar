@@ -565,3 +565,47 @@ fail closed if the pinned TinyGo internal-RAM linker block changes.
 This is a linker/ELF contract only. The S3 bootloader itself is not yet built,
 and the memory contract still needs confirmation in the S3 emulator before
 any S3 image can be considered bootable.
+
+
+
+## 18. First ESP32-S3 bootloader backend (build-only)
+
+A dedicated S3 bootloader backend now exists alongside the classic ESP32
+backend. It has its own ROM entry stub, linker script and platform source;
+the shared A/B state machine and image descriptor policy remain in
+`bootloader/core`.
+
+The S3 linker layout follows the ESP-IDF v5.5 bootloader memory contract:
+the entry stub is placed in the reclaimable IRAM region at
+`0x403C8700..0x403CB700`, active loader code in
+`0x403CB700..0x403D2700`, and loader data/BSS in
+`0x3FCE2700..0x3FCE7700`. Linker assertions fail if these boundaries move
+or if the loader overflows its reserved IRAM/DRAM.
+
+The platform backend uses the ESP32-S3 ROM SPI-flash read/write/erase and
+unlock entry points, S3-specific watchdog registers, and S3 eFuse fields.
+Runtime variant detection requires QFN56 package code 0 plus embedded
+8-MB PSRAM capability; unknown combinations return an unsupported variant.
+The wafer revision decoder follows the ESP-IDF/esptool ECO0 compatibility
+rule. This is a chip identity check, not proof that the development board's
+external 16-MB flash or PCB wiring matches its published module specification.
+
+S3 application images contain both RAM-loaded segments and flash-mapped
+IROM/DROM segments. The bootloader validates every segment and the complete
+image checksum before loading. It copies only internal IRAM/DRAM segments;
+IROM/DROM bytes remain in flash. TinyGo v0.45.0's S3 entry stub then
+configures the cache/MMU mappings from the linker/relocator values embedded
+in the loaded `.data` segment, including the shared `machine.Flash` region.
+PSRAM load segments are rejected; PSRAM initialization belongs to the
+application startup.
+
+CI now generates a temporary S3 test-profile header, cross-builds the
+second-stage bootloader with the ESP-IDF v5.5 S3 toolchain, creates an
+ESP32-S3 boot image, checks its size against the boot-state sector boundary,
+and uploads it as a short-retention artifact. The test profile and its flash
+geometry are synthetic validation inputs only.
+
+**This is not yet a bootable or supported S3 release.** The S3 backend still
+requires ROM-to-bootloader-to-TinyGo emulator coverage, A/B state and rollback
+tests, flash-operation fault tests, and eventual physical validation on the
+ESP32-S3-DevKitC-1-N16R8. Signed S3 OTA publishing remains disabled.

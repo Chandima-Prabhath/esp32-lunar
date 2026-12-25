@@ -5,3 +5,5 @@ node_modules/
 bun.lock
 package.json
 /bootloader/bootloader.bin
+/bootloader/bootloader-esp32s3.bin
+/bootloader/platform/esp32s3/board_profile.h
