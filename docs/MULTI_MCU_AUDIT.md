@@ -381,3 +381,76 @@ contract test only: it does not package an OTA release, validate a relocated
 image, build the S3 bootloader, emulate S3 startup, or claim hardware support.
 Those remain separate gates. The fixture is intentionally independent of the
 candidate board's unverified flash geometry.
+
+
+## 13. Inspecting the actual S3 ELF and binary (2026-12-25)
+
+The first successful CI artifact from run #343 was downloaded and inspected with
+the pinned TinyGo v0.45.0 toolchain. This is now based on the emitted ELF and
+binary, not only on source inspection.
+
+### Observed linker and image values
+
+The fixture produced these relevant values:
+
+| Item | Observed value |
+|---|---:|
+| RAM image size | `0x0F80` |
+| IROM VMA / size | `0x42000F80` / `0x1658` |
+| IROM physical image offset before descriptor insertion | `0x0F80` |
+| DROM VMA / size | `0x3C0125E0` / `0x022C` |
+| DROM physical image offset before descriptor insertion | `0x25E0` |
+| IROM MMU pages | `1` |
+| DROM MMU index / pages | `1` / `1` |
+| `machine.Flash` physical start | `0x3000` |
+| `machine.Flash` MMU index / pages | `2` / `64` |
+| `machine.Flash` mapped extent | through physical offset `0x400000` |
+
+The two patchable physical-address variables, `_irom_flash_addr` and
+`_drom_flash_addr`, point into the ROM-loaded `.data` segment. The other
+mapping values are absolute linker symbols consumed by an ordered eight-word
+literal block in the ROM-loaded `.iram` segment. In this artifact that block
+starts at `.iram+0x6C`; this offset is an observation, not a constant to bake
+into a relocator.
+
+The inspection tool now checks the ELF section bytes against the corresponding
+RAM segments in the emitted ESP image, verifies that the IROM and DROM payloads
+are at the offsets derived from the linker VMAs, validates the shared MMU index
+and page-count relationships, and locates exactly one matching startup literal
+block. CI should fail if the pinned compiler/linker contract changes.
+
+### Descriptor insertion has a page-boundary consequence
+
+For this fixture, the 128-byte OTA descriptor changes the RAM image size from
+`0x0F80` to `0x1000`. Since the IROM VMA low 16 bits remain `0x0F80`, the
+first valid IROM physical offset moves to `0x10F80`, not `0x0F80`. DROM
+then moves to `0x225E0`. The relocated physical MMU page bases therefore
+become the slot base plus `0x10000` for IROM and plus `0x20000` for DROM
+for this fixture. This demonstrates why descriptor insertion requires
+recomputing the full S3 image layout and its padding.
+
+### `machine.Flash` needs a dedicated shared data region
+
+TinyGo's S3 `machine.Flash` implementation is a writable block device:
+reads use the memory-mapped `__flash_data_start/end` range, while writes and
+erases use the physical `__flash_data_phys` offset. In the stock fixture,
+that physical offset is only `0x3000`, relative to TinyGo's standalone image
+base. It is not an OTA-slot-safe physical address.
+
+The stock linker script also maps a 64-page (`4 MiB`) flash-data range even
+when the candidate board's published module configuration has 16 MiB of flash.
+That does not mean the whole 16 MiB is exposed as `machine.Flash`.
+
+The S3 board layout must therefore reserve one explicit persistent data region
+shared by both A/B slots. The S3 image build/relocation contract must map that
+region without allowing `machine.Flash` writes or erases to touch either OTA
+slot, the bootloader, boot state, or configuration sectors. Both slot images
+must resolve to the same physical data region. The linker-provided virtual
+start/end values, physical base, MMU page index and page count must remain
+mutually consistent. No data-partition offset or final flash geometry is
+approved by this audit.
+
+This is still an inspection fixture, not an S3 OTA packager. The next
+implementation step is to make the data-region geometry an explicit profile
+contract and establish a reliable way to set all corresponding linker/startup
+values before implementing the S3 relocator.
