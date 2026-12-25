@@ -15,6 +15,7 @@ func matchingDevice(t *testing.T, d Descriptor) DeviceIdentity {
 	device.MCUVariant = d.MCUVariant
 	device.MCURevision = d.MCURevisionMin
 	device.FlashCapacityBytes = d.MinimumFlashBytes
+	device.SlotSizeBytes = MaxImageSize
 	device.FlashLayoutID = d.FlashLayoutID
 	device.BootloaderABI = d.RequiredBootloaderABI
 	device.ReleaseChannel = d.ReleaseChannel
@@ -45,6 +46,7 @@ func TestCheckCompatibilityRejectsEveryIdentityMismatch(t *testing.T) {
 		{"MCU variant", func(v *DeviceIdentity) { v.MCUVariant++ }},
 		{"MCU revision below minimum", func(v *DeviceIdentity) { v.MCURevision-- }},
 		{"insufficient flash", func(v *DeviceIdentity) { v.FlashCapacityBytes-- }},
+		{"slot too small", func(v *DeviceIdentity) { v.SlotSizeBytes = d.ImageSize[0] - 1 }},
 		{"flash layout", func(v *DeviceIdentity) { v.FlashLayoutID[0] ^= 1 }},
 		{"bootloader ABI", func(v *DeviceIdentity) { v.BootloaderABI++ }},
 		{"release channel", func(v *DeviceIdentity) { v.ReleaseChannel = ChannelStable }},
