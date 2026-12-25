@@ -41,5 +41,5 @@ const (
 
 const (
 	boardProfileFlashDataOffsetBytes = 0
-	boardProfileFlashDataSizeBytes = 0
+	boardProfileFlashDataSizeBytes   = 0
 )
