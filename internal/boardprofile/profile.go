@@ -74,7 +74,7 @@ func (p Profile) Validate() error {
 		// Candidate profiles are expected on the development channel.
 	case "stable":
 		if p.Status != "verified" || p.HardwareRevisionMin == 0 ||
-			strings.HasPrefix(p.BoardID, "generic-") {
+			p.MCURevisionMin == 0 || strings.HasPrefix(p.BoardID, "generic-") {
 			return errors.New("stable profiles must be verified, non-generic, and have a known hardware revision")
 		}
 	default:
