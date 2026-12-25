@@ -14,9 +14,13 @@ type DeviceIdentity struct {
 	ProductID [24]byte
 	BoardID [32]byte
 	HardwareRevision uint16
+	HardwareRevisionMin uint16
+	HardwareRevisionMax uint16
 	MCUFamily uint8
 	MCUVariant uint16
 	MCURevision uint16
+	MCURevisionMin uint16
+	MCURevisionMax uint16
 	FlashCapacityBytes uint32
 	SlotSizeBytes uint32
 	FlashLayoutID [24]byte
@@ -35,10 +39,15 @@ func CheckCompatibility(d Descriptor, device DeviceIdentity) error {
 		!bytes.Equal(d.BoardID[:], device.BoardID[:]) ||
 		device.HardwareRevision < d.HardwareRevisionMin ||
 		device.HardwareRevision > d.HardwareRevisionMax ||
+		d.HardwareRevisionMin > d.HardwareRevisionMax ||
+		d.HardwareRevisionMin > device.HardwareRevisionMin ||
+		d.HardwareRevisionMax < device.HardwareRevisionMax ||
 		d.MCUFamily != device.MCUFamily ||
 		d.MCUVariant != device.MCUVariant ||
 		device.MCURevision < d.MCURevisionMin ||
 		device.MCURevision > d.MCURevisionMax ||
+		d.MCURevisionMin > device.MCURevisionMin ||
+		d.MCURevisionMax < device.MCURevisionMax ||
 		device.FlashCapacityBytes < d.MinimumFlashBytes ||
 		device.SlotSizeBytes == 0 ||
 		d.ImageSize[0] > device.SlotSizeBytes ||
