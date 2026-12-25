@@ -219,7 +219,7 @@ func offsetForESP32S3VMA(minOffset int, address uint32) int {
 	return offset
 }
 
-func imageSegmentWord(image []byte, segments []espImageRAMSegment, address uint32) (uint32, error) {
+func s3ImageSegmentWord(image []byte, segments []espImageRAMSegment, address uint32) (uint32, error) {
 	var value uint32
 	matches := 0
 	for _, segment := range segments {
@@ -237,7 +237,7 @@ func imageSegmentWord(image []byte, segments []espImageRAMSegment, address uint3
 	return value, nil
 }
 
-func patchImageSegmentWord(image []byte, segments []espImageRAMSegment, address, value uint32) error {
+func patchS3ImageSegmentWord(image []byte, segments []espImageRAMSegment, address, value uint32) error {
 	matches := 0
 	for _, segment := range segments {
 		start := uint64(segment.address)
@@ -288,11 +288,11 @@ func relocateESP32S3(image []byte, layout esp32s3ELFLayout, profile boardprofile
 	iromData := append([]byte(nil), image[originalIROMOffset:originalIROMOffset+iromSize]...)
 	dromData := append([]byte(nil), image[originalDROMOffset:originalDROMOffset+dromSize]...)
 
-	oldIROMFlashAddr, err := imageSegmentWord(image, segments, layout.iromFlashAddrSymbol)
+	oldIROMFlashAddr, err := s3ImageSegmentWord(image, segments, layout.iromFlashAddrSymbol)
 	if err != nil {
 		return nil, err
 	}
-	oldDROMFlashAddr, err := imageSegmentWord(image, segments, layout.dromFlashAddrSymbol)
+	oldDROMFlashAddr, err := s3ImageSegmentWord(image, segments, layout.dromFlashAddrSymbol)
 	if err != nil {
 		return nil, err
 	}
@@ -323,10 +323,10 @@ func relocateESP32S3(image []byte, layout esp32s3ELFLayout, profile boardprofile
 	}
 
 	out := append([]byte(nil), image[:hashEnd]...)
-	if err := patchImageSegmentWord(out, segments, layout.iromFlashAddrSymbol, newIROMFlashAddr); err != nil {
+	if err := patchS3ImageSegmentWord(out, segments, layout.iromFlashAddrSymbol, newIROMFlashAddr); err != nil {
 		return nil, err
 	}
-	if err := patchImageSegmentWord(out, segments, layout.dromFlashAddrSymbol, newDROMFlashAddr); err != nil {
+	if err := patchS3ImageSegmentWord(out, segments, layout.dromFlashAddrSymbol, newDROMFlashAddr); err != nil {
 		return nil, err
 	}
 	checksum := byte(0xEF)

@@ -110,11 +110,11 @@ func TestESP32S3RelocatorMovesIROMDROMAndRehashes(t *testing.T) {
 	}
 	finalIROM := offsetForESP32S3VMA(hashEnd+fwota.ImageDescriptorSize, layout.iromStart)
 	finalDROM := offsetForESP32S3VMA(finalIROM+int(layout.iromEnd-layout.iromStart), layout.dromStart)
-	iromAddr, err := imageSegmentWord(relocated, segments, layout.iromFlashAddrSymbol)
+	iromAddr, err := s3ImageSegmentWord(relocated, segments, layout.iromFlashAddrSymbol)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dromAddr, err := imageSegmentWord(relocated, segments, layout.dromFlashAddrSymbol)
+	dromAddr, err := s3ImageSegmentWord(relocated, segments, layout.dromFlashAddrSymbol)
 	if err != nil {
 		t.Fatal(err)
 	}
