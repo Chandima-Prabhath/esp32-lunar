@@ -2,6 +2,7 @@
 // The candidate image is fully checked before any segment is copied to RAM.
 #include <stdint.h>
 #include "layout.h"
+#include "core/image_descriptor.h"
 
 #if DEVICE_MCU_PLATFORM != 1u
 #error "classic ESP32 bootloader cannot be built for another MCU platform"
@@ -49,86 +50,6 @@ static int in_range(uint32_t a, uint32_t n, uint32_t lo, uint32_t hi) {
     return a >= lo && a < hi && n <= hi - a;
 }
 
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-        ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static uint16_t read_le16(const uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static uint32_t crc32_ieee(const uint8_t *data, uint32_t len) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (uint32_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
-}
-
-static int id_matches(const uint8_t *field, uint32_t width, const char *expected) {
-    uint32_t i = 0;
-    while (i < width && expected[i] != 0) {
-        if (field[i] != (uint8_t)expected[i]) return 0;
-        i++;
-    }
-    if (i == width) return expected[i] == 0;
-    for (; i < width; i++) if (field[i] != 0) return 0;
-    return 1;
-}
-
-static int validate_image_descriptor(uint32_t base, uint32_t expected_version, uint32_t rejected_version, uint32_t *image_size_out) {
-    uint32_t d_words[OTA_IMAGE_DESCRIPTOR_SIZE / 4];
-    uint8_t *d = (uint8_t *)d_words;
-    static const uint8_t magic[8] = {'L','U','N','A','R','I','M','G'};
-    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, (uint32_t *)d, OTA_IMAGE_DESCRIPTOR_SIZE) != 0) return 0;
-    for (uint32_t i = 0; i < 8; i++) if (d[i] != magic[i]) return 0;
-    if (read_le16(d + 8) != 1u || read_le16(d + 10) != OTA_IMAGE_DESCRIPTOR_SIZE) return 0;
-    if (read_le32(d + OTA_IMAGE_DESCRIPTOR_CRC_OFFSET) != crc32_ieee(d, OTA_IMAGE_DESCRIPTOR_CRC_OFFSET)) return 0;
-    for (uint32_t i = 0; i < OTA_IMAGE_DESCRIPTOR_RESERVED_SIZE; i++) {
-        if (d[OTA_IMAGE_DESCRIPTOR_RESERVED_OFFSET + i] != 0) return 0;
-    }
-
-    uint32_t firmware_version = read_le32(d + 12);
-    uint16_t hw_min = read_le16(d + 16);
-    uint16_t hw_max = read_le16(d + 18);
-    uint16_t boot_abi = read_le16(d + 20);
-    uint8_t mcu_family = d[22];
-    uint16_t mcu_variant = read_le16(d + 23);
-    uint16_t mcu_rev_min = read_le16(d + 25);
-    uint16_t mcu_rev_max = read_le16(d + 27);
-    uint8_t channel = d[29];
-    uint32_t minimum_flash = read_le32(d + 110);
-    uint32_t image_size = read_le32(d + 114);
-    uint32_t actual_mcu_revision = chip_revision();
-    uint32_t actual_mcu_variant = chip_variant();
-
-    if (firmware_version == 0 ||
-        (expected_version != 0 && firmware_version != expected_version) ||
-        (rejected_version != 0 && firmware_version == rejected_version) ||
-        hw_max < hw_min ||
-        hw_min < DEVICE_HARDWARE_REVISION_MIN || hw_max > DEVICE_HARDWARE_REVISION_MAX ||
-        DEVICE_HARDWARE_REVISION < hw_min || DEVICE_HARDWARE_REVISION > hw_max ||
-        boot_abi != DEVICE_BOOTLOADER_ABI ||
-        mcu_family != DEVICE_MCU_FAMILY || mcu_variant != DEVICE_MCU_VARIANT ||
-        actual_mcu_variant != DEVICE_MCU_VARIANT ||
-        mcu_rev_max < mcu_rev_min ||
-        mcu_rev_min < DEVICE_MCU_REVISION_MIN || mcu_rev_max > DEVICE_MCU_REVISION_MAX ||
-        actual_mcu_revision < mcu_rev_min || actual_mcu_revision > mcu_rev_max ||
-        channel != DEVICE_RELEASE_CHANNEL ||
-        minimum_flash == 0 || minimum_flash > DEVICE_FLASH_CAPACITY_BYTES ||
-        image_size < OTA_IMAGE_PREFIX_SIZE || image_size > SLOT_SIZE ||
-        !id_matches(d + 30, 24, DEVICE_PRODUCT_ID) ||
-        !id_matches(d + 54, 32, DEVICE_BOARD_ID) ||
-        !id_matches(d + 86, 24, DEVICE_FLASH_LAYOUT_ID)) {
-        return 0;
-    }
-    *image_size_out = image_size;
-    return 1;
-}
-
 // First pass: validate descriptor, all segment ranges, entry point, and the
 // ESP32 XOR checksum. This function does not copy a single segment to RAM.
 static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rejected_version) {
@@ -139,8 +60,30 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
     uint32_t entry = header[1];
     if (h[0] != 0xE9 || count == 0 || count > 16) return 0;
 
+    uint32_t descriptor_words[BOOT_IMAGE_DESCRIPTOR_SIZE / 4];
+    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, descriptor_words, sizeof descriptor_words) != 0)
+        return 0;
+    struct boot_image_identity identity = {
+        .product_id = DEVICE_PRODUCT_ID,
+        .board_id = DEVICE_BOARD_ID,
+        .flash_layout_id = DEVICE_FLASH_LAYOUT_ID,
+        .hardware_revision = DEVICE_HARDWARE_REVISION,
+        .hardware_revision_min = DEVICE_HARDWARE_REVISION_MIN,
+        .hardware_revision_max = DEVICE_HARDWARE_REVISION_MAX,
+        .mcu_family = DEVICE_MCU_FAMILY,
+        .mcu_variant = DEVICE_MCU_VARIANT,
+        .mcu_revision = chip_revision(),
+        .mcu_revision_min = DEVICE_MCU_REVISION_MIN,
+        .mcu_revision_max = DEVICE_MCU_REVISION_MAX,
+        .bootloader_abi = DEVICE_BOOTLOADER_ABI,
+        .release_channel = DEVICE_RELEASE_CHANNEL,
+        .flash_capacity_bytes = DEVICE_FLASH_CAPACITY_BYTES,
+        .slot_size_bytes = SLOT_SIZE
+    };
     uint32_t image_size = 0;
-    if (!validate_image_descriptor(base, expected_version, rejected_version, &image_size)) return 0;
+    if (!boot_image_descriptor_validate((const uint8_t *)descriptor_words,
+        &identity, expected_version, rejected_version, &image_size))
+        return 0;
 
     uint32_t starts[16], ends[16];
     uint32_t off = base + OTA_IMAGE_PREFIX_SIZE;
