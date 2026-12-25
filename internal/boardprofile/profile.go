@@ -14,6 +14,7 @@ import (
 
 type Profile struct {
 	SchemaVersion uint32 `json:"schema_version"`
+	Platform string `json:"platform"`
 	Status string `json:"profile_status"`
 	ProductID string `json:"product_id"`
 	BoardID string `json:"board_id"`
@@ -60,7 +61,7 @@ func validID(value string, max int) bool {
 }
 
 func (p Profile) Validate() error {
-	if p.SchemaVersion != 1 {
+	if p.SchemaVersion != 2 {
 		return fmt.Errorf("unsupported board profile schema %d", p.SchemaVersion)
 	}
 	if p.Status != "candidate" && p.Status != "verified" {
@@ -75,9 +76,19 @@ func (p Profile) Validate() error {
 	if !validID(p.TinyGoTarget, 64) {
 		return errors.New("tinygo_target is missing or invalid")
 	}
-	if p.MCUFamily != "esp32" || p.MCUFamilyID != 1 ||
-		p.MCUVariant != "esp32-d0wd-v3" || p.MCUVariantID != 1 {
-		return errors.New("unsupported MCU family or variant for the current release tooling")
+	switch p.Platform {
+	case "esp32":
+		if p.MCUFamily != "esp32" || p.MCUFamilyID != 1 ||
+			p.MCUVariant != "esp32-d0wd-v3" || p.MCUVariantID != 1 {
+			return errors.New("classic ESP32 platform requires the ESP32-D0WD-V3 MCU identity")
+		}
+	case "esp32s3":
+		if p.MCUFamily != "esp32s3" || p.MCUFamilyID != 2 ||
+			p.MCUVariant != "esp32-s3r8" || p.MCUVariantID != 1 {
+			return errors.New("ESP32-S3 platform requires the ESP32-S3R8 MCU identity")
+		}
+	default:
+		return errors.New("platform must be esp32 or esp32s3")
 	}
 	if p.MCURevisionMax < p.MCURevisionMin || p.FlashCapacityBytes == 0 || p.BootloaderABI == 0 {
 		return errors.New("invalid MCU revision range, flash capacity, or bootloader ABI")
@@ -153,6 +164,7 @@ package ota
 
 const (
 	boardProfileProductID = %q
+	boardProfilePlatform = %q
 	boardProfileBoardID = %q
 	boardProfileHardwareRevision = %d
 	boardProfileHardwareRevisionMin = %d
@@ -185,7 +197,7 @@ const (
 	boardProfileImageDescriptorReservedOffset = 122
 	boardProfileImageDescriptorReservedSize = 6
 )
-`, p.ProductID, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
+`, p.ProductID, p.Platform, p.BoardID, p.HardwareRevisionMin, p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes, p.FlashLayoutID,
@@ -200,6 +212,7 @@ const (
 // ShellEnv generates numeric flash layout variables for USB flashing scripts.
 func (p Profile) ShellEnv() []byte {
 	return []byte(fmt.Sprintf(`# Generated from firmware-profile.json; DO NOT EDIT.
+MCU_PLATFORM=%s
 FLASH_SECTOR_SIZE_BYTES=%d
 ESPTOOL_FLASH_SIZE=%s
 TINYGO_TARGET=%s
@@ -209,7 +222,7 @@ CONFIG_OFFSET=%d
 SLOT_A_OFFSET=%d
 SLOT_B_OFFSET=%d
 SLOT_SIZE_BYTES=%d
-`, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.TinyGoTarget, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+`, p.Platform, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.TinyGoTarget, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes))
 }
 
@@ -222,6 +235,7 @@ func (p Profile) CHeader() []byte {
 #define LUNAR_BOARD_PROFILE_H
 
 #define DEVICE_PRODUCT_ID %q
+#define DEVICE_MCU_PLATFORM %du
 #define DEVICE_BOARD_ID %q
 #define DEVICE_FLASH_LAYOUT_ID %q
 #define DEVICE_HARDWARE_REVISION %du
@@ -255,7 +269,7 @@ func (p Profile) CHeader() []byte {
 #define OTA_IMAGE_DESCRIPTOR_RESERVED_SIZE 6u
 
 #endif
-`, p.ProductID, p.BoardID, p.FlashLayoutID, p.HardwareRevisionMin,
+`, p.ProductID, map[string]int{"esp32": 1, "esp32s3": 2}[p.Platform], p.BoardID, p.FlashLayoutID, p.HardwareRevisionMin,
 		p.HardwareRevisionMin, p.HardwareRevisionMax, p.MCUFamilyID, p.MCUVariantID,
 		p.MCURevisionMin, p.MCURevisionMax, p.FlashCapacityBytes,
 		p.FlashSectorSizeBytes, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
