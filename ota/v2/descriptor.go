@@ -38,7 +38,7 @@ const (
 	MCUFamilyESP32S3 uint8 = 2
 
 	MCUVariantESP32D0WDV3 uint16 = 1
-	MCUVariantESP32S3R8 uint16 = 1
+	MCUVariantESP32S3R8 uint16 = 2
 )
 
 // validMCUIdentity rejects unknown family/variant combinations. Variant IDs
