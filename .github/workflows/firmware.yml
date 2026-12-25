@@ -68,7 +68,7 @@ jobs:
             -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
             -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
             -v "$PWD:/project" -w /project espressif/idf:release-v5.5 \
-            bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool ./bootloader/build.sh'
+            bash -lc 'CC=xtensa-esp-elf-gcc ESPTOOL=esptool.py ./bootloader/build.sh'
           size=$(stat -c%s bootloader/bootloader.bin)
           if [ "$size" -gt $((0x7000)) ]; then
             echo "::error::Bootloader is $size bytes; maximum before boot-state sectors is 28672"
