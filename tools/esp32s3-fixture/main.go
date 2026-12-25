@@ -43,7 +43,7 @@ func main() {
 		"variant", identity.MCUVariant, "revision", identity.MCURevision,
 		"flash bytes", identity.FlashCapacityBytes)
 	if identity.MCUFamily != 2 || identity.MCUVariant != 1 ||
-		identity.MCURevision != 0 || identity.FlashCapacityBytes != 16*1024*1024 {
+		identity.MCURevision != 0 || identity.FlashCapacityBytes != 8*1024*1024 {
 		println("ESP32-S3 runtime identity validation failed")
 		for {
 		}

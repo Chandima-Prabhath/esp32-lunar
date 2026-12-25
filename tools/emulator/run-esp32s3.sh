@@ -60,6 +60,10 @@ FLASH_IMAGE="$OUT_DIR/esp32s3-emulator-flash.bin"
 
 LOG="$OUT_DIR/esp32s3-emulator.log"
 set +e
+# esp-emu v1.6.0 models ESP32-S3 flash up to 8 MiB. The 16 MiB candidate
+# N16R8 profile is still used for layout generation, but emulator identity
+# checks assert the 8 MiB capacity exposed by its ROM model. This does not
+# validate the physical module's 16 MiB flash capacity.
 "$ESP_EMU" --chip esp32s3 --psram-size 8M --console usb-jtag \
     --firmware "$FLASH_IMAGE" \
     --efuse "$tmp/blank-efuse.bin" \
