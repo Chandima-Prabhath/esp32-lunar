@@ -283,7 +283,7 @@ Work in small increments on `dev`. Every stage must keep the existing classic ES
 
 ### Phase 1 — Inventory and compatibility specification
 
-- [ ] Record the current ESP32 chip, board, TinyGo target, flash size, partition map, bootloader version, and image layout as the first board definition.
+- [x] Record the current ESP32 chip, generic 30-pin development-board class, TinyGo target, 4 MiB flash, partition map, bootloader ABI, and image layout as candidate MCU/board profiles. Exact vendor/model, PCB revision, GPIO map, and crystal marking remain unverified.
 - [ ] Document current manifest, metadata bundle, relay contract, signing keys, and boot state format.
 - [ ] Define the versioned hardware identity and manifest schema.
 - [ ] Define fail-closed compatibility rules and compatibility test cases.
