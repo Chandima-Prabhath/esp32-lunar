@@ -397,6 +397,8 @@ func validateESP32S3ELFImage(elfPath string, image []byte, layout esp32s3ELFLayo
 	if err := checkSection(".rodata", layout.dromStart, dromSize, dromOffset); err != nil {
 		return err
 	}
+	iromPageBase := uint32(iromOffset) &^ (esp32s3PageSize - 1)
+	dromPageBase := uint32(dromOffset) &^ (esp32s3PageSize - 1)
 	for _, name := range []string{".data", ".iram"} {
 		section := f.Section(name)
 		if section == nil {
@@ -412,8 +414,11 @@ func validateESP32S3ELFImage(elfPath string, image []byte, layout esp32s3ELFLayo
 				continue
 			}
 			binaryData := image[segment.dataOffset : segment.dataOffset+int(segment.length)]
-			if !bytes.Equal(data, binaryData) {
-				return fmt.Errorf("ESP32-S3 binary RAM section %s does not match the supplied ELF", name)
+			if err := validateS3RAMSectionData(
+				name, uint32(section.Addr), data, binaryData, layout,
+				iromPageBase, dromPageBase,
+			); err != nil {
+				return err
 			}
 			matches++
 		}
@@ -421,5 +426,57 @@ func validateESP32S3ELFImage(elfPath string, image []byte, layout esp32s3ELFLayo
 			return fmt.Errorf("expected one ESP32-S3 RAM image segment for ELF section %s, found %d", name, matches)
 		}
 	}
+	return nil
+}
+
+// validateS3RAMSectionData checks the ROM-loaded RAM sections. TinyGo's ESP
+// image writer fills the two .data flash-address variables with the standalone
+// image's MMU page bases; those two words are the only permitted differences
+// from the ELF section bytes.
+func validateS3RAMSectionData(
+	name string,
+	sectionAddress uint32,
+	elfData, imageData []byte,
+	layout esp32s3ELFLayout,
+	iromPageBase, dromPageBase uint32,
+) error {
+	if len(elfData) != len(imageData) {
+		return fmt.Errorf("ESP32-S3 binary RAM section %s size differs from ELF", name)
+	}
+	expected := elfData
+	if name == ".data" {
+		expected = append([]byte(nil), elfData...)
+		for _, relocation := range []struct {
+			address uint32
+			value   uint32
+			name    string
+		}{
+			{layout.iromFlashAddrSymbol, iromPageBase, "_irom_flash_addr"},
+			{layout.dromFlashAddrSymbol, dromPageBase, "_drom_flash_addr"},
+		} {
+			if relocation.address < sectionAddress {
+				return fmt.Errorf("%s precedes the ELF .data section", relocation.name)
+			}
+			offset := uint64(relocation.address - sectionAddress)
+			if offset+4 > uint64(len(imageData)) {
+				return fmt.Errorf("%s is outside the ESP32-S3 image .data segment", relocation.name)
+			}
+			actual := binary.LittleEndian.Uint32(imageData[int(offset) : int(offset)+4])
+			if actual != relocation.value {
+				return fmt.Errorf(
+					"%s MMU page base mismatch: image contains %#x, want %#x",
+					relocation.name, actual, relocation.value,
+				)
+			}
+			copy(expected[int(offset):int(offset)+4], imageData[int(offset):int(offset)+4])
+		}
+	} else if name != ".iram" {
+		return fmt.Errorf("unsupported ESP32-S3 RAM section %s", name)
+	}
+	if !bytes.Equal(expected, imageData) {
+		return fmt.Errorf("ESP32-S3 binary RAM section %s differs from ELF outside flash relocations", name)
+	}
+	return nil
+}
 	return nil
 }

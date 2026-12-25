@@ -180,3 +180,34 @@ func TestESP32S3ELFLayoutRejectsMismatchedPartition(t *testing.T) {
 		t.Fatal("ELF flash data partition differing from profile was accepted")
 	}
 }
+
+func TestValidateS3RAMSectionDataAllowsOnlyMMUPageRelocations(t *testing.T) {
+	const dataAddress = uint32(0x3FC80000)
+	layout := esp32s3ELFLayout{
+		iromFlashAddrSymbol: dataAddress,
+		dromFlashAddrSymbol: dataAddress + 4,
+	}
+	elfData := []byte{0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0xaa}
+	imageData := append([]byte(nil), elfData...)
+	binary.LittleEndian.PutUint32(imageData[0:4], 0)
+	binary.LittleEndian.PutUint32(imageData[4:8], 0x10000)
+	if err := validateS3RAMSectionData(".data", dataAddress, elfData, imageData, layout, 0, 0x10000); err != nil {
+		t.Fatalf("valid MMU page relocations rejected: %v", err)
+	}
+
+	changedOtherByte := append([]byte(nil), imageData...)
+	changedOtherByte[8] ^= 1
+	if err := validateS3RAMSectionData(".data", dataAddress, elfData, changedOtherByte, layout, 0, 0x10000); err == nil {
+		t.Fatal("non-relocation .data difference was accepted")
+	}
+
+	wrongPageBase := append([]byte(nil), imageData...)
+	binary.LittleEndian.PutUint32(wrongPageBase[4:8], 0x20000)
+	if err := validateS3RAMSectionData(".data", dataAddress, elfData, wrongPageBase, layout, 0, 0x10000); err == nil {
+		t.Fatal("incorrect DROM MMU page base was accepted")
+	}
+
+	if err := validateS3RAMSectionData(".iram", 0x40370000, elfData, imageData, layout, 0, 0x10000); err == nil {
+		t.Fatal("flash relocation masking was incorrectly applied to .iram")
+	}
+}
