@@ -40,14 +40,14 @@ func CheckCompatibility(d Descriptor, device DeviceIdentity) error {
 		device.HardwareRevision < d.HardwareRevisionMin ||
 		device.HardwareRevision > d.HardwareRevisionMax ||
 		d.HardwareRevisionMin > d.HardwareRevisionMax ||
-		d.HardwareRevisionMin > device.HardwareRevisionMin ||
-		d.HardwareRevisionMax < device.HardwareRevisionMax ||
+		d.HardwareRevisionMin < device.HardwareRevisionMin ||
+		d.HardwareRevisionMax > device.HardwareRevisionMax ||
 		d.MCUFamily != device.MCUFamily ||
 		d.MCUVariant != device.MCUVariant ||
 		device.MCURevision < d.MCURevisionMin ||
 		device.MCURevision > d.MCURevisionMax ||
-		d.MCURevisionMin > device.MCURevisionMin ||
-		d.MCURevisionMax < device.MCURevisionMax ||
+		d.MCURevisionMin < device.MCURevisionMin ||
+		d.MCURevisionMax > device.MCURevisionMax ||
 		device.FlashCapacityBytes < d.MinimumFlashBytes ||
 		device.SlotSizeBytes == 0 ||
 		d.ImageSize[0] > device.SlotSizeBytes ||
