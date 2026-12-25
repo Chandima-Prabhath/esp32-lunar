@@ -263,6 +263,20 @@ jobs:
           . "$(dirname "$profile")/flash-layout.env"
           export MCU_PLATFORM TINYGO_TARGET
           ./build.sh "${{ github.run_number }}"
+      - name: Build full Moon Lamp application for ESP32-S3 (compile-only)
+        run: |
+          # This uses a test-only writable flash-data range. It is not a
+          # product partition map and the resulting image is never signed,
+          # uploaded, flashed, or published.
+          python3 tools/esp32s3/prepare_target.py \
+            --flash-data-offset 0x400000 --flash-data-size 0x400000 \
+            --flash-capacity 0x1000000 --output-dir "$RUNNER_TEMP/esp32s3-app-target"
+          export MCU_PLATFORM=esp32s3
+          export TINYGO_TARGET="$RUNNER_TEMP/esp32s3-app-target/target.json"
+          ./build.sh "${{ github.run_number }}"
+          python3 tools/esp32s3/inspect_elf.py \
+            build/app.elf build/app.bin \
+            --flash-data-offset 0x400000 --flash-data-size 0x400000
       - name: Install ESP32 emulator and esptool
         if: github.ref != 'refs/heads/main' || vars.OTA_RELEASE_PROFILE == ''
         run: |
