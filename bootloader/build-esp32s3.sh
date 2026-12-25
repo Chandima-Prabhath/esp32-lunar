@@ -37,7 +37,7 @@ import struct
 import sys
 
 header = pathlib.Path(sys.argv[1]).read_bytes()[:20]
-if len(header) != 20 or header[:4] != b"\\x7fELF":
+if len(header) != 20 or header[:4] != b"\x7fELF":
     raise SystemExit("S3 bootloader compiler did not produce a valid ELF file")
 if header[4] != 1 or header[5] != 1:
     raise SystemExit(
