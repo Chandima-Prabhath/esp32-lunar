@@ -44,6 +44,7 @@ FLASH_IMAGE="build/esp32-emulator-flash.bin"
 LOG="build/esp32-emulator.log"
 set +e
 "$ESP_EMU" --chip esp32 \
+    --psram-size 0 \
     --firmware "$FLASH_IMAGE" \
     --efuse build/esp32-emulator.efuse \
     --exit-on "Firmware version" \
