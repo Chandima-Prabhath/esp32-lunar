@@ -12,6 +12,7 @@
   "mcu_revision_min": 301,
   "mcu_revision_max": 301,
   "flash_capacity_bytes": 4194304,
+  "esptool_flash_size": "4MB",
   "flash_sector_size_bytes": 4096,
   "bootloader_offset": 4096,
   "boot_state_offset": 32768,
