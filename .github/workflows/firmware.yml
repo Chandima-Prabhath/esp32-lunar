@@ -64,6 +64,10 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -Ibootloader/core \
             bootloader/tests/test_boot_state.c -o "$RUNNER_TEMP/test-boot-state"
           "$RUNNER_TEMP/test-boot-state"
+          cc -std=c11 -Wall -Wextra -Werror -Ibootloader/core \
+            bootloader/tests/test_image_descriptor.c bootloader/core/image_descriptor.c \
+            -o "$RUNNER_TEMP/test-image-descriptor"
+          "$RUNNER_TEMP/test-image-descriptor"
       - name: Test OTA cryptography and parsing
         run: |
           go test ./internal/boardprofile/...
