@@ -37,6 +37,7 @@ type Profile struct {
 	FlashLayoutID string `json:"flash_layout_id"`
 	BootloaderABI uint16 `json:"bootloader_abi"`
 	ReleaseChannel string `json:"release_channel"`
+	TinyGoTarget string `json:"tinygo_target"`
 }
 
 func validID(value string, max int) bool {
@@ -70,6 +71,9 @@ func (p Profile) Validate() error {
 	}
 	if p.HardwareRevisionMax != p.HardwareRevisionMin {
 		return errors.New("a board profile must identify one exact PCB hardware revision")
+	}
+	if !validID(p.TinyGoTarget, 64) {
+		return errors.New("tinygo_target is missing or invalid")
 	}
 	if p.MCUFamily != "esp32" || p.MCUFamilyID != 1 ||
 		p.MCUVariant != "esp32-d0wd-v3" || p.MCUVariantID != 1 {
@@ -186,13 +190,14 @@ func (p Profile) ShellEnv() []byte {
 	return []byte(fmt.Sprintf(`# Generated from firmware-profile.json; DO NOT EDIT.
 FLASH_SECTOR_SIZE_BYTES=%d
 ESPTOOL_FLASH_SIZE=%s
+TINYGO_TARGET=%s
 BOOTLOADER_OFFSET=%d
 BOOT_STATE_OFFSET=%d
 CONFIG_OFFSET=%d
 SLOT_A_OFFSET=%d
 SLOT_B_OFFSET=%d
 SLOT_SIZE_BYTES=%d
-`, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
+`, p.FlashSectorSizeBytes, p.ESPToolFlashSize, p.TinyGoTarget, p.BootloaderOffset, p.BootStateOffset, p.ConfigOffset,
 		p.SlotAOffset, p.SlotBOffset, p.SlotSizeBytes))
 }
 
