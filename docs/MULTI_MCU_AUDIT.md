@@ -328,3 +328,35 @@ Pinned source references:
 ### Implementation gate
 
 Before enabling S3 release packaging, build a real minimal S3 ELF with the pinned TinyGo target and inspect the emitted ELF symbols and image segments. Then implement a dedicated S3 relocator with tests that verify both slot images, descriptor insertion, checksum/hash recalculation, IROM/DROM mappings, and the `machine.Flash` physical mapping. The S3 bootloader backend and emulator test must independently validate the resulting image. Until those checks pass, S3 release packaging remains explicitly disabled.
+
+
+## 11. ESP32-S3 image placement and ROM flash backend constraints (2026-12-25)
+
+Further source inspection of the pinned TinyGo v0.45.0 implementation and Espressif ESP-IDF v5.5 establishes additional constraints for the S3 implementation.
+
+### 64 KiB slot alignment is a platform invariant
+
+The S3 linker uses 64 KiB flash MMU pages, with IROM and DROM sharing the flash MMU table. TinyGo's builder computes the IROM and DROM physical offsets so their low 16 bits match the corresponding virtual addresses. Consequently, an OTA slot base must preserve that page relationship. The existing classic ESP32 slot offsets (which are only 4 KiB aligned) cannot be reused for S3. The S3 profile validator now rejects slot offsets or slot sizes that are not 64 KiB aligned. This is a layout constraint only; it does not define or approve a complete S3 flash map.
+
+### Descriptor insertion changes the S3 layout
+
+The OTA v2 descriptor is inserted at byte offset 24, shifting all following image content by 128 bytes. The S3 packager must therefore rebuild the physical placement of IROM and DROM after descriptor insertion, preserving each segment's virtual/physical 64 KiB page relationship. Merely adding the slot base to the classic DROM pointer is incorrect.
+
+The S3 linker also derives `__flash_data_phys`, `_flash_data_mmu_index`, and `_flash_data_mmu_pages` for the `machine.Flash` mapping from DROM geometry and flash extent. The startup assembly consumes these values. The S3 relocator must recalculate or patch the relevant values consistently with the relocated DROM and slot base. A release image must be rejected if any required startup symbol is missing, outside a RAM-loaded segment, duplicated, or inconsistent with the computed layout.
+
+### ROM flash operations and silicon identity
+
+Espressif ESP-IDF v5.5's S3 ROM linker map exports the S3-specific flash operations and cache helpers. The ROM symbols are not the classic ESP32 addresses currently hard-coded in our backend. The S3 backend should use the S3 ROM map and the documented `esp_rom_spiflash.h` function signatures, including the 4-byte alignment requirements for read/write and sector-based erase semantics. Cache disable/restore must follow the S3 ROM contract; do not transplant classic ESP32 register writes or cache calls.
+
+ESP-IDF's S3 eFuse definitions expose package version and wafer major/minor revision fields through S3-specific eFuse structures. The S3 identity backend must decode those documented fields and fail closed for unknown package/revision encodings. The classic ESP32 eFuse register offsets and bit positions are not reusable.
+
+Pinned references:
+- TinyGo [ESP32-S3 linker script](https://github.com/tinygo-org/tinygo/blob/v0.45.0/targets/esp32s3.ld)
+- TinyGo [ESP32-S3 startup assembly](https://github.com/tinygo-org/tinygo/blob/v0.45.0/src/device/esp/esp32s3.S)
+- TinyGo [ESP image builder](https://github.com/tinygo-org/tinygo/blob/v0.45.0/builder/esp.go)
+- Espressif [ESP-IDF v5.5 S3 ROM linker map](https://github.com/espressif/esp-idf/blob/v5.5/components/esp_rom/esp32s3/ld/esp32s3.rom.ld)
+- Espressif [ROM SPI flash API declarations](https://github.com/espressif/esp-idf/blob/v5.5/components/esp_rom/include/esp_rom_spiflash.h)
+- Espressif [ESP32-S3 eFuse low-level definitions](https://github.com/espressif/esp-idf/blob/v5.5/components/hal/esp32s3/include/hal/efuse_ll.h)
+- Espressif [ESP32-S3 eFuse register definitions](https://github.com/espressif/esp-idf/blob/v5.5/components/soc/esp32s3/register/soc/efuse_reg.h)
+
+The S3 packager, bootloader, and emulator remain disabled. No S3 flash-layout profile has been approved, and no physical hardware has been tested.

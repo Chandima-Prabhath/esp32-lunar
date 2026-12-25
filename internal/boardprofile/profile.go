@@ -100,6 +100,9 @@ func (p Profile) Validate() error {
 	if expectedESPToolSize == "" || p.ESPToolFlashSize != expectedESPToolSize {
 		return errors.New("esptool_flash_size does not match flash_capacity_bytes")
 	}
+	if p.Platform == "esp32s3" && (p.SlotAOffset%(64*1024) != 0 || p.SlotBOffset%(64*1024) != 0 || p.SlotSizeBytes%(64*1024) != 0) {
+		return errors.New("ESP32-S3 OTA slots and slot size must be aligned to the 64 KiB flash MMU page")
+	}
 	if p.FlashSectorSizeBytes != 4096 ||
 		p.BootloaderOffset%p.FlashSectorSizeBytes != 0 ||
 		p.BootStateOffset%p.FlashSectorSizeBytes != 0 ||

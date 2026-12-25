@@ -104,6 +104,8 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 	p.ESPToolFlashSize = "16MB"
 	p.FlashLayoutID = "lunar-esp32s3-candidate"
 	p.TinyGoTarget = "esp32s3-n16r8-devkit"
+	p.SlotAOffset = 0x10000
+	p.SlotBOffset = 0x1F0000
 	if err := p.Validate(); err != nil {
 		t.Fatalf("candidate S3 profile rejected: %v", err)
 	}
@@ -112,6 +114,38 @@ func TestESP32S3CandidateProfileValidatesAndSelectsPlatform(t *testing.T) {
 		!strings.Contains(string(p.CHeader()), "#define DEVICE_MCU_PLATFORM 2u") ||
 		!strings.Contains(string(p.ShellEnv()), "MCU_PLATFORM=esp32s3") {
 		t.Fatal("generated artifacts do not select the ESP32-S3 platform")
+	}
+}
+
+func TestESP32S3ProfileRequiresFlashMMUAlignedSlots(t *testing.T) {
+	p := developmentProfile()
+	p.Platform = "esp32s3"
+	p.BoardID = "esp32-s3-devkitc-1-n16r8"
+	p.MCUFamily = "esp32s3"
+	p.MCUFamilyID = 2
+	p.MCUVariant = "esp32-s3r8"
+	p.MCUVariantID = 2
+	p.MCURevisionMin = 0
+	p.MCURevisionMax = 0
+	p.FlashCapacityBytes = 16 * 1024 * 1024
+	p.ESPToolFlashSize = "16MB"
+	p.FlashLayoutID = "lunar-esp32s3-candidate"
+	p.TinyGoTarget = "esp32s3-n16r8-devkit"
+	p.SlotAOffset = 0x10000
+	p.SlotBOffset = 0x1F0000
+
+	if err := p.Validate(); err != nil {
+		t.Fatalf("64 KiB-aligned S3 candidate layout rejected: %v", err)
+	}
+
+	p.SlotAOffset = 0x11000
+	if err := p.Validate(); err == nil {
+		t.Fatal("S3 slot with only 4 KiB alignment accepted")
+	}
+	p.SlotAOffset = 0x10000
+	p.SlotSizeBytes -= 4096
+	if err := p.Validate(); err == nil {
+		t.Fatal("S3 slot size not aligned to 64 KiB accepted")
 	}
 }
 
@@ -129,6 +163,8 @@ func TestESP32S3ProfileCanRepresentROMBootloaderAtZero(t *testing.T) {
 	p.ESPToolFlashSize = "16MB"
 	p.FlashLayoutID = "lunar-esp32s3-candidate"
 	p.TinyGoTarget = "esp32s3-n16r8-devkit"
+	p.SlotAOffset = 0x10000
+	p.SlotBOffset = 0x1F0000
 	p.BootloaderOffset = 0
 
 	if err := p.Validate(); err != nil {
