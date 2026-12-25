@@ -6,7 +6,7 @@ import (
 	"runtime"
 )
 
-// Fetcher opens one file below the update URL, for example "latest/manifest.txt".
+// Fetcher opens one file below the update URL, for example "dev/latest/metadata.bin".
 type Fetcher func(path string) (io.ReadCloser, error)
 
 var (
