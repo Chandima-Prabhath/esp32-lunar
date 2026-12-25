@@ -85,7 +85,28 @@ board capability or production policy.
 6. Production boards receive their own board IDs even when they reuse the
    same MCU profile.
 
-## Discovery automation\n\nThe host-side Go command in `tools/board` invokes esptool's ROM flash-ID path\n(`--no-stub`), parses a strict allow-list of fields, and writes a JSON report.\nIt does not persist raw terminal output because the connection banner includes\nthe factory MAC address. It does not read flash contents or write flash/eFuses.\nThe `validate` subcommand rejects incomplete or incompatible reports. The\n`import` subcommand generates candidate YAML files in a separate output\ndirectory and refuses to overwrite them; human review is required before\nprofiles are copied into the repository.\n\n## Future layout
+## Discovery automation
+
+The host-side Go command in `tools/board` invokes esptool's ROM flash-ID path
+(`--no-stub`), parses a strict allow-list of fields, and writes a JSON report.
+It does not persist raw terminal output because the connection banner includes
+the factory MAC address. It does not read flash contents or write flash/eFuses.
+
+The `validate` subcommand rejects incomplete or incompatible reports. The
+`import` subcommand generates candidate YAML files in a separate output
+directory and refuses to overwrite them; human review is required before
+profiles are used.
+
+The crystal frequency printed by esptool is an estimate derived from UART
+timing, not a direct measurement of the physical crystal. The importer records
+it under `observations.esptool.crystal_frequency_estimate_mhz`; it must never
+silently populate `module.crystal_frequency_mhz`. Physical module markings or
+a verified schematic remain the authority for board clock configuration.
+
+Generated MCU candidates are identity-only. They are not replacements for
+existing MCU profiles that contain verified capabilities or limitations.
+
+## Future layout
 
 ```text
 mcu/
