@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include "layout.h"
 
+#if DEVICE_MCU_PLATFORM != 1u
+#error "classic ESP32 bootloader cannot be built for another MCU platform"
+#endif
+
 #define ROM(ret, addr, ...) ((ret (*)(__VA_ARGS__))(addr))
 #define rom_read ROM(int, 0x40062ed8, uint32_t, uint32_t *, int32_t)
 #define rom_write ROM(int, 0x40062d50, uint32_t, const uint32_t *, int32_t)
