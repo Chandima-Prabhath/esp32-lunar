@@ -76,6 +76,7 @@ jobs:
           fi
           . "$(dirname "$profile")/flash-layout.env"
           docker run --rm \
+            -e MCU_PLATFORM="$MCU_PLATFORM" \
             -e ESPTOOL_FLASH_SIZE="$ESPTOOL_FLASH_SIZE" \
             -e BOOTLOADER_OFFSET="$BOOTLOADER_OFFSET" \
             -e BOOT_STATE_OFFSET="$BOOT_STATE_OFFSET" \
@@ -127,7 +128,7 @@ jobs:
             profile="$OTA_RELEASE_PROFILE"
           fi
           . "$(dirname "$profile")/flash-layout.env"
-          export TINYGO_TARGET
+          export MCU_PLATFORM TINYGO_TARGET
           ./build.sh "${{ github.run_number }}"
       - name: Install ESP32 emulator and esptool
         if: github.ref != 'refs/heads/main' || vars.OTA_RELEASE_PROFILE == ''
