@@ -2,6 +2,7 @@
 #define LUNAR_BOARD_PROFILE_H
 
 #define DEVICE_PRODUCT_ID "moonlamp"
+#define DEVICE_MCU_PLATFORM 1u
 #define DEVICE_BOARD_ID "generic-esp32-devkit-30pin"
 #define DEVICE_FLASH_LAYOUT_ID "lunar-esp32-ab-v1"
 #define DEVICE_HARDWARE_REVISION 0u
