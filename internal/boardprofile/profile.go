@@ -59,8 +59,8 @@ func (p Profile) Validate() error {
 	if !validID(p.ProductID, 24) || !validID(p.BoardID, 32) || !validID(p.FlashLayoutID, 24) {
 		return errors.New("product_id, board_id, or flash_layout_id is invalid")
 	}
-	if p.HardwareRevisionMax < p.HardwareRevisionMin {
-		return errors.New("hardware revision maximum is below minimum")
+	if p.HardwareRevisionMax != p.HardwareRevisionMin {
+		return errors.New("a board profile must identify one exact PCB hardware revision")
 	}
 	if p.MCUFamily != "esp32" || p.MCUFamilyID != 1 ||
 		p.MCUVariant != "esp32-d0wd-v3" || p.MCUVariantID != 1 {
