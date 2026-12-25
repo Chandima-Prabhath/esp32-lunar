@@ -214,17 +214,8 @@ func installV2(fetch Fetcher, release fwota.Descriptor, slot uint32, state bootS
 	if size == 0 || size > slotSize {
 		return errors.New("signed image size exceeds OTA slot")
 	}
-	fmt.Printf("ota: installing OTA v2 version %d (%d bytes) into slot %s\n",
+	fmt.Printf("ota: preparing OTA v2 version %d (%d bytes) for slot %s\n",
 		release.FirmwareVersion, size, name)
-
-	// Erase only the inactive slot, and only after signature and compatibility
-	// validation have completed.
-	for offset := uint32(0); offset < size; offset += sectorSize {
-		if err := flashErase(base + offset); err != nil {
-			return err
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 
 	tagPrefix := "v"
 	if release.ReleaseChannel == fwota.ChannelDevelopment {
@@ -240,8 +231,34 @@ func installV2(fetch Fetcher, release fwota.Descriptor, slot uint32, state bootS
 			_ = response.Close()
 		}
 	}()
+	if size < fwota.ImagePrefixSize {
+		return errors.New("signed image is too small for its compatibility descriptor")
+	}
+	var prefix [fwota.ImagePrefixSize]byte
+	if _, err := io.ReadFull(response, prefix[:]); err != nil {
+		return fmt.Errorf("download stopped before image descriptor: %w", err)
+	}
+	imageDescriptor, err := fwota.ValidateESP32ImagePrefix(prefix[:], size)
+	if err != nil {
+		return fmt.Errorf("image compatibility prefix: %w", err)
+	}
+	if err := fwota.MatchImageDescriptor(release, imageDescriptor, slot); err != nil {
+		return err
+	}
+
+	// The signed metadata and the image's own target descriptor have both been
+	// checked before erasing the inactive slot.
+	for offset := uint32(0); offset < size; offset += sectorSize {
+		if err := flashErase(base + offset); err != nil {
+			return err
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if err := flashWrite(base, prefix[:]); err != nil {
+		return err
+	}
 	chunk := buffer()
-	for offset := uint32(0); offset < size; {
+	for offset := uint32(len(prefix)); offset < size; {
 		n := int(min(size-offset, sectorSize))
 		if _, err := io.ReadFull(response, chunk[:n]); err != nil {
 			return fmt.Errorf("download stopped at %d: %w", offset, err)
