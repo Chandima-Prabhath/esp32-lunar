@@ -2,85 +2,23 @@
 // The candidate image is fully checked before any segment is copied to RAM.
 #include <stdint.h>
 #include "layout.h"
-#include "core/image_descriptor.h"
-
-#if DEVICE_MCU_PLATFORM != 1u
-#error "classic ESP32 bootloader cannot be built for another MCU platform"
-#endif
-
-#define ROM(ret, addr, ...) ((ret (*)(__VA_ARGS__))(addr))
-#define rom_read ROM(int, 0x40062ed8, uint32_t, uint32_t *, int32_t)
-#define rom_write ROM(int, 0x40062d50, uint32_t, const uint32_t *, int32_t)
-#define rom_erase ROM(int, 0x40062ccc, uint32_t)
-#define rom_printf ROM(int, 0x40007d54, const char *, ...)
-#define rom_uart_flush ROM(void, 0x40009258, uint8_t)
-
-#define REG(a) (*(volatile uint32_t *)(a))
-
-static uint32_t chip_revision(void) {
-    uint32_t word3 = REG(0x3FF5A00C);
-    uint32_t word5 = REG(0x3FF5A014);
-    uint32_t syscon_date = REG(0x3FF6607C);
-    uint32_t rev_bits = (((syscon_date >> 31) & 1u) << 2) |
-        (((word5 >> 20) & 1u) << 1) | ((word3 >> 15) & 1u);
-    uint32_t major;
-    switch (rev_bits) {
-    case 0: major = 0; break;
-    case 1: major = 1; break;
-    case 3: major = 2; break;
-    case 7: major = 3; break;
-    default: return 0;
-    }
-    return major * 100u + ((word5 >> 24) & 3u);
-}
-
-static uint32_t chip_variant(void) {
-    uint32_t package_id = (REG(0x3FF5A00C) >> 9) & 7u;
-    return package_id == 1u ? 1u : 0u;
-}
-
-static void disable_watchdogs(void) {
-    REG(0x3FF480A4) = 0x50D83AA1;
-    REG(0x3FF4808C) = 0;
-    REG(0x3FF5F064) = 0x50D83AA1;
-    REG(0x3FF5F048) = 0;
-}
-
-static int in_range(uint32_t a, uint32_t n, uint32_t lo, uint32_t hi) {
-    return a >= lo && a < hi && n <= hi - a;
-}
+#include "core/platform.h"
 
 // First pass: validate descriptor, all segment ranges, entry point, and the
 // ESP32 XOR checksum. This function does not copy a single segment to RAM.
 static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rejected_version) {
     uint32_t header[6];
-    if (rom_read(base, header, sizeof header) != 0) return 0;
+    if (boot_platform_flash_read(base, header, sizeof header) != 0) return 0;
     uint8_t *h = (uint8_t *)header;
     uint32_t count = h[1];
     uint32_t entry = header[1];
     if (h[0] != 0xE9 || count == 0 || count > 16) return 0;
 
     uint32_t descriptor_words[BOOT_IMAGE_DESCRIPTOR_SIZE / 4];
-    if (rom_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, descriptor_words, sizeof descriptor_words) != 0)
+    if (boot_platform_flash_read(base + OTA_IMAGE_DESCRIPTOR_OFFSET, descriptor_words, sizeof descriptor_words) != 0)
         return 0;
-    struct boot_image_identity identity = {
-        .product_id = DEVICE_PRODUCT_ID,
-        .board_id = DEVICE_BOARD_ID,
-        .flash_layout_id = DEVICE_FLASH_LAYOUT_ID,
-        .hardware_revision = DEVICE_HARDWARE_REVISION,
-        .hardware_revision_min = DEVICE_HARDWARE_REVISION_MIN,
-        .hardware_revision_max = DEVICE_HARDWARE_REVISION_MAX,
-        .mcu_family = DEVICE_MCU_FAMILY,
-        .mcu_variant = DEVICE_MCU_VARIANT,
-        .detected_mcu_variant = chip_variant(),
-        .mcu_revision = chip_revision(),
-        .mcu_revision_min = DEVICE_MCU_REVISION_MIN,
-        .mcu_revision_max = DEVICE_MCU_REVISION_MAX,
-        .bootloader_abi = DEVICE_BOOTLOADER_ABI,
-        .release_channel = DEVICE_RELEASE_CHANNEL,
-        .flash_capacity_bytes = DEVICE_FLASH_CAPACITY_BYTES,
-        .slot_size_bytes = SLOT_SIZE
-    };
+    struct boot_image_identity identity;
+    boot_platform_get_image_identity(&identity);
     uint32_t image_size = 0;
     if (!boot_image_descriptor_validate((const uint8_t *)descriptor_words,
         &identity, expected_version, rejected_version, &image_size))
@@ -96,25 +34,23 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
         uint32_t seg[2];
         if (off < base || off - base > image_size ||
             image_size - (off - base) < sizeof seg ||
-            rom_read(off, seg, sizeof seg) != 0) return 0;
+            boot_platform_flash_read(off, seg, sizeof seg) != 0) return 0;
         off += sizeof seg;
         uint32_t addr = seg[0], len = seg[1];
         if ((addr & 3u) || (len & 3u) || len == 0 || len > SLOT_SIZE ||
             off < base || off - base > image_size || len > image_size - (off - base)) return 0;
 
-        int iram = in_range(addr, len, 0x40080000u, 0x400A0000u);
-        int dram = in_range(addr, len, 0x3FFB0000u, 0x3FFE0000u);
-        if (!iram && !dram) return 0;
+        if (!boot_platform_segment_valid(addr, len)) return 0;
         for (uint32_t j = 0; j < i; j++)
             if (addr < ends[j] && starts[j] < addr + len) return 0;
         starts[i] = addr;
         ends[i] = addr + len;
-        if (iram && entry >= addr && entry - addr < len) entry_found = 1;
+        if (boot_platform_entry_valid(entry) && entry >= addr && entry - addr < len) entry_found = 1;
 
         uint32_t remaining = len;
         while (remaining) {
             uint32_t n = remaining > sizeof buf ? sizeof buf : remaining;
-            if (rom_read(off, buf, n) != 0) return 0;
+            if (boot_platform_flash_read(off, buf, n) != 0) return 0;
             for (uint32_t w = 0; w < n / 4; w++) {
                 uint32_t v = buf[w];
                 sum ^= (uint8_t)v ^ (uint8_t)(v >> 8) ^
@@ -129,7 +65,7 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
     uint32_t end = ((off - base + 16u) & ~15u);
     if (end < off - base || end > image_size || image_size - end < 32u) return 0;
     uint32_t tail;
-    if (rom_read(base + end - 4u, &tail, 4) != 0) return 0;
+    if (boot_platform_flash_read(base + end - 4u, &tail, 4) != 0) return 0;
     if ((uint8_t)(tail >> 24) != sum) return 0;
     return 1;
 }
@@ -138,20 +74,19 @@ static int validate_image(uint32_t base, uint32_t expected_version, uint32_t rej
 static uint32_t load_validated_image(uint32_t base) {
     static uint32_t buf[256];
     uint32_t header[6];
-    if (rom_read(base, header, sizeof header) != 0) return 0;
+    if (boot_platform_flash_read(base, header, sizeof header) != 0) return 0;
     uint32_t count = ((uint8_t *)header)[1];
     uint32_t entry = header[1];
     uint32_t off = base + OTA_IMAGE_PREFIX_SIZE;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t seg[2];
-        if (rom_read(off, seg, sizeof seg) != 0) return 0;
+        if (boot_platform_flash_read(off, seg, sizeof seg) != 0) return 0;
         off += sizeof seg;
-        volatile uint32_t *dst = (volatile uint32_t *)seg[0];
         uint32_t len = seg[1];
         while (len) {
             uint32_t n = len > sizeof buf ? sizeof buf : len;
-            if (rom_read(off, buf, n) != 0) return 0;
-            for (uint32_t w = 0; w < n / 4; w++) *dst++ = buf[w];
+            if (boot_platform_flash_read(off, buf, n) != 0) return 0;
+            boot_platform_copy_to_ram(seg[0] + (seg[1] - len), buf, n);
             off += n;
             len -= n;
         }
@@ -168,7 +103,7 @@ static int read_state(struct boot_state *best) {
     int found = -1;
     for (int i = 0; i < 2; i++) {
         struct boot_state s;
-        if (rom_read(STATE_ADDR + (uint32_t)i * SECTOR, (uint32_t *)&s, sizeof s) != 0) continue;
+        if (boot_platform_flash_read(STATE_ADDR + (uint32_t)i * SECTOR, (uint32_t *)&s, sizeof s) != 0) continue;
         if (!boot_state_valid(&s)) continue;
         if (found < 0 || s.seq > best->seq) {
             *best = s;
@@ -182,9 +117,9 @@ static int read_state(struct boot_state *best) {
 static int write_state(struct boot_state *s, int *sector) {
     int next = *sector == 0 ? 1 : 0;
     boot_state_prepare_for_write(s);
-    if (rom_erase((STATE_ADDR + (uint32_t)next * SECTOR) / SECTOR) != 0 ||
-        rom_write(STATE_ADDR + (uint32_t)next * SECTOR, (uint32_t *)s, sizeof *s) != 0) {
-        rom_printf("ota-boot: cannot save boot state\n");
+    if (boot_platform_flash_erase((STATE_ADDR + (uint32_t)next * SECTOR) / SECTOR) != 0 ||
+        boot_platform_flash_write(STATE_ADDR + (uint32_t)next * SECTOR, (uint32_t *)s, sizeof *s) != 0) {
+        boot_platform_log(BOOT_LOG_STATE_WRITE_ERROR, 0);
         return 0;
     }
     *sector = next;
@@ -192,8 +127,7 @@ static int write_state(struct boot_state *s, int *sector) {
 }
 
 void __attribute__((noreturn)) boot_main(void) {
-    disable_watchdogs();
-    REG(0x3ffae274) = DEVICE_FLASH_CAPACITY_BYTES;
+    boot_platform_init();
 
     struct boot_state s = {0};
     int sector = read_state(&s);
@@ -213,7 +147,7 @@ void __attribute__((noreturn)) boot_main(void) {
             s.rejected_version = s.pending_version;
         }
     } else if (s.state == STATE_TRYING) {
-        rom_printf("ota-boot: update %u was not confirmed, rolling back\n", s.pending_version);
+        boot_platform_log(BOOT_LOG_ROLLBACK, s.pending_version);
         s.active ^= 1;
         s.state = STATE_CONFIRMED;
         s.rejected_version = s.pending_version;
@@ -230,12 +164,12 @@ void __attribute__((noreturn)) boot_main(void) {
                 s.active = (uint8_t)slot;
                 (void)write_state(&s, &sector);
             }
-            rom_printf("ota-boot: starting slot %c\n", slot ? 'B' : 'A');
-            rom_uart_flush(0);
-            ((void (*)(void))entry)();
+            boot_platform_log(BOOT_LOG_SLOT_START, slot);
+            boot_platform_uart_flush();
+            boot_platform_jump(entry);
         }
-        rom_printf("ota-boot: slot %c has no valid image\n", slot ? 'B' : 'A');
+        boot_platform_log(BOOT_LOG_SLOT_INVALID, slot);
     }
-    rom_printf("ota-boot: nothing to boot, flash over USB\n");
+    boot_platform_log(BOOT_LOG_NO_VALID_IMAGE, 0);
     for (;;) {}
 }
