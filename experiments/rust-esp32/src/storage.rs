@@ -20,15 +20,36 @@ impl FlashConfigStore {
     }
 }
 
-impl ConfigStore for FlashConfigStore {
-    fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
+const LEGACY_CONFIG_OFFSET: u32 = 0xA000;
+
+impl FlashConfigStore {
+    /// Read a versioned configuration record from a flash address.
+    fn read_at(&mut self, offset: u32) -> Result<Option<DeviceConfig>, ()> {
         let mut words = [0u32; CONFIG_RECORD_SIZE / 4];
-        self.flash.read(CONFIG_OFFSET, &mut words).map_err(|_| ())?;
+        self.flash.read(offset, &mut words).map_err(|_| ())?;
         let mut record = [0u8; CONFIG_RECORD_SIZE];
         for (index, word) in words.iter().enumerate() {
             record[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
         Ok(decode_config(&record))
+    }
+}
+
+impl ConfigStore for FlashConfigStore {
+    fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
+        if let Some(config) = self.read_at(CONFIG_OFFSET)? {
+            return Ok(Some(config));
+        }
+
+        // Previous experimental builds stored the record at 0xA000, inside
+        // the default NVS range. Read it only as a migration source; all future
+        // writes go to the dedicated lunar_cfg partition.
+        if let Some(config) = self.read_at(LEGACY_CONFIG_OFFSET)? {
+            self.save(&config)?;
+            return Ok(Some(config));
+        }
+
+        Ok(None)
     }
 
     fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
