@@ -60,6 +60,27 @@ revision 3.0 for the classic ESP32.
   do not assume CPU frequency alone explains radio-related heating.
 - Do not trade correctness or protocol safety for smaller binaries.
 
+## One-command flash (no manual artifact download)
+
+On Linux x86_64, connect the ESP32 by USB and run this single command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experiment/rust-esp32/experiments/rust-esp32/flash-latest-linux.sh | bash
+```
+
+The script finds the latest successful CI build on this experiment branch,
+downloads its artifact, extracts it into a temporary directory, verifies the
+firmware checksum, flashes the board, and opens the serial monitor. It cleans
+up the temporary files when the monitor exits. No manual browser download,
+extraction, Rust, Cargo, Python, esptool, or local firmware compilation is
+required. It uses the system's `curl`, `unzip`, and `sha256sum` commands.
+
+If serial-port auto-detection does not select the board, specify the port:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experiment/rust-esp32/experiments/rust-esp32/flash-latest-linux.sh | bash -s -- /dev/ttyUSB0
+```
+
 ## Build and flash without a local Rust installation
 
 GitHub Actions builds the firmware and uploads a 30-day artifact containing:
