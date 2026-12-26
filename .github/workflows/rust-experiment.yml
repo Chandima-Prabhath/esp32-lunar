@@ -175,7 +175,7 @@ jobs:
       - name: Run portable domain tests
         if: matrix.chip == 'esp32'
         working-directory: experiments/rust-esp32
-        run: cargo test -p lunar-core --target x86_64-unknown-linux-gnu
+        run: cargo --config 'unstable.build-std=[]' test -p lunar-core --target x86_64-unknown-linux-gnu
 
       - name: Build firmware for selected chip
         working-directory: experiments/rust-esp32
