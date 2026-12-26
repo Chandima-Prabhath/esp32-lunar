@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: rust-esp32-experiment-${{ github.ref }}
@@ -63,7 +63,7 @@ jobs:
 
           (
             cd "$package"
-            sha256sum lunar-rust-esp32.elf > SHA256SUMS
+            sha256sum lunar-rust-esp32.elf tools/espflash > SHA256SUMS
           )
 
           cat > "$package/README.txt" <<'EOF'
@@ -90,9 +90,33 @@ jobs:
           It does not include Wi-Fi, the web control application, OTA, or
           LED control. It is built for the classic ESP32, not ESP32-S3.
 
-          Verify the firmware with:
+          Verify the package with:
             sha256sum --check SHA256SUMS
           EOF
+
+      # Actions artifacts are private to the workflow/API even when the
+      # repository is public. Publish immutable build files on a dedicated
+      # public branch so the one-command installer can fetch them anonymously.
+      - name: Publish public firmware package
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/lunar-rust-esp32"
+          mkdir -p "$package"
+          cp -a dist/lunar-rust-esp32/. "$package/"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan rust-esp32-artifacts
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p "builds/$GITHUB_SHA"
+          cp -a "$package/." "builds/$GITHUB_SHA/"
+          git add "builds/$GITHUB_SHA"
+          git commit -m "Publish ESP32 Rust firmware $GITHUB_SHA"
+          git push --force origin HEAD:rust-esp32-artifacts
 
       - name: Upload firmware and flashing package
         uses: actions/upload-artifact@v4
