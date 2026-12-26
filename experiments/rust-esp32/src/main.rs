@@ -23,6 +23,8 @@ mod platform;
 compile_error!("select exactly one chip feature");
 #[cfg(not(any(feature = "chip-esp32", feature = "chip-esp32s3")))]
 compile_error!("select exactly one chip feature: chip-esp32 or chip-esp32s3");
+#[cfg(all(feature = "ota-rollback-test-factory", feature = "ota-rollback-test-candidate"))]
+compile_error!("select only one OTA rollback test image role");
 
 #[cfg(feature = "chip-esp32")]
 const TARGET_LABEL: &str = "ESP32";
@@ -134,6 +136,10 @@ async fn main(spawner: Spawner) -> ! {
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
+    #[cfg(feature = "ota-rollback-test-factory")]
+    println!("OTA_ROLLBACK_TEST: FACTORY");
+    #[cfg(feature = "ota-rollback-test-candidate")]
+    println!("OTA_ROLLBACK_TEST: CANDIDATE");
     println!("Board profile: {}", platform::board::PROFILE_ID);
     println!("Portability foundation: portable core with chip-specific platform adapters");
     println!("CPU clock: 80 MHz");

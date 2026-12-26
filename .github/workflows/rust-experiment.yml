@@ -130,12 +130,12 @@ jobs:
                Or specify the port: ./flash-linux.sh /dev/ttyUSB0
 
           The package includes a prebuilt espflash executable and an ESP-IDF
-          second-stage bootloader configured for the prototype's confirmed
-          40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
+          second-stage bootloader built with application rollback enabled and
+          configured for the prototype's confirmed 40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
           This is an experimental Stage 7 image, not production firmware.
-          On first boot it prompts for Wi-Fi credentials over the interactive serial monitor and saves them in the reserved configuration sector; subsequent boots reconnect automatically. Credentials are stored in plain flash on this development prototype, are never logged, and are not exposed through HTTP. A power interruption during a settings save may require first-time setup again.
+          On first boot it prompts for Wi-Fi credentials over the interactive serial monitor and saves them in the reserved configuration sector; subsequent boots reconnect automatically. Credentials are stored in plain flash on this development prototype, are never logged, and are not exposed through HTTP. A power interruption during a settings save preserves the last committed settings; an incomplete new save is ignored.
           It then
           connects in station mode, obtains IPv4 configuration through DHCP,
           and serves the local Moon Lamp browser control application over HTTP.
@@ -182,6 +182,7 @@ jobs:
 
   portability-emulator:
     name: Build and emulate ${{ matrix.chip }}
+    needs: build-classic-esp32
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -195,6 +196,13 @@ jobs:
             target: xtensa-esp32s3-none-elf
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download classic ESP32 package with rollback bootloader
+        if: matrix.chip == 'esp32'
+        uses: actions/download-artifact@v4
+        with:
+          name: lunar-rust-esp32-${{ github.sha }}
+          path: ${{ runner.temp }}/lunar-rust-esp32-package
 
       - name: Install Xtensa Rust toolchain for both chips
         uses: esp-rs/xtensa-toolchain@v1.5
@@ -271,6 +279,107 @@ jobs:
           "$RUNNER_TEMP/bin/esp-emu" --chip "$CHIP_NAME" --firmware "$IMAGE" \
             --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$LOG"
           grep -F "No valid saved configuration" "$LOG"
+
+      - name: Build factory and candidate images for rollback test
+        if: matrix.chip == 'esp32'
+        working-directory: experiments/rust-esp32
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-rollback-test-factory \
+            --target-dir target/ota-rollback-factory
+          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-rollback-test-candidate \
+            --target-dir target/ota-rollback-candidate
+
+          PACKAGE="${{ runner.temp }}/lunar-rust-esp32-package"
+          FACTORY_ELF="target/ota-rollback-factory/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+          CANDIDATE_ELF="target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+
+          # Both app images are assembled against the exact bootloader and
+          # partition table that the user flashing package contains.
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$PACKAGE/bootloader.bin" \
+            --partition-table "$PACKAGE/partitions.csv" \
+            --target-app-partition factory \
+            "$FACTORY_ELF" "$RUNNER_TEMP/ota-rollback-factory.bin"
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$PACKAGE/bootloader.bin" \
+            --partition-table "$PACKAGE/partitions.csv" \
+            --target-app-partition ota_0 \
+            "$CANDIDATE_ELF" "$RUNNER_TEMP/ota-rollback-candidate.bin"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          import zlib
+
+          flash_size = 0x400000
+          ota0_offset = 0x140000
+          otadata_offset = 0xF000
+          factory = Path("$RUNNER_TEMP/ota-rollback-factory.bin").read_bytes()
+          candidate = Path("$RUNNER_TEMP/ota-rollback-candidate.bin").read_bytes()
+          if len(factory) <= 0x20000:
+              raise SystemExit("Factory image is unexpectedly short")
+          if len(candidate) <= ota0_offset:
+              raise SystemExit("Candidate image does not contain the ota_0 offset")
+
+          flash = bytearray(b"\\xff" * flash_size)
+          flash[:len(factory)] = factory
+          candidate_app = candidate[ota0_offset:]
+          if not candidate_app or candidate_app[:1] == b"\\xff":
+              raise SystemExit("Candidate app image is empty")
+          flash[ota0_offset:ota0_offset + len(candidate_app)] = candidate_app
+
+          # ESP-IDF OTA selection entry: seq=1 selects ota_0 with two OTA slots.
+          # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
+          # before starting the candidate. CRC32 covers only the sequence field.
+          seq = struct.pack("<I", 1)
+          entry = seq + b"\\xff" * 20 + struct.pack("<I", 0)
+          entry += struct.pack("<I", zlib.crc32(seq) & 0xffffffff)
+          flash[otadata_offset:otadata_offset + len(entry)] = entry
+          Path("$RUNNER_TEMP/ota-rollback-flash.bin").write_bytes(flash)
+          PY
+
+      - name: Verify unconfirmed OTA image rolls back to factory
+        if: matrix.chip == 'esp32'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="$RUNNER_TEMP/ota-rollback-flash.bin"
+          FIRST_LOG="$RUNNER_TEMP/ota-rollback-first-boot.log"
+          SECOND_LOG="$RUNNER_TEMP/ota-rollback-second-boot.log"
+
+          # First boot must execute ota_0. Save flash state on exit so the
+          # bootloader's PENDING_VERIFY transition survives the emulator restart.
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
+            --timeout 30s --exit-on "OTA_ROLLBACK_TEST: CANDIDATE" --save-state \
+            2>&1 | tee "$FIRST_LOG"
+          grep -F "OTA_ROLLBACK_TEST: CANDIDATE" "$FIRST_LOG"
+
+          # The candidate deliberately never confirms itself. On the next
+          # reset, the bootloader must reject it and start the factory image.
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
+            --timeout 30s --exit-on "OTA_ROLLBACK_TEST: FACTORY" \
+            2>&1 | tee "$SECOND_LOG"
+          grep -F "OTA_ROLLBACK_TEST: FACTORY" "$SECOND_LOG"
+          if grep -Fq "OTA_ROLLBACK_TEST: CANDIDATE" "$SECOND_LOG"; then
+            echo "Unconfirmed OTA candidate booted again instead of rolling back" >&2
+            exit 1
+          fi
+
+      - name: Upload OTA rollback emulator logs
+        if: matrix.chip == 'esp32'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-esp32-ota-rollback-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/ota-rollback-first-boot.log
+            ${{ runner.temp }}/ota-rollback-second-boot.log
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload emulator evidence
         uses: actions/upload-artifact@v4

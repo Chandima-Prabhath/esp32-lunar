@@ -71,14 +71,17 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    controlled failure tests with allocator high-water and stack measurements.
 10. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-11. **OTA evaluation:** the classic ESP32 package now builds its ESP-IDF
-    second-stage bootloader from source with application rollback enabled. The
-    Rust `esp-bootloader-esp-idf` dependency exposes OTA slot and image-state
-    APIs behind its `unstable-hal` feature. OTA download/activation is still
-    not implemented: before enabling it, test factory-to-OTA0 recovery and
-    OTA0/OTA1 rollback in the emulator, then add application-controlled
-    confirmation only after configuration, scheduler, and network health checks.
-    eFuse anti-rollback remains disabled.
+11. **OTA evaluation:** the classic ESP32 package uses an ESP-IDF
+    second-stage bootloader built from source with application rollback enabled.
+    CI now runs a two-boot emulator regression using that exact packaged
+    bootloader: it starts an unconfirmed `ota_0` candidate, preserves the
+    bootloader's pending-verification state, restarts, and asserts that the
+    factory image runs. The Rust `esp-bootloader-esp-idf` dependency exposes
+    OTA slot and image-state APIs behind its `unstable-hal` feature.
+    OTA download/activation is still not implemented. Before enabling it, add
+    `ota_0`/`ota_1` alternation and interrupted-update tests, then add
+    application-controlled confirmation only after configuration, scheduler,
+    and network health checks. eFuse anti-rollback remains disabled.
 
 ## Resource and security rules
 
