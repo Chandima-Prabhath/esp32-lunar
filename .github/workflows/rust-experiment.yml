@@ -57,7 +57,7 @@ jobs:
           curl --fail --location --retry 3 \
             https://github.com/esp-rs/espflash/releases/download/v4.6.0/espflash-x86_64-unknown-linux-gnu.zip \
             --output /tmp/espflash.zip
-          echo "b0f3de9b4013738bcb953df77518ce4f604ab6e5d9bc9fe899415df7e517124d  /tmp/espflash.zip" | sha256sum --check
+          echo "c4fcfa32ddc3155608f003a230e6f3c184eff9641ec9cfa8eb54f1b515d403e7  /tmp/espflash.zip" | sha256sum --check
           unzip -j /tmp/espflash.zip espflash -d "$package/tools"
           chmod +x "$package/tools/espflash"
 
