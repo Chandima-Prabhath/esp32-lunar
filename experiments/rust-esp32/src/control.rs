@@ -38,6 +38,7 @@ pub async fn server(stack: Stack<'static>) {
             println!("HTTP accept failed: {error:?}");
             continue;
         }
+        println!("HTTP client connected");
 
         let mut used = 0usize;
         let mut complete = false;
@@ -94,6 +95,11 @@ pub async fn server(stack: Stack<'static>) {
                 );
                 let _ = write_response(&mut socket, response.as_bytes()).await;
             }
+        }
+        // Embassy-net buffers writes. Flush before closing so the complete
+        // HTML/JSON response is transmitted and acknowledged by the client.
+        if let Err(error) = socket.flush().await {
+            println!("HTTP response flush failed: {error:?}");
         }
         socket.close();
     }
