@@ -41,14 +41,17 @@ pub async fn server(stack: Stack<'static>) {
         println!("HTTP client connected");
 
         let mut used = 0usize;
-        let mut complete = false;
+        let mut request_line_complete = false;
+        // Only the request line is needed to route this server's GET requests.
+        // Do not wait for the full header block: modern browsers routinely send
+        // more than this bounded buffer's capacity in HTTP headers.
         while used < request.len() {
             match socket.read(&mut request[used..]).await {
                 Ok(0) => break,
                 Ok(n) => {
                     used += n;
-                    if used >= 4 && request[..used].windows(4).any(|w| w == b"\r\n\r\n") {
-                        complete = true;
+                    if request[..used].windows(2).any(|w| w == b"\r\n") {
+                        request_line_complete = true;
                         break;
                     }
                 }
@@ -59,7 +62,7 @@ pub async fn server(stack: Stack<'static>) {
             }
         }
 
-        let path = if complete {
+        let path = if request_line_complete {
             request_path(&request[..used])
         } else {
             None
