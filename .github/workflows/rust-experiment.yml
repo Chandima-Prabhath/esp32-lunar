@@ -38,6 +38,21 @@ jobs:
           ldproxy: true
           buildtargets: esp32
 
+      # Cache downloaded crates only. This experiment does not yet commit a
+      # Cargo.lock, so compiled target outputs are deliberately not cached:
+      # registry caches are safe to reuse while Cargo resolves dependencies.
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-sources-${{ hashFiles('experiments/rust-esp32/Cargo.toml', 'experiments/rust-esp32/crates/**/Cargo.toml', 'experiments/rust-esp32/.cargo/config.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-sources-
+
       - name: Build release firmware
         working-directory: experiments/rust-esp32
         run: cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf
@@ -212,6 +227,20 @@ jobs:
           default: true
           ldproxy: true
           buildtargets: esp32,esp32s3
+
+      # Share downloaded crate sources across the chip matrix. Build outputs
+      # stay isolated per target until the workspace has a committed lockfile.
+      - name: Cache Cargo registry and Git sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-cargo-sources-${{ hashFiles('experiments/rust-esp32/Cargo.toml', 'experiments/rust-esp32/crates/**/Cargo.toml', 'experiments/rust-esp32/.cargo/config.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-sources-
 
       - name: Run portable domain tests
         if: matrix.chip == 'esp32'
