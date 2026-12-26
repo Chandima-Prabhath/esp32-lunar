@@ -2,49 +2,63 @@
 
 ## Scope
 
-This baseline targets the current classic ESP32 prototype. It is not a production memory budget and does not assume that all RAM reported by the Go runtime is available to the application. ESP32-S3 work remains paused; the generic non-classic build receives a no-op radio-arena metric provider.
+This baseline targets the current classic ESP32 prototype. It is not a production memory budget. ESP32-S3 development remains paused; non-classic builds use no-op linker-layout and radio-arena metric providers.
 
 ## What the measurements mean
 
 - TinyGo `runtime.MemStats.Alloc` is live Go heap allocation.
-- `HeapSys` is memory reserved by the TinyGo runtime. In TinyGo, this includes heap blocks occupied by goroutine stacks; it is not a measure of total physical ESP32 RAM.
-- `HeapInuse`, `HeapIdle`, and `HeapReleased` help distinguish active runtime blocks from idle/released blocks.
+- TinyGo `HeapSys` is the runtime heap address space, including heap blocks used by goroutine stacks. It is not total physical ESP32 RAM.
+- `HeapInuse` and `HeapIdle` split the TinyGo heap into occupied and idle blocks. `HeapIdle` is aggregate idle space, not the largest allocatable contiguous block.
+- TinyGo's current runtime does not expose an allocator-maintained largest-free-block metric or per-stack high-water marks. Do not invent these from `HeapIdle` or `HeapSys`.
 - `TotalAlloc`, `Mallocs`, `Frees`, and `NumGC` expose allocation churn and collection activity.
-- The ESP32 espradio backend reserves a dedicated radio arena outside the Go GC heap. `espradio.ArenaStats` reports its used bytes and capacity. The current backend's default arena capacity is 48 KiB; the actual use must be measured on hardware.
-- These metrics still do not report ESP-IDF's total free internal heap or largest contiguous free block. Those are separate allocator metrics and must be added through a verified ESP-IDF heap API before setting final RAM safety thresholds.
+- The ESP32 linker script divides internal SRAM between the Go heap in SRAM2 and a DMA-safe radio region in SRAM1. The resource report reads the linker symbols for the heap region, static BSS/data, Wi-Fi BSS, the radio region before the arena, and the arena itself.
+- The espradio arena is outside the Go GC heap. `espradio.ArenaStats` reports its used bytes and allocator capacity. The linker-reported arena region is printed separately so the two can be compared.
+- ESP-IDF `heap_caps` metrics describe the ESP-IDF heap allocator. This TinyGo target uses its own linker-defined heap and runtime allocator, so those APIs are not a valid substitute unless a future target explicitly links and uses that allocator.
 
 ## Hardware baseline (firmware 391)
 
-Captured on the user's classic ESP32 prototype:
+Captured on the user's classic ESP32 prototype. These are observations from one run, not guaranteed limits.
 
-| Lifecycle point | TinyGo Alloc | TinyGo HeapSys |
-|---|---:|---:|
-| Portal ready, after GC | 122,064 B | 148,480 B |
-| Typical completed HTTP request | about 126,128 B | 148,480 B |
-| Station Wi-Fi connected | 102,048 B | 148,480 B |
-| After OTA check | 106,128 B | 148,480 B |
+| Lifecycle point | TinyGo Alloc | TinyGo HeapSys | HeapIdle | Radio arena used / capacity |
+|---|---:|---:|---:|---:|
+| Portal ready, after GC | 122,064 B | 148,480 B | — | not captured |
+| Typical completed HTTP request | about 126,128 B | 148,480 B | — | not captured |
+| Station Wi-Fi connected | 101,776 B | 148,385 B | 46,608 B | 28,992 / 49,152 B |
+| After app initialization | 101,776 B | 148,385 B | 46,608 B | 28,848 / 49,152 B |
+| Before OTA check | 102,064 B | 148,385 B | 46,320 B | 28,848 / 49,152 B |
+| After OTA check | 105,872 B | 148,385 B | 42,512 B | 28,848 / 49,152 B |
 
-These values are observations from one board/run, not guaranteed limits. The radio-arena usage was not recorded in this baseline.
+The portal values came from an earlier run and did not include radio-arena counters. Do not compare the portal and station rows as if they were one continuous boot.
 
 ## Instrumentation
 
-The `internal/resource` package reports runtime allocator counters and, on classic ESP32, the radio arena. Reports are emitted at:
+The `internal/resource` package reports:
 
-- setup AP/DHCP/DNS/TCP/listener stages and around HTTP requests;
-- after station Wi-Fi connection;
-- after application initialization;
-- before and after OTA checks.
+- TinyGo heap counters and per-boot sampled peak allocation / minimum idle bytes;
+- linker-defined heap, static BSS/data, Wi-Fi BSS, and radio-region sizes on classic ESP32;
+- radio-arena usage and capacity.
 
-Reports do not force a garbage collection. Existing lifecycle code explicitly calls GC where it already owns that boundary, so the counters remain interpretable.
+Reports are emitted at setup AP/DHCP/DNS/TCP/listener stages and around HTTP requests, after station Wi-Fi connection and application initialization, and before and after OTA checks.
+
+Reports do not force garbage collection. Existing lifecycle code explicitly collects only at boundaries where it already owns that operation. Sampled watermarks are extrema among report checkpoints, not continuous hardware high-water measurements.
+
+## What remains unmeasured
+
+- Largest contiguous free Go heap block: not exposed by TinyGo's public runtime statistics.
+- Per-goroutine stack high-water usage: not exposed by the current TinyGo runtime.
+- Radio-driver internal allocations outside the reported espradio arena: not fully observable from Go heap counters.
+- Electrical power and thermal behavior: must be measured on the physical board under representative Wi-Fi traffic and ambient conditions.
+
+Do not use ESP-IDF `heap_caps_get_free_size` or related calls as a proxy for TinyGo heap availability. They report a different allocator.
 
 ## Optimization order
 
-1. Collect the expanded measurements on the physical classic ESP32, including radio arena use.
-2. Add verified ESP-IDF free-internal-heap, minimum-ever-free, and largest-free-block metrics. Do not infer these from TinyGo heap values.
-3. Establish separate measured budgets for setup AP, normal STA operation, OTA peak, and application steady state.
-4. Reduce the largest persistent consumers first: radio arena/ring sizing, TCP pool and buffers, passive peer cache, and goroutine stacks.
-5. Profile OTA peak separately; preserve signature verification, image validation, readback verification, and rollback guarantees while optimizing its temporary buffers.
-6. Re-run host tests, classic build/size checks, and emulator regressions after each coherent change. Hardware measurements remain required for RAM and timing claims.
+1. Flash the profiling build to the physical classic ESP32 and collect the expanded layout and runtime measurements for setup AP, normal station operation, and OTA.
+2. Compare linker-reported heap-region bytes with `HeapSys`; investigate any unexpected discrepancy before setting thresholds.
+3. Use sampled `HeapIdle`, `HeapAlloc`, and radio-arena use to identify the largest persistent consumers. Treat aggregate idle bytes as aggregate only, not proof that a large allocation will fit.
+4. Profile OTA peak separately; preserve signature verification, image validation, readback verification, and rollback guarantees while optimizing temporary buffers.
+5. Measure radio lifecycle, power, and temperature on hardware before changing radio arena size, RX ring size, or Wi-Fi power behavior.
+6. Re-run host tests, classic build/size checks, and emulator regressions after each coherent change. Hardware measurements remain required for RAM, timing, power, and thermal claims.
 
 ## Current guardrails
 
