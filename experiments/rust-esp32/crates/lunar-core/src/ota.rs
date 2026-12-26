@@ -5,6 +5,8 @@
 //! ESP-image validation. No flash erase is permitted until the signed release
 //! descriptor and every device compatibility requirement have passed.
 
+use crate::ChipFamily;
+
 pub const OTA_CHUNK_SIZE: usize = 1024;
 pub const RELEASE_DESCRIPTOR_SIZE: usize = 64;
 
@@ -335,7 +337,7 @@ mod tests {
 
     struct Validator(bool);
     impl InstalledImageValidator<Flash> for Validator {
-        fn validate(&mut self, _: &mut F, _: OtaSlot, _: &ReleaseDescriptor) -> Result<(), F::Error> {
+        fn validate(&mut self, _: &mut Flash, _: OtaSlot, _: &ReleaseDescriptor) -> Result<(), ()> {
             if self.0 { Ok(()) } else { Err(()) }
         }
     }

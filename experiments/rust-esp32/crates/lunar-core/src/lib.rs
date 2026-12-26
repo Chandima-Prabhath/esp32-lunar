@@ -1,9 +1,9 @@
 #![no_std]
 
-pub mod ota;
-
 //! Hardware-independent Moon Lamp domain model, persistence format and
 //! firmware compatibility rules. No ESP-HAL, radio, flash or GPIO dependency.
+
+pub mod ota;
 
 pub const CONFIG_RECORD_SIZE: usize = 128;
 const CONFIG_CRC_OFFSET: usize = 105;
