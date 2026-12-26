@@ -190,6 +190,23 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// Pure reconnect policy shared by all network adapters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReconnectBackoff {
+    delay_seconds: u8,
+}
+
+impl ReconnectBackoff {
+    pub const fn new() -> Self { Self { delay_seconds: 2 } }
+    pub const fn delay_seconds(&self) -> u8 { self.delay_seconds }
+    pub fn record_failure(&mut self) {
+        self.delay_seconds = self.delay_seconds.saturating_mul(2).min(60);
+    }
+    pub fn reset_after_stable_connection(&mut self) {
+        self.delay_seconds = 2;
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum ChipFamily { Esp32 = 1, Esp32S3 = 2 }
@@ -265,6 +282,27 @@ mod tests {
         let pulse = LampState::new(true, 90, 2);
         assert_eq!(rendered_brightness(pulse, 0), 90);
         assert_eq!(rendered_brightness(pulse, 200), 0);
+    }
+
+    #[test]
+    fn reconnect_backoff_grows_and_caps() {
+        let mut policy = ReconnectBackoff::new();
+        let mut observed = [0u8; 7];
+        for delay in &mut observed {
+            *delay = policy.delay_seconds();
+            policy.record_failure();
+        }
+        assert_eq!(observed, [2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[test]
+    fn stable_connection_resets_reconnect_backoff() {
+        let mut policy = ReconnectBackoff::new();
+        policy.record_failure();
+        policy.record_failure();
+        assert_eq!(policy.delay_seconds(), 8);
+        policy.reset_after_stable_connection();
+        assert_eq!(policy.delay_seconds(), 2);
     }
 
     #[test]

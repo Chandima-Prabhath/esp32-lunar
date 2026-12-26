@@ -1,31 +1,20 @@
-#![no_std]
-#![feature(asm_experimental_arch)]
-#![no_main]
-
 use core::str;
 
 use embassy_executor::Spawner;
-use embassy_net::{Runner, Stack, StackResources};
-use embassy_time::{Duration, Timer};
 use lunar_core::ConfigStore;
 use esp_hal::{
     Blocking,
     clock::CpuClock,
     flash::{Config as FlashConfig, Flash},
     ram,
-    rng::Rng,
-    timer::timg::TimerGroup,
     uart::{Config as UartConfig, Uart},
 };
 use esp_println::println;
-use esp_radio::wifi::{
-    AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface,
-    WifiController, scan::ScanConfig, sta::StationConfig,
-};
 use static_cell::StaticCell;
 
 mod control;
 mod storage;
+mod platform;
 
 #[cfg(all(feature = "chip-esp32", feature = "chip-esp32s3"))]
 compile_error!("select exactly one chip feature");
@@ -39,7 +28,6 @@ const TARGET_LABEL: &str = "ESP32-S3";
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
 static FLASH: StaticCell<Flash<'static, Blocking>> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore> = StaticCell::new();
 
@@ -144,7 +132,7 @@ async fn main(spawner: Spawner) -> ! {
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
-    println!("Portability foundation: shared lamp domain model with target-specific HAL selection");
+    println!("Portability foundation: portable core with chip-specific platform adapters");
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
@@ -176,183 +164,22 @@ async fn main(spawner: Spawner) -> ! {
     } else {
         println!("Using saved Wi-Fi configuration; no serial input required.");
     }
-    let station_config = WifiConfig::Station(
-        StationConfig::default()
-            .with_ssid(settings.ssid_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi SSID is invalid")))
-            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
-                settings.password_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi password is invalid")),
-            )),
+    let stack = platform::network::start(
+        peripherals.WIFI,
+        peripherals.TIMG0,
+        spawner,
+        &settings,
     );
-
-    // The RTOS scheduler must be running before esp-radio is initialized.
-    let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0);
-    println!("RTOS scheduler started");
-
-    let wifi_interface = Interface::station();
-    let controller_config = ControllerConfig::default().with_initial_config(station_config);
-
-    println!("Initializing Wi-Fi station...");
-    let mut controller = WifiController::new(peripherals.WIFI, controller_config)
-        .unwrap_or_else(|error| panic!("Wi-Fi initialization failed: {error:?}"));
-    println!("Wi-Fi station initialized");
-    report_heap("after Wi-Fi initialization");
-
-    // Discovery scans are intentionally excluded from the normal boot path.
-    // Station association uses the configured SSID directly; this avoids
-    // delaying reconnection and avoids depending on inconsistent scan results.
-
-    // DHCP and DNS each need one socket slot. The network stack itself is
-    // statically provisioned; no unbounded socket or packet allocation.
-    let net_config = embassy_net::Config::dhcpv4(Default::default());
-    let rng = Rng::new();
-    let seed = (rng.random() as u64) << 32 | rng.random() as u64;
-    let resources = STACK_RESOURCES.init(StackResources::<3>::new());
-    let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
-
-    spawner.spawn(net_task(runner).unwrap());
-    spawner.spawn(connection_task(controller).unwrap());
-    spawner.spawn(network_monitor(stack).unwrap());
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
     println!("Moon Lamp control server task started on TCP port 80.");
 
-    println!("Station connection and DHCP tasks started.");
-    println!("The monitor will report association, RSSI, DHCP address, gateway and DNS.");
-    println!("Wi-Fi credentials and lamp settings are stored in the reserved configuration sector.");
+    println!("Wi-Fi station, DHCP and network monitoring are managed by the platform adapter.");
+    println!("Wi-Fi credentials and lamp settings are stored by the configuration adapter.");
 
     loop {
         core::future::pending::<()>().await;
     }
 }
 
-#[embassy_executor::task]
-async fn net_task(mut runner: Runner<'static, Interface>) {
-    runner.run().await;
-}
-
-#[embassy_executor::task]
-async fn connection_task(mut controller: WifiController<'static>) {
-    // Exponential backoff prevents repeated association failures from causing
-    // a tight retry loop. A connection must survive 60 seconds before the
-    // backoff is reset.
-    let mut retry_delay_secs = 2u64;
-
-    loop {
-        println!("Connecting to the configured access point...");
-        match controller.connect_async().await {
-            Ok(info) => {
-                println!(
-                    "Wi-Fi connected: SSID={:?}, channel={}",
-                    info.ssid, info.channel
-                );
-                match controller.rssi() {
-                    Ok(rssi) => println!("Wi-Fi RSSI: {rssi} dBm"),
-                    Err(error) => println!("RSSI unavailable: {error:?}"),
-                }
-
-                match embassy_time::with_timeout(
-                    Duration::from_secs(60),
-                    controller.wait_for_disconnect_async(),
-                )
-                .await
-                {
-                    Ok(Ok(info)) => println!(
-                        "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
-                        info.reason, info.rssi
-                    ),
-                    Ok(Err(error)) => println!("Disconnect wait ended: {error:?}"),
-                    Err(_) => {
-                        println!("Wi-Fi connection stable for 60 seconds; retry backoff reset.");
-                        retry_delay_secs = 2;
-
-                        // Keep the same connection task responsible for the
-                        // controller. Periodic telemetry is bounded and does
-                        // not create additional tasks or heap allocations.
-                        loop {
-                            match embassy_time::with_timeout(
-                                Duration::from_secs(30),
-                                controller.wait_for_disconnect_async(),
-                            )
-                            .await
-                            {
-                                Ok(Ok(info)) => {
-                                    println!(
-                                        "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
-                                        info.reason, info.rssi
-                                    );
-                                    break;
-                                }
-                                Ok(Err(error)) => {
-                                    println!("Disconnect wait ended: {error:?}");
-                                    break;
-                                }
-                                Err(_) => {
-                                    match controller.rssi() {
-                                        Ok(rssi) => println!("Wi-Fi remains connected; RSSI: {rssi} dBm"),
-                                        Err(error) => println!("Wi-Fi remains connected; RSSI unavailable: {error:?}"),
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Err(error) => println!("Wi-Fi connection failed: {error:?}"),
-        }
-
-        println!("Retrying station connection in {retry_delay_secs} seconds...");
-        Timer::after(Duration::from_secs(retry_delay_secs)).await;
-        retry_delay_secs = retry_delay_secs.saturating_mul(2).min(60);
-    }
-}
-
-#[embassy_executor::task]
-async fn network_monitor(stack: Stack<'static>) {
-    loop {
-        match embassy_time::with_timeout(
-            Duration::from_secs(30),
-            stack.wait_config_up(),
-        )
-        .await
-        {
-            Ok(()) => {
-                if let Some(config) = stack.config_v4() {
-                    println!("DHCP IPv4 configuration acquired: {config:?}");
-                }
-                report_heap("after DHCP lease");
-
-                // Observe the lease continuously. A timeout means the
-                // configuration is still up, not that the network failed.
-                loop {
-                    match embassy_time::with_timeout(
-                        Duration::from_secs(30),
-                        stack.wait_config_down(),
-                    )
-                    .await
-                    {
-                        Ok(()) => {
-                            println!("DHCP configuration lost; waiting for network recovery.");
-                            break;
-                        }
-                        Err(_) => {
-                            println!(
-                                "Network remains configured (Wi-Fi link up: {}).",
-                                stack.is_link_up()
-                            );
-                            if let Some(config) = stack.config_v4() {
-                                println!("Current IPv4 configuration: {config:?}");
-                            }
-                            report_heap("network steady-state");
-                        }
-                    }
-                }
-            }
-            Err(_) => println!(
-                "DHCP still pending after 30 seconds (Wi-Fi link up: {}).",
-                stack.is_link_up()
-            ),
-        }
-    }
-}

@@ -61,7 +61,9 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    simulated until the product LED driver is finalized.
 7. **Portability foundation:** build the classic ESP32 and ESP32-S3 with explicit
    chip features; run shared domain tests on the host and boot both merged images
-   in Espressif's emulator. Extract hardware services behind platform interfaces.
+   in Espressif's emulator. The Wi-Fi/IPv4 adapter now owns radio startup,
+   controller lifecycle, DHCP stack, reconnect task and link telemetry; its
+   retry policy is a pure, host-tested core component.
 8. **Customer provisioning:** replace the temporary serial prompt with a
    protected captive portal. Credentials must remain runtime data, never build
    secrets or strings embedded in public firmware.
@@ -173,11 +175,12 @@ codec, and the `ConfigStore` interface. The ESP flash implementation lives in
 interface rather than manipulating flash directly.
 
 This is the beginning of the hardware boundary, not the final abstraction.
-The persistence boundary is now in place. The next refactor will move Wi-Fi,
-network-stack lifecycle, clock and output behind explicit platform interfaces,
-then place board pin routing and chip-specific initialization under platform
-modules. Board pin assignments and flash geometry must come from selected
-board profiles, never from product logic. Board pin assignments and flash geometry
+The persistence and network boundaries are now in place. `src/platform/network.rs`
+contains the ESP-radio and Embassy-net adapter; application startup receives a
+network stack without depending on radio-controller types. Reconnect timing is
+owned by `lunar-core` and covered by native tests. Remaining work includes
+board-specific UART/pin initialization, clock and output adapters, and explicit
+board-profile-driven flash geometry. Board pin assignments and flash geometry
 must come from selected board profiles, never from product logic.
 
 ### Emulator CI
@@ -192,8 +195,8 @@ The emulator supports classic ESP32 and ESP32-S3, including UART, GPIO,
 timers, flash and 2.4 GHz Wi-Fi. It is suitable for CPU/boot, peripheral and
 software integration checks, but emulator success does not replace physical
 validation of RF performance, power, thermal behaviour, board wiring or
-flash endurance. Wi-Fi association and HTTP end-to-end tests will be added
-after the platform networking boundary is extracted.
+flash endurance. The next emulator stage should exercise connection failure/recovery and the
+HTTP control plane, rather than stopping at the boot banner.
 
 Board metadata is maintained under `boards/profiles/`. The ESP32 prototype
 profile records only confirmed facts. The ESP32-S3 profile is explicitly
