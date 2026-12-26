@@ -206,15 +206,9 @@ async fn main(spawner: Spawner) -> ! {
     let resources = STACK_RESOURCES.init(StackResources::<2>::new());
     let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
 
-    spawner
-        .spawn(net_task(runner).unwrap())
-        .unwrap_or_else(|_| panic!("Could not start network stack task"));
-    spawner
-        .spawn(connection_task(controller).unwrap())
-        .unwrap_or_else(|_| panic!("Could not start Wi-Fi connection task"));
-    spawner
-        .spawn(network_monitor(stack).unwrap())
-        .unwrap_or_else(|_| panic!("Could not start network monitor task"));
+    spawner.spawn(net_task(runner).unwrap());
+    spawner.spawn(connection_task(controller).unwrap());
+    spawner.spawn(network_monitor(stack).unwrap());
 
     println!("Station connection and DHCP tasks started.");
     println!("The monitor will report association, RSSI, DHCP address, gateway and DNS.");
