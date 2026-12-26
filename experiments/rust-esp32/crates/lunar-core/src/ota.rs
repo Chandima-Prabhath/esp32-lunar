@@ -5,6 +5,9 @@
 //! ESP-image validation. No flash erase is permitted until the signed release
 //! descriptor and every device compatibility requirement have passed.
 
+pub mod crypto;
+pub mod protocol;
+
 use crate::ChipFamily;
 
 pub const OTA_CHUNK_SIZE: usize = 1024;

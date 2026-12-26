@@ -198,8 +198,8 @@ mod tests {
         let mut board_id = [0; 32];
         let mut flash_layout_id = [0; 24];
         product_id[..9].copy_from_slice(b"moon-lamp");
-        board_id[..14].copy_from_slice(b"esp32-prototype");
-        flash_layout_id[..10].copy_from_slice(b"esp32-4mb");
+        board_id[..15].copy_from_slice(b"esp32-prototype");
+        flash_layout_id[..9].copy_from_slice(b"esp32-4mb");
         ReleaseDescriptor {
             firmware_version: 42,
             hardware_revision_min: 1,
