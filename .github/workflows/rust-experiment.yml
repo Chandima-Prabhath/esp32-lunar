@@ -96,9 +96,11 @@ jobs:
           40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
-          This is an experimental Stage 1 image, not production firmware.
-          It does not include Wi-Fi, the web control application, OTA, or
-          LED control. It is built for the classic ESP32, not ESP32-S3.
+          This is an experimental Stage 3 image, not production firmware.
+          It prompts for Wi-Fi credentials over the interactive serial monitor,
+          connects in station mode, and obtains IPv4 configuration through DHCP.
+          Credentials are not embedded or persisted. It does not include the
+          web control application, OTA, or LED control. Classic ESP32 only.
 
           Verify the package with:
             sha256sum --check SHA256SUMS

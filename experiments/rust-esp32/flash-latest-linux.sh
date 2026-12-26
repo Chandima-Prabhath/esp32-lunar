@@ -65,11 +65,16 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
+if [[ ! -r /dev/tty ]]; then
+  echo "An interactive terminal is required for runtime Wi-Fi provisioning." >&2
+  exit 1
+fi
+
 set +e
 if [[ $# -eq 1 ]]; then
-  ./tools/espflash --skip-update-check flash --chip esp32 --port "$1" --monitor ./lunar-rust-esp32.elf
+  ./tools/espflash --skip-update-check flash --chip esp32 --port "$1" --monitor ./lunar-rust-esp32.elf </dev/tty
 else
-  ./tools/espflash --skip-update-check flash --chip esp32 --monitor ./lunar-rust-esp32.elf
+  ./tools/espflash --skip-update-check flash --chip esp32 --monitor ./lunar-rust-esp32.elf </dev/tty
 fi
 status=$?
 set -e

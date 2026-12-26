@@ -24,7 +24,8 @@ scheduling.
   explicitly targets ESP-HAL 1.3.
 - `esp-rtos = 0.5.0` for the preemptive scheduler and Embassy executor.
 - `esp-alloc = 0.12.0` for bounded heap regions and high-water instrumentation.
-- `embassy-executor = 0.10.0` for the RTOS main-task interface.
+- `embassy-executor = 0.10.0` for RTOS task scheduling.
+- `embassy-net = 0.9.0` for bounded, allocation-free IPv4/DHCP networking.
 - Espressif's Xtensa Rust toolchain for `xtensa-esp32-none-elf`.
 - `esp-println = 0.19.0` for UART diagnostics; temporary for bring-up.
 - `esp-bootloader-esp-idf = 0.7.0` for the ESP-IDF-compatible app descriptor
@@ -43,33 +44,40 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    validated Wi-Fi operating frequency.
 3. **Radio bring-up:** initialize the Wi-Fi driver only after starting its
    required RTOS scheduler; report bounded heap usage; scan at most 16 nearby
-   access points. This stage deliberately does not associate with a network.
-4. **Secure station provisioning:** introduce a runtime credential path so
-   customer SSIDs/passwords are not compiled into, or published alongside,
-   public firmware images. Then connect in station mode and validate DHCP.
-5. **Control application:** bounded HTTP server, fixed-size request/response
+   access points. This stage deliberately did not associate with a network.
+4. **Station and DHCP bring-up:** collect Wi-Fi credentials at runtime over the
+   USB-UART console, associate in station mode, obtain DHCP configuration,
+   report RSSI/IP/gateway/DNS and heap high-water, and retry after disconnects.
+   Serial provisioning is a temporary engineering test path, not the final
+   customer onboarding experience.
+5. **Customer provisioning:** replace the temporary serial prompt with a
+   protected captive portal. Credentials must remain runtime data, never build
+   secrets or strings embedded in public firmware.
+6. **Control application:** bounded HTTP server, fixed-size request/response
    buffers, Moon Lamp state model, and simulated output. Do not assume an LED
    GPIO or driver until product hardware is finalized.
-6. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
+7. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
    controlled failure tests with allocator high-water and stack measurements.
-7. **Architecture comparison:** compare equivalent TinyGo and Rust features,
+8. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-8. **OTA evaluation:** only after the Rust app is stable, design compatibility
+9. **OTA evaluation:** only after the Rust app is stable, design compatibility
    with the existing A/B bootloader. No OTA integration or release publishing
    is part of this experiment.
 
-## Resource rules
+## Resource and security rules
 
 - Wi-Fi requires a dynamic allocator and a preemptive scheduler; both are
   initialized before the radio driver.
-- The allocator is split into bounded 64 KiB reclaimed-RAM and 36 KiB
+- The allocator remains split into bounded 64 KiB reclaimed-RAM and 36 KiB
   additional regions. Heap current usage, free capacity, and high-water usage
-  are printed before and after radio initialization and scanning.
+  are printed at each bring-up stage.
+- Embassy-net is configured without its heap-allocation feature. Its socket
+  resources are statically provisioned; DHCP and DNS each receive one slot.
+- UART credential buffers are fixed-size, bounded to the Wi-Fi protocol limits,
+  not echoed by firmware, cleared after configuration, and never logged.
+  Credentials are not persisted to flash and must be entered again after reset.
 - The access-point scan is capped at 16 results and its result vector is
-  released before the final heap report.
-- Measure actual station-mode memory on the prototype; upstream figures vary
-  by radio release, target, controller configuration, and workload.
-- Prefer static or caller-owned fixed-size buffers for protocol data.
+  released before the final scan heap report.
 - Every queue, connection pool, task stack, and request size must be bounded.
 - Avoid unbounded task spawning and per-request heap allocation.
 - Measure CPU frequency, current draw, and temperature under equivalent loads;
@@ -93,11 +101,15 @@ curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/exper
 The installer finds the latest successful CI build, downloads the firmware,
 a pinned ESP-IDF second-stage bootloader configured for the prototype's
 confirmed 40 MHz crystal, and the prebuilt flasher. It verifies package
-checksums, flashes the board, and opens the serial monitor. The custom
-bootloader avoids relying on espflash's runtime crystal-frequency estimate,
-which reported 26 MHz on this 40 MHz prototype. The installer does not use the
-private GitHub Actions artifact-download endpoint, require a GitHub token, or
-need manual extraction. Temporary files are cleaned up when the command exits.
+checksums, flashes the board, and opens the interactive serial monitor. The
+monitor receives keyboard input through `/dev/tty`, even though the installer
+itself is piped into Bash. After boot, enter the SSID and WPA2 password when
+prompted. The firmware does not echo or print either credential. This temporary
+engineering prompt is not the final customer onboarding flow.
+
+The one-command installer does not use the private GitHub Actions
+artifact-download endpoint, require a GitHub token, or need manual extraction.
+Temporary files are cleaned up when the command exits.
 
 Requirements are standard Linux x86_64 utilities: `bash`, `curl`, `sed`,
 `head`, `mktemp`, and `sha256sum`. Linux serial-port permissions may still
@@ -110,8 +122,8 @@ downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
-This is an experimental Stage 2 image for the classic ESP32. It initializes
-the Wi-Fi radio and performs a bounded scan, but does not connect to an AP,
-provide IP networking, run the web control application, perform OTA, or
-control LEDs. No customer Wi-Fi credentials are included. Do not use the
-existing TinyGo/OTA scripts with this image.
+This is an experimental Stage 3 image for the classic ESP32. It collects
+credentials at runtime over UART, connects to a Wi-Fi access point, and obtains
+IPv4 configuration through DHCP. It does not yet run a control server, perform
+OTA, or control LEDs. Credentials are not persisted; enter them again after
+reset. Do not use the existing TinyGo/OTA scripts with this image.

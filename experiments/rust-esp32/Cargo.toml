@@ -12,6 +12,9 @@ esp-alloc = { version = "=0.12.0", features = ["esp32", "internal-heap-stats"] }
 esp-radio = { version = "=1.0.0-rc.0", default-features = false, features = ["esp32", "wifi", "esp-alloc"] }
 esp-rtos = { version = "=0.5.0", default-features = false, features = ["esp32", "esp-radio", "esp-alloc", "embassy"] }
 embassy-executor = { version = "=0.10.0", default-features = false }
+embassy-time = { version = "=0.5.0", default-features = false }
+embassy-net = { version = "=0.9.0", default-features = false, features = ["dhcpv4", "dns", "medium-ethernet", "udp"] }
+static_cell = "=2.1.0"
 
 [profile.dev]
 opt-level = 2
@@ -23,6 +26,6 @@ lto = "fat"
 opt-level = "s"
 panic = "abort"
 
-# The radio driver needs aggressive optimization to meet its timing constraints.
+# The radio blobs require aggressive optimization to meet their timing constraints.
 [profile.release.package.esp-radio]
 opt-level = 3
