@@ -264,7 +264,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh \
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 60 \
+            https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh \
             | sh -s -- --version 1.6.0 --bin-dir "$RUNNER_TEMP/bin" --quiet
           "$RUNNER_TEMP/bin/esp-emu" --version
 
@@ -313,14 +314,15 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import struct
-          import zlib
 
+          temp = Path(os.environ["RUNNER_TEMP"])
           flash_size = 0x400000
           ota0_offset = 0x140000
           otadata_offset = 0xF000
-          factory = Path("$RUNNER_TEMP/ota-rollback-factory.bin").read_bytes()
-          candidate = Path("$RUNNER_TEMP/ota-rollback-candidate.bin").read_bytes()
+          factory = (temp / "ota-rollback-factory.bin").read_bytes()
+          candidate = (temp / "ota-rollback-candidate.bin").read_bytes()
           if len(factory) <= 0x20000:
               raise SystemExit("Factory image is unexpectedly short")
           if len(candidate) <= ota0_offset:
@@ -331,16 +333,18 @@ jobs:
           candidate_app = candidate[ota0_offset:]
           if not candidate_app or candidate_app[:1] == b"\\xff":
               raise SystemExit("Candidate app image is empty")
+          if ota0_offset + len(candidate_app) > flash_size:
+              raise SystemExit("Candidate app image exceeds the 4 MiB flash")
           flash[ota0_offset:ota0_offset + len(candidate_app)] = candidate_app
 
           # ESP-IDF OTA selection entry: seq=1 selects ota_0 with two OTA slots.
           # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
-          # before starting the candidate. CRC32 covers only the sequence field.
+          # before starting the candidate. Use the ESP-IDF reference CRC value.
           seq = struct.pack("<I", 1)
           entry = seq + b"\\xff" * 20 + struct.pack("<I", 0)
-          entry += struct.pack("<I", zlib.crc32(seq) & 0xffffffff)
+          entry += struct.pack("<I", 0x4743989a)
           flash[otadata_offset:otadata_offset + len(entry)] = entry
-          Path("$RUNNER_TEMP/ota-rollback-flash.bin").write_bytes(flash)
+          (temp / "ota-rollback-flash.bin").write_bytes(flash)
           PY
 
       - name: Verify unconfirmed OTA image rolls back to factory
