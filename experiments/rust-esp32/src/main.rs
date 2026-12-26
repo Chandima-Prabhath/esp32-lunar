@@ -113,11 +113,11 @@ async fn main(spawner: Spawner) -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_80MHz);
     let peripherals = esp_hal::init(config);
 
-    // UART0 RX is the standard serial-console input on the classic ESP32
-    // development board (GPIO3). The existing esp-println output remains on
-    // UART0 TX. The monitor must stay interactive to enter credentials.
-    let mut serial = Uart::new(peripherals.UART0, UartConfig::default())
-        .unwrap_or_else(|error| panic!("UART initialization failed: {error:?}"))
+    // Keep UART0 exclusively for esp-println diagnostics. Route the
+    // USB-UART RX signal (GPIO3) to UART1 through the GPIO matrix so the
+    // credential-input driver cannot reconfigure the logging peripheral.
+    let mut serial = Uart::new(peripherals.UART1, UartConfig::default())
+        .unwrap_or_else(|error| panic!("UART1 initialization failed: {error:?}"))
         .with_rx(peripherals.GPIO3);
 
     // Wi-Fi's driver and scheduler require dynamic memory. Reclaim the
