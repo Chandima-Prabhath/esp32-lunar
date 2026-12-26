@@ -43,7 +43,7 @@ PACKAGE="$TMP/package"
 mkdir -p "$PACKAGE/tools"
 
 echo "Downloading firmware, the 40 MHz bootloader, and the flasher..."
-for file in lunar-rust-esp32.elf bootloader.bin espflash.toml SHA256SUMS; do
+for file in lunar-rust-esp32.elf bootloader.bin espflash.toml partitions.csv SHA256SUMS; do
   curl --fail --silent --show-error --location \
     "$RAW/builds/$BUILD_SHA/$file" --output "$PACKAGE/$file"
 done

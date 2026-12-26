@@ -4,8 +4,11 @@ use lunar_core::{ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, decode_config, e
 
 pub use lunar_core::DeviceConfig as Settings;
 
-pub const CONFIG_OFFSET: u32 = 0xA000;
-const CONFIG_END: u32 = 0xB000;
+/// Start of the dedicated lunar_cfg data partition in the selected board map.
+pub const CONFIG_OFFSET: u32 = crate::platform::board::CONFIG_PARTITION_OFFSET;
+const CONFIG_SECTOR_SIZE: u32 = 0x1000;
+const CONFIG_END: u32 = CONFIG_OFFSET + CONFIG_SECTOR_SIZE;
+const _: () = assert!(CONFIG_OFFSET % CONFIG_SECTOR_SIZE == 0);
 
 pub struct FlashConfigStore {
     flash: &'static mut Flash<'static, Blocking>,
@@ -36,9 +39,9 @@ impl ConfigStore for FlashConfigStore {
             words[index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         }
 
-        // SAFETY: this is the existing reserved CONFIG sector, not mapped
-        // code/data. Its overlap with the default NVS partition is documented
-        // as temporary and must be resolved before the OTA partition layout.
+        // SAFETY: CONFIG_OFFSET is the start of the dedicated lunar_cfg data
+        // partition. The board partition table reserves this sector separately
+        // from NVS, boot metadata and all application slots.
         unsafe { self.flash.erase(CONFIG_OFFSET, CONFIG_END).map_err(|_| ())?; }
         // SAFETY: erase completed; this write targets the same reserved sector.
         unsafe { self.flash.write(CONFIG_OFFSET, &words).map_err(|_| ())?; }

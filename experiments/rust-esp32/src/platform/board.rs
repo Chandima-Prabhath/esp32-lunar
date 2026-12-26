@@ -18,6 +18,11 @@ pub const PROFILE_ID: &str = "esp32-prototype";
 #[cfg(feature = "chip-esp32s3")]
 pub const PROFILE_ID: &str = "esp32s3-emulator";
 
+/// Start of the dedicated configuration data partition. The classic ESP32
+/// profile defines this in its checked-in 4 MiB partition table. The S3 value
+/// is used only by the emulator smoke test; no physical S3 layout is approved.
+pub const CONFIG_PARTITION_OFFSET: u32 = 0x0038_0000;
+
 /// Clock policy for the current engineering profiles.
 pub fn hal_config() -> esp_hal::Config {
     esp_hal::Config::default().with_cpu_clock(CpuClock::_80MHz)

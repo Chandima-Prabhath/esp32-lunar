@@ -54,6 +54,7 @@ jobs:
           mkdir -p "$package/tools"
 
           cp experiments/rust-esp32/target/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$package/lunar-rust-esp32.elf"
+          cp experiments/rust-esp32/boards/partitions/esp32-4mb.csv "$package/partitions.csv"
           cp experiments/rust-esp32/flash-linux.sh "$package/flash-linux.sh"
           chmod +x "$package/flash-linux.sh"
 
@@ -66,6 +67,7 @@ jobs:
           cat > "$package/espflash.toml" <<'EOF'
           [idf]
           bootloader = "bootloader.bin"
+          partition_table = "partitions.csv"
           EOF
 
           # Bundle a prebuilt flasher: the user does not need Rust, Cargo,
@@ -79,7 +81,7 @@ jobs:
 
           (
             cd "$package"
-            sha256sum lunar-rust-esp32.elf bootloader.bin espflash.toml tools/espflash > SHA256SUMS
+            sha256sum lunar-rust-esp32.elf bootloader.bin espflash.toml partitions.csv tools/espflash > SHA256SUMS
           )
 
           cat > "$package/README.txt" <<'EOF'
@@ -210,7 +212,14 @@ jobs:
         run: |
           set -euo pipefail
           ELF="target/$CHIP_NAME/$TARGET_TRIPLE/release/lunar-rust-esp32"
-          espflash save-image --chip "$CHIP_NAME" --merge "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
+          if [[ "$CHIP_NAME" == "esp32" ]]; then
+            espflash save-image --chip "$CHIP_NAME" --merge \
+              --partition-table boards/partitions/esp32-4mb.csv \
+              "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
+          else
+            espflash save-image --chip "$CHIP_NAME" --merge \
+              "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
+          fi
 
       - name: Install pinned Espressif emulator
         shell: bash
