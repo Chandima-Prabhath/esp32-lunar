@@ -1,3 +1,7 @@
+#![no_std]
+#![feature(asm_experimental_arch)]
+#![no_main]
+
 use core::str;
 
 use embassy_executor::Spawner;
