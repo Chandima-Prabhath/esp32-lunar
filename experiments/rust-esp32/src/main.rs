@@ -182,21 +182,9 @@ async fn main(spawner: Spawner) -> ! {
     println!("Wi-Fi station initialized");
     report_heap("after Wi-Fi initialization");
 
-    // Keep discovery bounded. The scan is a bring-up diagnostic, not a
-    // required part of the eventual customer boot path.
-    println!("Scanning for nearby 2.4 GHz access points (maximum 16)...");
-    let scan_config = ScanConfig::default().with_max(16);
-    match controller.scan_async(&scan_config).await {
-        Ok(access_points) => {
-            println!("Wi-Fi scan complete: {} access point(s)", access_points.len());
-            for (index, access_point) in access_points.iter().enumerate() {
-                println!("  [{}] {:?}", index + 1, access_point);
-            }
-            drop(access_points);
-        }
-        Err(error) => println!("Wi-Fi scan failed: {error:?}"),
-    }
-    report_heap("after Wi-Fi scan");
+    // Discovery scans are intentionally excluded from the normal boot path.
+    // Station association uses the configured SSID directly; this avoids
+    // delaying reconnection and avoids depending on inconsistent scan results.
 
     // DHCP and DNS each need one socket slot. The network stack itself is
     // statically provisioned; no unbounded socket or packet allocation.
@@ -226,6 +214,11 @@ async fn net_task(mut runner: Runner<'static, Interface>) {
 
 #[embassy_executor::task]
 async fn connection_task(mut controller: WifiController<'static>) {
+    // Exponential backoff prevents repeated association failures from causing
+    // a tight retry loop. A connection must survive 60 seconds before the
+    // backoff is reset.
+    let mut retry_delay_secs = 2u64;
+
     loop {
         println!("Connecting to the configured access point...");
         match controller.connect_async().await {
@@ -239,19 +232,59 @@ async fn connection_task(mut controller: WifiController<'static>) {
                     Err(error) => println!("RSSI unavailable: {error:?}"),
                 }
 
-                match controller.wait_for_disconnect_async().await {
-                    Ok(info) => println!(
+                match embassy_time::with_timeout(
+                    Duration::from_secs(60),
+                    controller.wait_for_disconnect_async(),
+                )
+                .await
+                {
+                    Ok(Ok(info)) => println!(
                         "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
                         info.reason, info.rssi
                     ),
-                    Err(error) => println!("Disconnect wait ended: {error:?}"),
+                    Ok(Err(error)) => println!("Disconnect wait ended: {error:?}"),
+                    Err(_) => {
+                        println!("Wi-Fi connection stable for 60 seconds; retry backoff reset.");
+                        retry_delay_secs = 2;
+
+                        // Keep the same connection task responsible for the
+                        // controller. Periodic telemetry is bounded and does
+                        // not create additional tasks or heap allocations.
+                        loop {
+                            match embassy_time::with_timeout(
+                                Duration::from_secs(30),
+                                controller.wait_for_disconnect_async(),
+                            )
+                            .await
+                            {
+                                Ok(Ok(info)) => {
+                                    println!(
+                                        "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
+                                        info.reason, info.rssi
+                                    );
+                                    break;
+                                }
+                                Ok(Err(error)) => {
+                                    println!("Disconnect wait ended: {error:?}");
+                                    break;
+                                }
+                                Err(_) => {
+                                    match controller.rssi() {
+                                        Ok(rssi) => println!("Wi-Fi remains connected; RSSI: {rssi} dBm"),
+                                        Err(error) => println!("Wi-Fi remains connected; RSSI unavailable: {error:?}"),
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Err(error) => println!("Wi-Fi connection failed: {error:?}"),
         }
 
-        println!("Retrying station connection in 5 seconds...");
-        Timer::after(Duration::from_secs(5)).await;
+        println!("Retrying station connection in {retry_delay_secs} seconds...");
+        Timer::after(Duration::from_secs(retry_delay_secs)).await;
+        retry_delay_secs = retry_delay_secs.saturating_mul(2).min(60);
     }
 }
 
@@ -269,8 +302,32 @@ async fn network_monitor(stack: Stack<'static>) {
                     println!("DHCP IPv4 configuration acquired: {config:?}");
                 }
                 report_heap("after DHCP lease");
-                stack.wait_config_down().await;
-                println!("DHCP configuration lost; waiting for network recovery.");
+
+                // Observe the lease continuously. A timeout means the
+                // configuration is still up, not that the network failed.
+                loop {
+                    match embassy_time::with_timeout(
+                        Duration::from_secs(30),
+                        stack.wait_config_down(),
+                    )
+                    .await
+                    {
+                        Ok(()) => {
+                            println!("DHCP configuration lost; waiting for network recovery.");
+                            break;
+                        }
+                        Err(_) => {
+                            println!(
+                                "Network remains configured (Wi-Fi link up: {}).",
+                                stack.is_link_up()
+                            );
+                            if let Some(config) = stack.config_v4() {
+                                println!("Current IPv4 configuration: {config:?}");
+                            }
+                            report_heap("network steady-state");
+                        }
+                    }
+                }
             }
             Err(_) => println!(
                 "DHCP still pending after 30 seconds (Wi-Fi link up: {}).",

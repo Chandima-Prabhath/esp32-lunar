@@ -50,17 +50,21 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    report RSSI/IP/gateway/DNS and heap high-water, and retry after disconnects.
    Serial provisioning is a temporary engineering test path, not the final
    customer onboarding experience.
-5. **Customer provisioning:** replace the temporary serial prompt with a
+5. **Network lifecycle:** use capped exponential reconnect backoff, confirm a
+   connection is stable before resetting backoff, monitor RSSI while connected,
+   and continuously observe DHCP/link state and heap high-water. Keep discovery
+   scans out of the normal boot path; association uses the configured SSID.
+6. **Customer provisioning:** replace the temporary serial prompt with a
    protected captive portal. Credentials must remain runtime data, never build
    secrets or strings embedded in public firmware.
-6. **Control application:** bounded HTTP server, fixed-size request/response
+7. **Control application:** bounded HTTP server, fixed-size request/response
    buffers, Moon Lamp state model, and simulated output. Do not assume an LED
    GPIO or driver until product hardware is finalized.
-7. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
+8. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
    controlled failure tests with allocator high-water and stack measurements.
-8. **Architecture comparison:** compare equivalent TinyGo and Rust features,
+9. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-9. **OTA evaluation:** only after the Rust app is stable, design compatibility
+10. **OTA evaluation:** only after the Rust app is stable, design compatibility
    with the existing A/B bootloader. No OTA integration or release publishing
    is part of this experiment.
 
@@ -77,8 +81,14 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
   not echoed by firmware, cleared with volatile writes after configuration,
   and never logged.
   Credentials are not persisted to flash and must be entered again after reset.
-- The access-point scan is capped at 16 results and its result vector is
-  released before the final scan heap report.
+- Access-point discovery scans are excluded from the normal boot path; the
+  station driver associates directly with the configured SSID. Keep diagnostic
+  scans bounded and opt-in if they are reintroduced for troubleshooting.
+- Reconnection uses exponential backoff from 2 to 60 seconds. A link must
+  remain connected for 60 seconds before the retry delay resets.
+- While connected, RSSI is sampled every 30 seconds. DHCP configuration and
+  allocator high-water are reported every 30 seconds; loss of configuration
+  returns the monitor to its bounded acquisition wait.
 - Every queue, connection pool, task stack, and request size must be bounded.
 - Avoid unbounded task spawning and per-request heap allocation.
 - Measure CPU frequency, current draw, and temperature under equivalent loads;
@@ -123,8 +133,8 @@ downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
-This is an experimental Stage 3 image for the classic ESP32. It collects
-credentials at runtime over UART, connects to a Wi-Fi access point, and obtains
-IPv4 configuration through DHCP. It does not yet run a control server, perform
+This is an experimental Stage 4 image for the classic ESP32. It collects
+credentials at runtime over UART, connects to a Wi-Fi access point with bounded reconnect backoff, monitors
+RSSI and link state, and obtains IPv4 configuration through DHCP. It does not yet run a control server, perform
 OTA, or control LEDs. Credentials are not persisted; enter them again after
 reset. Do not use the existing TinyGo/OTA scripts with this image.
