@@ -112,7 +112,7 @@ func Serve(conn io.ReadWriter, current ota.Config, save func(ota.Config) error) 
 		return false
 	}
 
-	var response [256]byte
+	var response [1024]byte
 	end := appendString(response[:0], pageStart)
 	end = appendString(end, "<p>Saved. The board is restarting and will join your network. You can close this page.</p></main></body></html>")
 	writeResponse(conn, "200 OK", "", end)
