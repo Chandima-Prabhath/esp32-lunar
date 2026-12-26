@@ -10,8 +10,8 @@ if [[ ! -x "$FLASHER" ]]; then
   exit 1
 fi
 
-if [[ ! -f "$IMAGE" ]]; then
-  echo "Firmware ELF is missing: $IMAGE" >&2
+if [[ ! -f "$IMAGE" || ! -f "$SCRIPT_DIR/bootloader.bin" || ! -f "$SCRIPT_DIR/espflash.toml" ]]; then
+  echo "Firmware package is incomplete (ELF, 40 MHz bootloader, or espflash.toml missing)." >&2
   exit 1
 fi
 
@@ -25,9 +25,13 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
+cd "$SCRIPT_DIR"
+set +e
 if [[ $# -eq 1 ]]; then
-  PORT="$1"
-  exec "$FLASHER" --skip-update-check flash --chip esp32 --port "$PORT" --monitor "$IMAGE"
+  "$FLASHER" --skip-update-check flash --chip esp32 --port "$1" --monitor "$IMAGE"
 else
-  exec "$FLASHER" --skip-update-check flash --chip esp32 --monitor "$IMAGE"
+  "$FLASHER" --skip-update-check flash --chip esp32 --monitor "$IMAGE"
 fi
+status=$?
+set -e
+exit "$status"

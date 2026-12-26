@@ -42,8 +42,8 @@ echo "Found successful CI run: $RUN_ID ($BUILD_SHA)"
 PACKAGE="$TMP/package"
 mkdir -p "$PACKAGE/tools"
 
-echo "Downloading the public firmware package..."
-for file in lunar-rust-esp32.elf SHA256SUMS; do
+echo "Downloading firmware, the 40 MHz bootloader, and the flasher..."
+for file in lunar-rust-esp32.elf bootloader.bin espflash.toml SHA256SUMS; do
   curl --fail --silent --show-error --location \
     "$RAW/builds/$BUILD_SHA/$file" --output "$PACKAGE/$file"
 done
@@ -56,6 +56,7 @@ sha256sum --check SHA256SUMS
 
 echo
 echo "Ready to flash the latest successful classic ESP32 experimental image."
+echo "The package uses the board's confirmed 40 MHz crystal bootloader."
 echo "Connect your ESP32 using a USB data cable."
 echo
 

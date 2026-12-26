@@ -27,7 +27,7 @@ scheduling.
 - Nightly Cargo `build-std` compiles `core` for Xtensa in CI.
 
 The existing ESP32 is revision 3.1, which meets esp-hal's documented minimum
-revision 3.0 for the classic ESP32.
+revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
 
 ## Milestones
 
@@ -74,9 +74,12 @@ To specify the serial port:
 curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experiment/rust-esp32/experiments/rust-esp32/flash-latest-linux.sh | bash -s -- /dev/ttyUSB0
 ```
 
-The installer finds the latest successful CI build, downloads the firmware and
-prebuilt flasher directly from a public, immutable build path, verifies both
-checksums, flashes the board, and opens the serial monitor. It does not use the
+The installer finds the latest successful CI build, downloads the firmware,
+a pinned ESP-IDF second-stage bootloader configured for the prototype's
+confirmed 40 MHz crystal, and the prebuilt flasher. It verifies package
+checksums, flashes the board, and opens the serial monitor. The custom
+bootloader avoids relying on espflash's runtime crystal-frequency estimate,
+which reported 26 MHz on this 40 MHz prototype. The installer does not use the
 private GitHub Actions artifact-download endpoint, require a GitHub token, or
 need manual extraction. Temporary files are cleaned up when the command exits.
 
@@ -87,9 +90,9 @@ need to be configured for the user's account.
 ## Build package
 
 CI also uploads a 30-day Actions artifact for convenient authenticated
-downloads. It contains the ELF, prebuilt `tools/espflash`, `flash-linux.sh`,
-checksums, and a short README. The one-command installer does not depend on
-that artifact.
+downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
+prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
+The one-command installer does not depend on that artifact.
 
 This is an experimental Stage 1 image for the classic ESP32 only. It does not
 include Wi-Fi, the web control application, OTA, or LED control. Do not use
