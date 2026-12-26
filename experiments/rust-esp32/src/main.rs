@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 
-use esp_hal::main;
+use esp_hal::{clock::CpuClock, interrupt::wait_for_interrupt, main};
 use esp_println::println;
 
 // Emit the ESP-IDF-compatible application descriptor and link in the
@@ -12,21 +12,27 @@ esp_bootloader_esp_idf::esp_app_desc!();
 fn panic(info: &core::panic::PanicInfo) -> ! {
     println!("PANIC: {info}");
     loop {
-        core::hint::spin_loop();
+        wait_for_interrupt();
     }
 }
 
 #[main]
 fn main() -> ! {
-    let _peripherals = esp_hal::init(esp_hal::Config::default());
+    // Start with the lowest standard ESP32 CPU frequency. This gives us a
+    // conservative no-radio baseline; Wi-Fi performance will be measured
+    // separately before choosing the production frequency.
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_80MHz);
+    let _peripherals = esp_hal::init(config);
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: classic ESP32, silicon revision >= 3.0");
-    println!("Stage 0: HAL startup and UART diagnostics");
+    println!("Stage 1: HAL startup, 80 MHz CPU, interrupt-driven idle");
+    println!("No Wi-Fi, allocator, HTTP server, OTA, or LED GPIO enabled.");
 
+    // Avoid a permanent busy-spin while the baseline has no application work.
+    // Any enabled interrupt can wake the core; later stages will add explicit
+    // timer and radio event sources.
     loop {
-        // Keep the baseline application idle. Wi-Fi and HTTP are added only
-        // after this minimal image is proven to boot reliably.
-        core::hint::spin_loop();
+        wait_for_interrupt();
     }
 }
