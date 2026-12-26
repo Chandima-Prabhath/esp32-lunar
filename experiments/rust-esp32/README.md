@@ -29,6 +29,8 @@ cost of Wi-Fi, TCP/IP, radio firmware, or scheduling.
   deprecated upstream in favor of `esp-log`; it is deliberately temporary
   for the bring-up milestone and will be replaced when the logging path is
   integrated.
+- The Xtensa target's `core` library is built from the installed Rust source
+  using Cargo's nightly `build-std` support.
 - No allocator, Wi-Fi, HTTP server, OTA, or LED GPIO assumptions in stage 0.
 
 The existing ESP32 is revision 3.1, which meets esp-hal's documented minimum
@@ -36,8 +38,8 @@ revision 3.0 for the classic ESP32.
 
 ## Milestones
 
-1. **HAL bring-up (this commit):** cross-compile a minimal image, initialize
-   the chip, and print a UART banner. No hardware flashing is performed by CI.
+1. **HAL bring-up:** cross-compile a minimal image, initialize the chip, and
+   print a UART banner. No hardware flashing is performed by CI.
 2. **Radio bring-up:** pin compatible `esp-radio` and `esp-rtos` versions,
    connect to a station, and measure radio/allocator baseline.
 3. **Control application:** bounded HTTP server, fixed-size request/response
@@ -57,18 +59,19 @@ revision 3.0 for the classic ESP32.
 - Prefer static or caller-owned fixed-size buffers for protocol data.
 - Every queue, connection pool, task stack, and request size must be bounded.
 - Avoid unbounded task spawning and per-request heap allocation.
-- Do not use a global allocator until radio integration requires it; when
+- Do not use a global allocator until radio integration requires one; when
   required, size and instrument it explicitly.
-- Keep CPU frequency at a measured, product-appropriate setting. Do not assume
-  maximum frequency is necessary.
+- Keep CPU frequency at a measured, product-appropriate setting. Do not
+  assume maximum frequency is necessary.
 - Do not trade correctness or protocol safety for smaller binaries.
 - Keep the experiment isolated from production source and release workflows.
 
 ## Build
 
 The dedicated GitHub Actions workflow installs the Xtensa toolchain and builds
-this crate for `xtensa-esp32-none-elf`. For local development, install the
-Espressif Xtensa toolchain with `espup`, then run:
+this crate for `xtensa-esp32-none-elf`. The project configuration uses nightly
+Cargo `build-std` to compile `core` for Xtensa. For local development,
+install the Espressif Xtensa toolchain with `espup`, then run:
 
 ```sh
 cd experiments/rust-esp32
