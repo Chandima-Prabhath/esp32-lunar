@@ -52,6 +52,17 @@ fn report_heap(stage: &str) {
     );
 }
 
+/// Clear a bounded credential buffer with volatile writes so optimization
+/// cannot remove the wipe as an otherwise-unused store.
+#[inline(never)]
+fn clear_buffer(buffer: &mut [u8]) {
+    for byte in buffer.iter_mut() {
+        unsafe {
+            core::ptr::write_volatile(byte, 0);
+        }
+    }
+}
+
 /// Read one bounded line from the USB-UART serial console without echoing it.
 /// Leading CR/LF bytes are ignored so CRLF terminals work across prompts.
 fn read_serial_line(
@@ -154,8 +165,8 @@ async fn main(spawner: Spawner) -> ! {
 
     // Clear the temporary input buffers after the driver configuration has
     // taken its own bounded copy. No credential is persisted to flash.
-    ssid_buffer.fill(0);
-    password_buffer.fill(0);
+    clear_buffer(&mut ssid_buffer);
+    clear_buffer(&mut password_buffer);
 
     // The RTOS scheduler must be running before esp-radio is initialized.
     let timg0 = TimerGroup::new(peripherals.TIMG0);

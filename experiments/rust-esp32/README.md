@@ -74,7 +74,8 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
 - Embassy-net is configured without its heap-allocation feature. Its socket
   resources are statically provisioned; DHCP and DNS each receive one slot.
 - UART credential buffers are fixed-size, bounded to the Wi-Fi protocol limits,
-  not echoed by firmware, cleared after configuration, and never logged.
+  not echoed by firmware, cleared with volatile writes after configuration,
+  and never logged.
   Credentials are not persisted to flash and must be entered again after reset.
 - The access-point scan is capped at 16 results and its result vector is
   released before the final scan heap report.
