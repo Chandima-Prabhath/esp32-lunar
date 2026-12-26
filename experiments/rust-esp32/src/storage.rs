@@ -22,7 +22,7 @@ pub fn load(f:&mut Flash<'static,Blocking>)->Result<Option<Settings>,()>{
  let mut s=Settings::defaults();s.ssid[..sl].copy_from_slice(&b[10..10+sl]);s.password[..pl].copy_from_slice(&b[42..42+pl]);s.ssid_len=sl as u8;s.password_len=pl as u8;s.power=b[7]!=0;s.brightness=b[8];s.scene=b[9];Ok(Some(s))
 }
 pub fn save(f:&mut Flash<'static,Blocking>,s:&Settings)->Result<(),()>{
- if !s.has_wifi(){return Err(())}let mut b=[0xffu8;N];b[..4].copy_from_slice(b"MLR1");b[4]=1;b[5]=s.ssid_len;b[6]=s.password_len;b[7]=s.power as u8;b[8]=s.brightness.min(100);b[9]=s.scene.min(2);b[10..42].fill(0);b[42..105].fill(0);b[10..10+s.ssid_len as usize].copy_from_slice(&s.ssid[..s.ssid_len as usize]);b[42..42+s.password_len as usize].copy_from_slice(&s.password[..s.password_len as usize]);b[CRC..CRC+4].copy_from_slice(&crc(&b[..CRC]).to_le_bytes());
+ if !s.has_wifi(){return Err(())}let mut b=[0xffu8;N];b[..4].copy_from_slice(b"MLR1");b[4]=1;b[5]=s.ssid_len;b[6]=s.password_len;b[7]=s.power as u8;b[8]=s.brightness.min(100);b[9]=s.scene.min(2);b[10..42].fill(0);b[42..105].fill(0);b[10..10+s.ssid_len as usize].copy_from_slice(&s.ssid[..s.ssid_len as usize]);b[42..42+s.password_len as usize].copy_from_slice(&s.password[..s.password_len as usize]);let checksum=crc(&b[..CRC]);b[CRC..CRC+4].copy_from_slice(&checksum.to_le_bytes());
  let mut w=[0xffff_ffffu32;32];for(i,c)in b.chunks_exact(4).enumerate(){w[i]=u32::from_le_bytes([c[0],c[1],c[2],c[3]])}
  // SAFETY: 0xA000..0xB000 is the dedicated CONFIG sector, outside mapped code/data and both OTA slots.
  unsafe{f.erase(CONFIG_OFFSET,CONFIG_END).map_err(|_|())?;}
