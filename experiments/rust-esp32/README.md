@@ -60,54 +60,36 @@ revision 3.0 for the classic ESP32.
   do not assume CPU frequency alone explains radio-related heating.
 - Do not trade correctness or protocol safety for smaller binaries.
 
-## One-command flash (no manual artifact download)
+## One-command flash (Linux x86_64)
 
-On Linux x86_64, connect the ESP32 by USB and run this single command:
+Connect the ESP32 by USB and run:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experiment/rust-esp32/experiments/rust-esp32/flash-latest-linux.sh | bash
 ```
 
-The script finds the latest successful CI build on this experiment branch,
-downloads its artifact, extracts it into a temporary directory, verifies the
-firmware checksum, flashes the board, and opens the serial monitor. It cleans
-up the temporary files when the monitor exits. No manual browser download,
-extraction, Rust, Cargo, Python, esptool, or local firmware compilation is
-required. It uses the system's `curl`, `unzip`, and `sha256sum` commands.
-
-If serial-port auto-detection does not select the board, specify the port:
+To specify the serial port:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experiment/rust-esp32/experiments/rust-esp32/flash-latest-linux.sh | bash -s -- /dev/ttyUSB0
 ```
 
-## Build and flash without a local Rust installation
+The installer finds the latest successful CI build, downloads the firmware and
+prebuilt flasher directly from a public, immutable build path, verifies both
+checksums, flashes the board, and opens the serial monitor. It does not use the
+private GitHub Actions artifact-download endpoint, require a GitHub token, or
+need manual extraction. Temporary files are cleaned up when the command exits.
 
-GitHub Actions builds the firmware and uploads a 30-day artifact containing:
+Requirements are standard Linux x86_64 utilities: `bash`, `curl`, `sed`,
+`head`, `mktemp`, and `sha256sum`. Linux serial-port permissions may still
+need to be configured for the user's account.
 
-- `lunar-rust-esp32.elf` — firmware image.
-- `tools/espflash` — prebuilt Linux x86_64 flashing utility.
-- `flash-linux.sh` — one-command flash-and-monitor helper.
-- `SHA256SUMS` — firmware integrity check.
-- `README.txt` — concise hardware flashing instructions.
+## Build package
 
-To use it, open the successful run for the `rust-esp32-experiment` workflow,
-download the `lunar-rust-esp32-<commit>` artifact, extract it, connect the
-board, and run:
-
-```sh
-./flash-linux.sh
-```
-
-Or select the serial port explicitly:
-
-```sh
-./flash-linux.sh /dev/ttyUSB0
-```
-
-The package currently targets Linux x86_64. No Rust, Cargo, Python, esptool,
-or local firmware compilation is required. Linux serial-port permissions may
-still need to be configured for the user's account.
+CI also uploads a 30-day Actions artifact for convenient authenticated
+downloads. It contains the ELF, prebuilt `tools/espflash`, `flash-linux.sh`,
+checksums, and a short README. The one-command installer does not depend on
+that artifact.
 
 This is an experimental Stage 1 image for the classic ESP32 only. It does not
 include Wi-Fi, the web control application, OTA, or LED control. Do not use
