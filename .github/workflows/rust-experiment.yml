@@ -328,10 +328,10 @@ jobs:
           if len(candidate) <= ota0_offset:
               raise SystemExit("Candidate image does not contain the ota_0 offset")
 
-          flash = bytearray(b"\\xff" * flash_size)
+          flash = bytearray(b"\xff" * flash_size)
           flash[:len(factory)] = factory
           candidate_app = candidate[ota0_offset:]
-          if not candidate_app or candidate_app[:1] == b"\\xff":
+          if not candidate_app or candidate_app[:1] == b"\xff":
               raise SystemExit("Candidate app image is empty")
           if ota0_offset + len(candidate_app) > flash_size:
               raise SystemExit("Candidate app image exceeds the 4 MiB flash")
@@ -341,7 +341,7 @@ jobs:
           # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
           # before starting the candidate. Use ESP-ROM CRC32 with initial UINT32_MAX and no final XOR.
           seq = struct.pack("<I", 1)
-          entry = seq + b"\\xff" * 20 + struct.pack("<I", 0)
+          entry = seq + b"\xff" * 20 + struct.pack("<I", 0)
           entry += struct.pack("<I", 0x66074786)
           flash[otadata_offset:otadata_offset + len(entry)] = entry
           (temp / "ota-rollback-flash.bin").write_bytes(flash)
