@@ -145,7 +145,7 @@ also builds for ESP32-S3 in emulation. It collects credentials at runtime over
 UART, connects to Wi-Fi, obtains DHCP configuration, and serves a local
 browser-based Moon Lamp control interface. Power, brightness,
 and steady/breathing/pulse scenes are implemented with a simulated output; no
-LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials and lamp settings are persisted in the reserved configuration sector; subsequent boots reconnect without prompting. The development prototype stores credentials in plain flash (no encryption). The record is versioned and CRC-checked. A power interruption during its single-sector rewrite can require first-time setup again. Do not use the existing TinyGo/OTA scripts with this image.
+LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials and lamp settings are persisted in the reserved configuration sector; subsequent boots reconnect without prompting. The development prototype stores credentials in plain flash (no encryption). The record is versioned and CRC-checked, and the dedicated configuration partition uses a two-slot journal: the inactive sector is erased and written, read back, then committed with a final marker. A power interruption during a save leaves the previous committed record available. Earlier experimental records at 0xA000 are read once and migrated; all subsequent writes use the journal. Do not use the existing TinyGo/OTA scripts with this image.
 
 
 ## Multi-chip portability foundation

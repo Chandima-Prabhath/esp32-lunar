@@ -190,6 +190,12 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// Compare wrapping journal generations. The half-range rule keeps
+/// generation ordering correct across u32 rollover.
+pub const fn sequence_is_newer(candidate: u32, current: u32) -> bool {
+    (candidate.wrapping_sub(current) as i32) > 0
+}
+
 /// Pure reconnect policy shared by all network adapters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReconnectBackoff {
@@ -293,6 +299,15 @@ mod tests {
             policy.record_failure();
         }
         assert_eq!(observed, [2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[test]
+    fn journal_generation_comparison_handles_wraparound() {
+        assert!(sequence_is_newer(1, u32::MAX));
+        assert!(!sequence_is_newer(u32::MAX, 1));
+        assert!(sequence_is_newer(8, 7));
+        assert!(!sequence_is_newer(7, 8));
+        assert!(!sequence_is_newer(7, 7));
     }
 
     #[test]
