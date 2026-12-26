@@ -339,10 +339,10 @@ jobs:
 
           # ESP-IDF OTA selection entry: seq=1 selects ota_0 with two OTA slots.
           # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
-          # before starting the candidate. Use the ESP-IDF reference CRC value.
+          # before starting the candidate. Use ESP-ROM CRC32 with initial UINT32_MAX and no final XOR.
           seq = struct.pack("<I", 1)
           entry = seq + b"\\xff" * 20 + struct.pack("<I", 0)
-          entry += struct.pack("<I", 0x4743989a)
+          entry += struct.pack("<I", 0x66074786)
           flash[otadata_offset:otadata_offset + len(entry)] = entry
           (temp / "ota-rollback-flash.bin").write_bytes(flash)
           PY
