@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build-classic-esp32:
-    name: Build classic ESP32 Rust baseline
+    name: Build and package classic ESP32 firmware
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +37,67 @@ jobs:
         working-directory: experiments/rust-esp32
         run: cargo build --release --target xtensa-esp32-none-elf
 
-      - name: Report ELF and binary sizes
+      - name: Report ELF size
         working-directory: experiments/rust-esp32
+        run: xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
+
+      - name: Assemble portable Linux flashing package
+        shell: bash
         run: |
-          xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
+          set -euo pipefail
+          package="dist/lunar-rust-esp32"
+          mkdir -p "$package/tools"
+
+          cp experiments/rust-esp32/target/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$package/lunar-rust-esp32.elf"
+          cp experiments/rust-esp32/flash-linux.sh "$package/flash-linux.sh"
+          chmod +x "$package/flash-linux.sh"
+
+          # Bundle a prebuilt flasher: the user does not need Rust, Cargo,
+          # Python, esptool, or a package manager to flash this artifact.
+          curl --fail --location --retry 3 \
+            https://github.com/esp-rs/espflash/releases/download/v4.6.0/espflash-x86_64-unknown-linux-gnu.zip \
+            --output /tmp/espflash.zip
+          echo "b0f3de9b4013738bcb953df77518ce4f604ab6e5d9bc9fe899415df7e517124d  /tmp/espflash.zip" | sha256sum --check
+          unzip -j /tmp/espflash.zip espflash -d "$package/tools"
+          chmod +x "$package/tools/espflash"
+
+          (
+            cd "$package"
+            sha256sum lunar-rust-esp32.elf > SHA256SUMS
+          )
+
+          cat > "$package/README.txt" <<'EOF'
+          ESP32 Lunar Rust experiment — classic ESP32
+
+          Requirements:
+            - Linux x86_64
+            - USB data cable connected to the classic ESP32 board
+            - Access to the serial device (usually /dev/ttyUSB0 or /dev/ttyACM0)
+
+          Flash:
+            1. Extract this package.
+            2. Open a terminal in the extracted directory.
+            3. Run: ./flash-linux.sh
+               Or specify the port: ./flash-linux.sh /dev/ttyUSB0
+
+          The package includes a prebuilt espflash executable. You do not need
+          Rust, Cargo, Python, esptool, or an internet connection to flash.
+          The script writes the application using the image format declared
+          by the firmware's embedded application descriptor and opens the
+          serial monitor after flashing.
+
+          This is an experimental Stage 1 image, not production firmware.
+          It does not include Wi-Fi, the web control application, OTA, or
+          LED control. It is built for the classic ESP32, not ESP32-S3.
+
+          Verify the firmware with:
+            sha256sum --check SHA256SUMS
+          EOF
+
+      - name: Upload firmware and flashing package
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunar-rust-esp32-${{ github.sha }}
+          path: dist/lunar-rust-esp32/
+          if-no-files-found: error
+          retention-days: 30
