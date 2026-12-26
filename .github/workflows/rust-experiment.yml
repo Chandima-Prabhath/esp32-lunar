@@ -1,0 +1,43 @@
+name: rust-esp32-experiment
+
+on:
+  push:
+    branches: [experiment/rust-esp32]
+    paths:
+      - "experiments/rust-esp32/**"
+      - ".github/workflows/rust-experiment.yml"
+  pull_request:
+    paths:
+      - "experiments/rust-esp32/**"
+      - ".github/workflows/rust-experiment.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-esp32-experiment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-classic-esp32:
+    name: Build classic ESP32 Rust baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Espressif Xtensa Rust toolchain
+        uses: esp-rs/xtensa-toolchain@v1.5
+        with:
+          default: true
+          ldproxy: true
+          buildtargets: esp32
+
+      - name: Build release firmware
+        working-directory: experiments/rust-esp32
+        run: cargo build --release --target xtensa-esp32-none-elf
+
+      - name: Report ELF and binary sizes
+        working-directory: experiments/rust-esp32
+        run: |
+          xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
