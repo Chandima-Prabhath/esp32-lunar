@@ -28,6 +28,11 @@ jobs:
 
       - name: Install Espressif Xtensa Rust toolchain
         uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          # espup queries the GitHub Releases API to resolve the Xtensa
+          # compiler version. Authenticate that request to avoid anonymous
+          # API rate limits on hosted runners.
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           default: true
           ldproxy: true
