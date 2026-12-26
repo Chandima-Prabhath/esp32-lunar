@@ -316,6 +316,7 @@ jobs:
           from pathlib import Path
           import os
           import struct
+          import zlib
 
           temp = Path(os.environ["RUNNER_TEMP"])
           flash_size = 0x400000
@@ -339,10 +340,14 @@ jobs:
 
           # ESP-IDF OTA selection entry: seq=1 selects ota_0 with two OTA slots.
           # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
-          # before starting the candidate. Use ESP-ROM CRC32 with initial UINT32_MAX and no final XOR.
+          # before starting the candidate. ESP-ROM CRC32 complements its input
+          # and output; zlib.crc32(data) matches esp_rom_crc32_le(UINT32_MAX, data, len).
           seq = struct.pack("<I", 1)
+          ota_crc = zlib.crc32(seq) & 0xFFFFFFFF
+          if ota_crc != 0x99F8B879:
+              raise SystemExit(f"Unexpected OTA sequence CRC: 0x{ota_crc:08x}")
           entry = seq + b"\xff" * 20 + struct.pack("<I", 0)
-          entry += struct.pack("<I", 0x66074786)
+          entry += struct.pack("<I", ota_crc)
           flash[otadata_offset:otadata_offset + len(entry)] = entry
           (temp / "ota-rollback-flash.bin").write_bytes(flash)
           PY
