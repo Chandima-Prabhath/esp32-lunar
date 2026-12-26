@@ -86,7 +86,9 @@ jobs:
               raise SystemExit("Unexpected pinned espflash bootloader manifest")
           content = content.replace(
               marker,
-              marker + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n",
+              marker
+              + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n"
+              + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y\n",
               1,
           )
           manifest.write_text(content)
@@ -94,6 +96,11 @@ jobs:
 
           cargo run -p xtask -- build-bootloaders --install-tools --only esp32 --keep-build-dirs
           grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' target/bootloader-build/esp32/sdkconfig
+          grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y' target/bootloader-build/esp32/sdkconfig
+          if grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_ON_STARTUP=y' target/bootloader-build/esp32/sdkconfig; then
+            echo "Bootloader unexpectedly enables automatic OTA confirmation" >&2
+            exit 1
+          fi
           cp espflash/resources/bootloaders/esp32-bootloader.bin "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin"
 
       - name: Assemble portable Linux flashing package
@@ -145,8 +152,9 @@ jobs:
                Or specify the port: ./flash-linux.sh /dev/ttyUSB0
 
           The package includes a prebuilt espflash executable and an ESP-IDF
-          second-stage bootloader built with application rollback enabled and
-          configured for the prototype's confirmed 40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
+          second-stage bootloader built with application rollback and
+          application-controlled confirmation enabled, configured for the
+          prototype's confirmed 40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
           This is an experimental Stage 7 image, not production firmware.
@@ -156,8 +164,8 @@ jobs:
           and serves the local Moon Lamp browser control application over HTTP.
           The app supports power, brightness, and steady/breathing/pulse scenes;
           output is simulated because the LED driver is not finalized. Credentials
-          are not embedded in the firmware image. OTA and physical LED control are not
-          implemented. Classic ESP32 only.
+          are not embedded in the firmware image. OTA download/activation and
+          physical LED control are not implemented. Classic ESP32 only.
 
           Verify the package with:
             sha256sum --check SHA256SUMS
@@ -323,10 +331,14 @@ jobs:
           cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-rollback-test-candidate \
             --target-dir target/ota-rollback-candidate
+          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-confirm-test-candidate \
+            --target-dir target/ota-confirm-candidate
 
           PACKAGE="${{ runner.temp }}/lunar-rust-esp32-package"
           FACTORY_ELF="target/ota-rollback-factory/xtensa-esp32-none-elf/release/lunar-rust-esp32"
           CANDIDATE_ELF="target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+          CONFIRM_ELF="target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32"
 
           # Both app images are assembled against the exact bootloader and
           # partition table that the user flashing package contains.
@@ -340,6 +352,11 @@ jobs:
             --partition-table "$PACKAGE/partitions.csv" \
             --target-app-partition ota_0 \
             "$CANDIDATE_ELF" "$RUNNER_TEMP/ota-rollback-candidate.bin"
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$PACKAGE/bootloader.bin" \
+            --partition-table "$PACKAGE/partitions.csv" \
+            --target-app-partition ota_0 \
+            "$CONFIRM_ELF" "$RUNNER_TEMP/ota-confirm-candidate.bin"
 
           python3 - <<'PY'
           from pathlib import Path
@@ -352,36 +369,34 @@ jobs:
           ota0_offset = 0x140000
           otadata_offset = 0xF000
           factory = (temp / "ota-rollback-factory.bin").read_bytes()
-          candidate = (temp / "ota-rollback-candidate.bin").read_bytes()
+          rollback_candidate = (temp / "ota-rollback-candidate.bin").read_bytes()
+          confirm_candidate = (temp / "ota-confirm-candidate.bin").read_bytes()
           if len(factory) <= 0x20000:
               raise SystemExit("Factory image is unexpectedly short")
-          if len(candidate) <= ota0_offset:
-              raise SystemExit("Candidate image does not contain the ota_0 offset")
 
-          flash = bytearray(b"\xff" * flash_size)
-          flash[:len(factory)] = factory
-          candidate_app = candidate[ota0_offset:]
-          if not candidate_app or candidate_app[:1] == b"\xff":
-              raise SystemExit("Candidate app image is empty")
-          if ota0_offset + len(candidate_app) > flash_size:
-              raise SystemExit("Candidate app image exceeds the 4 MiB flash")
-          flash[ota0_offset:ota0_offset + len(candidate_app)] = candidate_app
-
-          # ESP-IDF OTA selection entry: seq=1 selects ota_0 with two OTA slots.
-          # State NEW makes the rollback-enabled bootloader set PENDING_VERIFY
-          # before starting the candidate. ESP-ROM CRC32 complements its input
-          # and output; zlib.crc32(data) matches esp_rom_crc32_le(UINT32_MAX, data, len).
           seq = struct.pack("<I", 1)
-          # esp_rom_crc32_le() complements its input and output. Its
-          # initial argument is UINT32_MAX, so zlib must receive that same
-          # seed (not zlib's default seed of zero).
           ota_crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
           if ota_crc != 0x4743989A:
               raise SystemExit(f"Unexpected ESP-ROM OTA sequence CRC: 0x{ota_crc:08x}")
           entry = seq + b"\xff" * 20 + struct.pack("<I", 0)
           entry += struct.pack("<I", ota_crc)
-          flash[otadata_offset:otadata_offset + len(entry)] = entry
-          (temp / "ota-rollback-flash.bin").write_bytes(flash)
+
+          def make_flash(candidate, output):
+              if len(candidate) <= ota0_offset:
+                  raise SystemExit(f"{candidate.name} does not contain the ota_0 offset")
+              flash = bytearray(b"\xff" * flash_size)
+              flash[:len(factory)] = factory
+              candidate_app = candidate[ota0_offset:]
+              if not candidate_app or candidate_app[:1] == b"\xff":
+                  raise SystemExit(f"{candidate.name} app image is empty")
+              if ota0_offset + len(candidate_app) > flash_size:
+                  raise SystemExit(f"{candidate.name} exceeds the 4 MiB flash")
+              flash[ota0_offset:ota0_offset + len(candidate_app)] = candidate_app
+              flash[otadata_offset:otadata_offset + len(entry)] = entry
+              (temp / output).write_bytes(flash)
+
+          make_flash(rollback_candidate, "ota-rollback-flash.bin")
+          make_flash(confirm_candidate, "ota-confirm-flash.bin")
           PY
 
       - name: Verify unconfirmed OTA image rolls back to factory
@@ -411,6 +426,29 @@ jobs:
             exit 1
           fi
 
+      - name: Verify healthy OTA image is confirmed and remains selected
+        if: matrix.chip == 'esp32'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="$RUNNER_TEMP/ota-confirm-flash.bin"
+          FIRST_LOG="$RUNNER_TEMP/ota-confirm-first-boot.log"
+          SECOND_LOG="$RUNNER_TEMP/ota-confirm-second-boot.log"
+
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
+            --timeout 30s --exit-on "OTA_CONFIRM_TEST: CONFIRMED" --save-state \
+            2>&1 | tee "$FIRST_LOG"
+          grep -F "OTA_CONFIRM_TEST: CONFIRMED" "$FIRST_LOG"
+
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
+            --timeout 30s --exit-on "OTA_CONFIRM_TEST: PERSISTED" \
+            2>&1 | tee "$SECOND_LOG"
+          grep -F "OTA_CONFIRM_TEST: PERSISTED" "$SECOND_LOG"
+          if grep -Fq "OTA_CONFIRM_TEST: CONFIRMED" "$SECOND_LOG"; then
+            echo "OTA image unexpectedly required confirmation again" >&2
+            exit 1
+          fi
+
       - name: Upload OTA rollback emulator logs
         if: always() && matrix.chip == 'esp32'
         uses: actions/upload-artifact@v4
@@ -419,6 +457,8 @@ jobs:
           path: |
             ${{ runner.temp }}/ota-rollback-first-boot.log
             ${{ runner.temp }}/ota-rollback-second-boot.log
+            ${{ runner.temp }}/ota-confirm-first-boot.log
+            ${{ runner.temp }}/ota-confirm-second-boot.log
           if-no-files-found: error
           retention-days: 14
 

@@ -80,8 +80,12 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
     OTA slot and image-state APIs behind its `unstable-hal` feature.
     OTA download/activation is still not implemented. Before enabling it, add
     `ota_0`/`ota_1` alternation and interrupted-update tests, then add
-    application-controlled confirmation only after configuration, scheduler,
-    and network health checks. eFuse anti-rollback remains disabled.
+    application-controlled confirmation is now wired to run only after the
+    configuration read succeeds and the network adapter plus HTTP/output tasks
+    have started. CI verifies both the healthy-image confirmation path and the
+    unconfirmed-image rollback path with the packaged bootloader. DHCP and
+    Internet access are not prerequisites for confirmation. eFuse anti-rollback
+    remains disabled.
 
 ## Resource and security rules
 
@@ -126,10 +130,12 @@ curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/exper
 
 The installer finds the latest successful CI build, downloads the firmware,
 a CI-built ESP-IDF 6.1 second-stage bootloader configured for the prototype's
-confirmed 40 MHz crystal with application rollback explicitly enabled, and the
+confirmed 40 MHz crystal with application rollback and application-controlled
+confirmation enabled, and the
 prebuilt flasher. The bootloader is generated from the pinned espflash builder
 revision; CI verifies the generated sdkconfig contains
-`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` before packaging it. It verifies package
+`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` and
+`CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y` before packaging it. It verifies package
 checksums, flashes the board, and opens the interactive serial monitor. The
 monitor receives keyboard input through `/dev/tty`, even though the installer
 itself is piped into Bash. After boot, enter the SSID and WPA2 password when

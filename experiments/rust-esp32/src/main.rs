@@ -25,6 +25,11 @@ compile_error!("select exactly one chip feature");
 compile_error!("select exactly one chip feature: chip-esp32 or chip-esp32s3");
 #[cfg(all(feature = "ota-rollback-test-factory", feature = "ota-rollback-test-candidate"))]
 compile_error!("select only one OTA rollback test image role");
+#[cfg(any(
+    all(feature = "ota-confirm-test-candidate", feature = "ota-rollback-test-factory"),
+    all(feature = "ota-confirm-test-candidate", feature = "ota-rollback-test-candidate")
+))]
+compile_error!("OTA confirmation test image must be built separately from rollback test roles");
 
 #[cfg(feature = "chip-esp32")]
 const TARGET_LABEL: &str = "ESP32";
@@ -155,6 +160,19 @@ async fn main(spawner: Spawner) -> ! {
         Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
     };
+
+    #[cfg(feature = "ota-confirm-test-candidate")]
+    {
+        match store.confirm_pending_ota() {
+            Ok(true) => println!("OTA_CONFIRM_TEST: CONFIRMED"),
+            Ok(false) => println!("OTA_CONFIRM_TEST: PERSISTED"),
+            Err(_) => panic!("OTA confirmation test could not read or update otadata"),
+        }
+        loop {
+            core::future::pending::<()>().await;
+        }
+    }
+
     if !settings.has_wifi() {
         println!("Enter Wi-Fi credentials once; they will be saved on this device.");
         let mut ssid_buffer = [0u8; 32];

@@ -1,5 +1,10 @@
 //! ESP flash adapter for the portable configuration store.
 use esp_hal::{Blocking, flash::Flash};
+use esp_bootloader_esp_idf::{
+    ota::{Ota, OtaImageState},
+    partitions::{read_partition_table, AppPartitionSubType, DataPartitionSubType, PartitionType, PARTITION_TABLE_MAX_LEN},
+};
+use static_cell::StaticCell;
 use lunar_core::{
     ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, CONFIG_JOURNAL_COMMIT_MARKER,
     CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_config,
@@ -18,6 +23,8 @@ const LEGACY_CONFIG_OFFSET: u32 = 0xA000;
 const JOURNAL_PAYLOAD_WORDS: usize = CONFIG_JOURNAL_PAYLOAD_SIZE / 4;
 const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
 
+static PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
+
 const _: () = assert!(CONFIG_OFFSET % CONFIG_SLOT_SIZE == 0);
 const _: () = assert!(CONFIG_SLOT_SIZE * 2 <= CONFIG_PARTITION_SIZE);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
@@ -30,6 +37,42 @@ pub struct FlashConfigStore {
 impl FlashConfigStore {
     pub fn new(flash: &'static mut Flash<'static, Blocking>) -> Self {
         Self { flash }
+    }
+
+    /// Confirm the running OTA image only after the application has completed
+    /// its startup health checks. Factory boots and valid images are no-ops.
+    pub fn confirm_pending_ota(&mut self) -> Result<bool, ()> {
+        let table_bytes = PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN]);
+        let (booted_partition, ota_partition) = {
+            let table = read_partition_table(self.flash, table_bytes).map_err(|_| ())?;
+            let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
+            let ota = table
+                .find_partition(PartitionType::Data(DataPartitionSubType::Ota))
+                .map_err(|_| ())?
+                .ok_or(())?;
+            (booted, ota)
+        };
+
+        if !matches!(
+            booted_partition.partition_type(),
+            PartitionType::App(AppPartitionSubType::Ota0 | AppPartitionSubType::Ota1)
+        ) {
+            return Ok(false);
+        }
+
+        let region = ota_partition.as_auto_flash_region(self.flash);
+        let mut ota = Ota::new(region, 2).map_err(|_| ())?;
+        match ota.current_ota_state().map_err(|_| ())? {
+            OtaImageState::PendingVerify => {
+                ota.set_current_ota_state(OtaImageState::Valid).map_err(|_| ())?;
+                match ota.current_ota_state().map_err(|_| ())? {
+                    OtaImageState::Valid => Ok(true),
+                    _ => Err(()),
+                }
+            }
+            OtaImageState::Valid => Ok(false),
+            _ => Ok(false),
+        }
     }
 
     /// Read and validate a committed journal slot.

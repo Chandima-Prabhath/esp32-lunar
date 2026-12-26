@@ -9,6 +9,7 @@ use embassy_time::{Duration, Timer};
 use heapless::String;
 use lunar_core::{LampState, rendered_brightness};
 use esp_println::println;
+use crate::{platform::network, storage::FlashConfigStore};
 
 const POWER: u32 = 1;
 const BRIGHTNESS_SHIFT: u32 = 8;
@@ -22,6 +23,11 @@ const PULSE: u32 = 2;
 static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
+static TASKS_STARTED: AtomicU32 = AtomicU32::new(0);
+
+pub fn tasks_started() -> bool {
+    TASKS_STARTED.load(Ordering::Acquire) == 0b11
+}
 
 pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
     let model = LampState::new(power, brightness, scene);
@@ -33,7 +39,26 @@ pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
 const INDEX_HTML: &[u8] = include_bytes!("index.html");
 
 #[embassy_executor::task]
-pub async fn server(stack: Stack<'static>, store: &'static mut dyn ConfigStore, mut settings: DeviceConfig) {
+pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore, mut settings: DeviceConfig) {
+    TASKS_STARTED.fetch_or(0b01, Ordering::Release);
+
+    // Confirm only after the network adapter and both application control
+    // tasks are alive. DHCP/Internet access is not required for operability.
+    let mut waited_ms = 0u32;
+    while !(network::tasks_started() && tasks_started()) && waited_ms < 5_000 {
+        Timer::after(Duration::from_millis(10)).await;
+        waited_ms += 10;
+    }
+    if network::tasks_started() && tasks_started() {
+        match store.confirm_pending_ota() {
+            Ok(true) => println!("OTA: pending image confirmed valid after startup health checks."),
+            Ok(false) => println!("OTA: no pending image confirmation required."),
+            Err(_) => println!("OTA: could not confirm pending image; rollback remains armed."),
+        }
+    } else {
+        println!("OTA: startup health checks did not complete; rollback remains armed.");
+    }
+
     // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
     // one bounded response. Requests are processed sequentially.
     let mut rx = [0u8; 512];
@@ -256,6 +281,7 @@ mod tests {
 
 #[embassy_executor::task]
 pub async fn output_task() {
+    TASKS_STARTED.fetch_or(0b10, Ordering::Release);
     loop {
         poll(embassy_time::Instant::now().as_millis());
         Timer::after(Duration::from_millis(50)).await;
