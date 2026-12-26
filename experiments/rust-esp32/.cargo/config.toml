@@ -1,6 +1,3 @@
-[unstable]
-build-std = ["core", "alloc"]
-
 # Chip-specific target triples are selected explicitly by CI and local builds.
 # Do not set a global default target: host-side lunar-core tests must remain native.
 

@@ -40,7 +40,7 @@ jobs:
 
       - name: Build release firmware
         working-directory: experiments/rust-esp32
-        run: cargo build --release --target xtensa-esp32-none-elf
+        run: cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf
 
       - name: Report ELF size
         working-directory: experiments/rust-esp32
@@ -175,7 +175,7 @@ jobs:
       - name: Run portable domain tests
         if: matrix.chip == 'esp32'
         working-directory: experiments/rust-esp32
-        run: cargo --config 'unstable.build-std=[]' test -p lunar-core --target x86_64-unknown-linux-gnu
+        run: cargo test -p lunar-core --target x86_64-unknown-linux-gnu
 
       - name: Build firmware for selected chip
         working-directory: experiments/rust-esp32
@@ -186,7 +186,7 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="target/$CHIP_NAME"
-          cargo build --release --target "$TARGET_TRIPLE" --no-default-features --features "$CHIP_FEATURE"
+          cargo -Z build-std=core,alloc build --release --target "$TARGET_TRIPLE" --no-default-features --features "$CHIP_FEATURE"
           "xtensa-$CHIP_NAME-elf-size" "$CARGO_TARGET_DIR/$TARGET_TRIPLE/release/lunar-rust-esp32"
 
       - name: Install pinned image builder

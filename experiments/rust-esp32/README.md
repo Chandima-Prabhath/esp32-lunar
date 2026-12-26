@@ -151,8 +151,8 @@ The firmware now has an explicit chip-selection feature. The same application
 source is built separately for the classic ESP32 and ESP32-S3:
 
 ```sh
-cargo build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32
-cargo build --release --target xtensa-esp32s3-none-elf --no-default-features --features chip-esp32s3
+cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32
+cargo -Z build-std=core,alloc build --release --target xtensa-esp32s3-none-elf --no-default-features --features chip-esp32s3
 ```
 
 Both chips use the Xtensa architecture, but they have distinct Rust target
