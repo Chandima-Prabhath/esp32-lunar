@@ -57,14 +57,13 @@ async fn main(_spawner: Spawner) -> ! {
     println!("RTOS scheduler started");
 
     println!("Initializing Wi-Fi radio...");
-    let (mut controller, _interfaces) =
-        esp_radio::wifi::new(peripherals.WIFI, Default::default())
+    let mut controller =
+        esp_radio::wifi::WifiController::new(peripherals.WIFI, Default::default())
             .unwrap_or_else(|error| panic!("Wi-Fi initialization failed: {error:?}"));
     println!("Wi-Fi radio initialized");
     report_heap("after Wi-Fi initialization");
 
-    // Keep the scan bounded so diagnostic discovery cannot consume
-    // unbounded heap as the number of visible access points increases.
+    // Keep discovery bounded so the result list cannot grow without limit.
     println!("Scanning for nearby 2.4 GHz access points (maximum 16)...");
     let scan_config = esp_radio::wifi::scan::ScanConfig::default().with_max(16);
     match controller.scan_async(&scan_config).await {

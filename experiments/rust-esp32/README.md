@@ -20,10 +20,11 @@ scheduling.
 ## Technology choices
 
 - `esp-hal = 1.3.0` for the bare-metal hardware layer.
-- `esp-radio = 0.18.0` for classic ESP32 Wi-Fi.
-- `esp-rtos = 0.2.0` for the preemptive scheduler and Embassy executor.
-- `esp-alloc = 0.9.0` for explicitly bounded heap regions and high-water
-  instrumentation.
+- `esp-radio = 1.0.0-rc.0` for classic ESP32 Wi-Fi; this release candidate
+  explicitly targets ESP-HAL 1.3.
+- `esp-rtos = 0.5.0` for the preemptive scheduler and Embassy executor.
+- `esp-alloc = 0.12.0` for bounded heap regions and high-water instrumentation.
+- `embassy-executor = 0.10.0` for the RTOS main-task interface.
 - Espressif's Xtensa Rust toolchain for `xtensa-esp32-none-elf`.
 - `esp-println = 0.19.0` for UART diagnostics; temporary for bring-up.
 - `esp-bootloader-esp-idf = 0.7.0` for the ESP-IDF-compatible app descriptor
@@ -66,9 +67,8 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
   are printed before and after radio initialization and scanning.
 - The access-point scan is capped at 16 results and its result vector is
   released before the final heap report.
-- The upstream esp-radio 0.18 documentation reports approximately 47–57 KiB
-  heap use for station mode with its default controller settings; actual usage
-  on this board will be measured rather than assumed.
+- Measure actual station-mode memory on the prototype; upstream figures vary
+  by radio release, target, controller configuration, and workload.
 - Prefer static or caller-owned fixed-size buffers for protocol data.
 - Every queue, connection pool, task stack, and request size must be bounded.
 - Avoid unbounded task spawning and per-request heap allocation.
