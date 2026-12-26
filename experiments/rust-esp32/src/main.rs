@@ -129,7 +129,7 @@ async fn main(spawner: Spawner) -> ! {
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: classic ESP32, silicon revision >= 3.0");
-    println!("Stage 3: runtime Wi-Fi provisioning, station connection and DHCP");
+    println!("Stage 6: Wi-Fi, DHCP and local HTTP Moon Lamp control application");
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
