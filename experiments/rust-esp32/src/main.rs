@@ -1,4 +1,5 @@
 #![no_std]
+#![feature(asm_experimental_arch)]
 #![no_main]
 
 use esp_hal::{clock::CpuClock, main};
