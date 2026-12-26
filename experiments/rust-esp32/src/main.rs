@@ -1,18 +1,28 @@
 #![no_std]
 #![no_main]
 
-use esp_hal::{clock::CpuClock, interrupt::wait_for_interrupt, main};
+use esp_hal::{clock::CpuClock, main};
 use esp_println::println;
 
 // Emit the ESP-IDF-compatible application descriptor and link in the
 // bootloader support crate's memory/linker scripts.
 esp_bootloader_esp_idf::esp_app_desc!();
 
+#[inline(always)]
+fn idle_until_interrupt() {
+    // Xtensa's WAITI instruction suspends instruction execution until an
+    // interrupt arrives. esp-hal 1.3.0 keeps its Xtensa implementation
+    // internal, so use the same architectural instruction directly here.
+    unsafe {
+        core::arch::asm!("waiti 0");
+    }
+}
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     println!("PANIC: {info}");
     loop {
-        wait_for_interrupt();
+        idle_until_interrupt();
     }
 }
 
@@ -33,6 +43,6 @@ fn main() -> ! {
     // Any enabled interrupt can wake the core; later stages will add explicit
     // timer and radio event sources.
     loop {
-        wait_for_interrupt();
+        idle_until_interrupt();
     }
 }
