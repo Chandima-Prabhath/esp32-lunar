@@ -17,9 +17,9 @@ type conn struct {
 
 func (c *conn) Read(p []byte) (int, error) { return c.Reader.Read(p) }
 
-func do(req string, save func(ota.Config) error) (string, bool) {
+func do(req string, current ota.Config, save func(ota.Config) error) (string, bool) {
 	c := &conn{Reader: strings.NewReader(req)}
-	ok := Serve(c, ota.Config{SSID: "home", Password: "oldpassword"}, save)
+	ok := Serve(c, current, save)
 	return c.Buffer.String(), ok
 }
 
@@ -37,58 +37,73 @@ func itoa(n int) string {
 }
 
 func TestProbeIsRedirected(t *testing.T) {
-	out, _ := do("GET /generate_204 HTTP/1.1\r\nHost: connectivitycheck.gstatic.com\r\n\r\n", nil)
+	out, _ := do("GET /generate_204 HTTP/1.1\r\nHost: connectivitycheck.gstatic.com\r\n\r\n", ota.Config{}, nil)
 	if !strings.HasPrefix(out, "HTTP/1.1 302") || !strings.Contains(out, "Location: http://192.168.4.1/") {
 		t.Fatal(out)
 	}
 }
 
 func TestFormDoesNotLeakPassword(t *testing.T) {
-	out, _ := do("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n", nil)
-	if !strings.Contains(out, `value="home"`) || strings.Contains(out, "oldpassword") ||
-		strings.Contains(out, "Update server") || strings.Contains(out, `name="url"`) {
+	out, _ := do("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n", ota.Config{SSID: "home", Password: "oldpassword"}, nil)
+	if !strings.Contains(out, "value=\"home\"") || strings.Contains(out, "oldpassword") ||
+		strings.Contains(out, "Update server") || strings.Contains(out, "name=\"url\"") {
 		t.Fatal(out)
 	}
 }
 
 func TestSave(t *testing.T) {
 	var got ota.Config
+	current := ota.Config{SSID: "home", Password: "oldpassword"}
 	save := func(c ota.Config) error { got = c; return nil }
-	_, ok := do(post(url.Values{"ssid": {"cafe & co"}, "password": {"s3cret+pass"}}), save)
+	_, ok := do(post(url.Values{"ssid": {"cafe & co"}, "password": {"s3cret+pass"}}), current, save)
 	want := ota.Config{SSID: "cafe & co", Password: "s3cret+pass", URL: DefaultURL}
 	if !ok || got != want {
 		t.Fatal(ok, got)
 	}
-	_, ok = do(post(url.Values{"ssid": {"home"}}), save)
+	_, ok = do(post(url.Values{"ssid": {"home"}}), current, save)
 	if !ok || got.Password != "oldpassword" || got.URL != DefaultURL {
 		t.Fatal(ok, got)
 	}
-	preserved, err := settings(url.Values{"ssid": {"new-home"}, "password": {"newpassword"}}, ota.Config{
-		SSID: "home", Password: "oldpassword", URL: "http://custom-relay.example",
-	})
-	if err != nil || preserved.URL != "http://custom-relay.example" {
-		t.Fatal(preserved, err)
+	current.URL = "http://custom-relay.example"
+	_, ok = do(post(url.Values{"ssid": {"new-home"}, "password": {"newpassword"}}), current, save)
+	if !ok || got.URL != current.URL {
+		t.Fatal(ok, got)
 	}
 }
 
 func TestBadInputIsNotSaved(t *testing.T) {
-	out, ok := do(post(url.Values{"ssid": {"x"}, "password": {"short"}}), nil)
+	out, ok := do(post(url.Values{"ssid": {"x"}, "password": {"short"}}), ota.Config{}, nil)
 	if ok || !strings.Contains(out, "8 to 64") {
 		t.Fatal(out)
 	}
 }
 
+func TestRequestLimitsAndMalformedEncoding(t *testing.T) {
+	for _, body := range []string{"ssid=%", "ssid=one&ssid=two", "ssid=one&password=bad%Q0"} {
+		out, saved := do("POST /save HTTP/1.1\r\nHost: 192.168.4.1\r\nContent-Length: "+
+			itoa(len(body))+"\r\n\r\n"+body, ota.Config{}, func(ota.Config) error {
+			t.Fatal("invalid request was saved")
+			return nil
+		})
+		if saved || !strings.Contains(out, "HTTP/1.1 200 OK") {
+			t.Fatal(saved, out)
+		}
+	}
+}
+
 func TestDNS(t *testing.T) {
 	q := []byte{0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 'a', 2, 'i', 'o', 0, 0, 1, 0, 1}
-	r := dnsReply(q)
-	if r == nil || r[7] != 1 || !bytes.HasSuffix(r, []byte{192, 168, 4, 1}) {
-		t.Fatal(r)
+	var reply [512]byte
+	n := dnsReplyInto(q, reply[:])
+	if n == 0 || reply[7] != 1 || !bytes.HasSuffix(reply[:n], []byte{192, 168, 4, 1}) {
+		t.Fatal(reply[:n])
 	}
-	q[19] = 28 // AAAA: answer with no records
-	if r = dnsReply(q); r == nil || r[7] != 0 {
-		t.Fatal(r)
+	q[19] = 28
+	n = dnsReplyInto(q, reply[:])
+	if n == 0 || reply[7] != 0 {
+		t.Fatal(reply[:n])
 	}
-	for n := range q {
-		dnsReply(q[:n]) // must not panic
+	for i := range q {
+		dnsReplyInto(q[:i], reply[:])
 	}
 }
