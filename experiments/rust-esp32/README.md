@@ -78,8 +78,15 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
     bootloader's pending-verification state, restarts, and asserts that the
     factory image runs. The Rust `esp-bootloader-esp-idf` dependency exposes
     OTA slot and image-state APIs behind its `unstable-hal` feature.
-    OTA download/activation is still not implemented. Application-controlled
-    confirmation now runs only after the configuration read succeeds and the
+    The portable core now defines a bounded OTA transaction: authenticate a
+    canonical release descriptor, reject incompatible device/channel/layout
+    targets before erase, stream in fixed 1 KiB chunks, hash both incoming and
+    flash-readback bytes, validate the installed ESP image, and only then
+    activate the inactive slot. Host tests cover preflight ordering, inactive
+    slot enforcement, size limits and digest failure. The hardware crypto,
+    network and flash adapters are not connected yet, so OTA download/activation
+    remains disabled. Application-controlled confirmation now runs only after
+    the configuration read succeeds and the
     network adapter plus HTTP/output tasks have started. CI verifies both the
     healthy-image confirmation path and the unconfirmed-image rollback path
     with the packaged bootloader. DHCP and Internet access are not prerequisites

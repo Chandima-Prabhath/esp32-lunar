@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod ota;
+
 //! Hardware-independent Moon Lamp domain model, persistence format and
 //! firmware compatibility rules. No ESP-HAL, radio, flash or GPIO dependency.
 
