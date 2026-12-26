@@ -200,6 +200,7 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(connection_task(controller).unwrap());
     spawner.spawn(network_monitor(stack).unwrap());
     spawner.spawn(control::server(stack).unwrap());
+    spawner.spawn(control::output_task().unwrap());
     println!("Moon Lamp control server task started on TCP port 80.");
 
     println!("Station connection and DHCP tasks started.");

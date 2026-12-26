@@ -4,7 +4,7 @@ use core::fmt::Write as FmtWrite;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
-use embassy_time::Duration;
+use embassy_time::{Duration, Timer};
 use heapless::String;
 use esp_println::println;
 
@@ -190,7 +190,7 @@ fn parse_decimal(value: &[u8]) -> Option<u32> {
         if !byte.is_ascii_digit() {
             return None;
         }
-        result = result.checked_mul(10)?.checked_add((byte - b'0') as u32)?;
+        result = result.checked_mul(10)?.checked_add((*byte - b'0') as u32)?;
     }
     Some(result)
 }
@@ -234,5 +234,13 @@ mod tests {
             Some(&b"/api/state"[..])
         );
         assert_eq!(request_path(b"POST /api/state HTTP/1.1\r\n\r\n"), None);
+    }
+}
+
+#[embassy_executor::task]
+pub async fn output_task() {
+    loop {
+        poll(embassy_time::Instant::now().as_millis());
+        Timer::after(Duration::from_millis(50)).await;
     }
 }
