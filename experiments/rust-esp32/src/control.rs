@@ -4,11 +4,10 @@ use core::fmt::Write as FmtWrite;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
-use esp_hal::{Blocking, flash::Flash};
-use crate::storage::{self, Settings};
+use lunar_core::{ConfigStore, DeviceConfig};
 use embassy_time::{Duration, Timer};
 use heapless::String;
-use lunar_core::LampState;
+use lunar_core::{LampState, rendered_brightness};
 use esp_println::println;
 
 const POWER: u32 = 1;
@@ -34,7 +33,7 @@ pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
 const INDEX_HTML: &[u8] = include_bytes!("index.html");
 
 #[embassy_executor::task]
-pub async fn server(stack: Stack<'static>, flash: &'static mut Flash<'static, Blocking>, mut settings: Settings) {
+pub async fn server(stack: Stack<'static>, store: &'static mut dyn ConfigStore, mut settings: DeviceConfig) {
     // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
     // one bounded response. Requests are processed sequentially.
     let mut rx = [0u8; 512];
@@ -96,7 +95,7 @@ pub async fn server(stack: Stack<'static>, flash: &'static mut Flash<'static, Bl
                 let after = STATE.load(Ordering::Relaxed);
                 if status == "200 OK" && before != after {
                     settings.sync_lamp(after & POWER != 0, ((after & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT) as u8, ((after & SCENE_MASK) >> SCENE_SHIFT) as u8);
-                    if storage::save(flash, &settings).is_err() { println!("Settings save failed; active until reboot."); }
+                    if store.save(&settings).is_err() { println!("Settings save failed; active until reboot."); }
                     else { println!("Lamp settings saved to flash."); }
                 }
                 let _ = write!(
@@ -223,21 +222,13 @@ fn parse_decimal(value: &[u8]) -> Option<u32> {
 
 /// Advance the simulated lamp output without allocation or blocking.
 pub fn poll(now_ms: u64) {
-    let state = STATE.load(Ordering::Relaxed);
-    if state & POWER == 0 {
-        RENDERED.store(0, Ordering::Relaxed);
-        return;
-    }
-    let brightness = (state & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT;
-    let scene = (state & SCENE_MASK) >> SCENE_SHIFT;
-    let phase = ((now_ms / 100) % 20) as u32;
-    let scale = match scene {
-        BREATHING if phase < 10 => phase * 255 / 9,
-        BREATHING => (19 - phase) * 255 / 9,
-        PULSE if phase >= 2 => 0,
-        _ => 255,
-    };
-    RENDERED.store(brightness * scale / 255, Ordering::Relaxed);
+    let packed = STATE.load(Ordering::Relaxed);
+    let state = LampState::new(
+        packed & POWER != 0,
+        ((packed & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT) as u8,
+        ((packed & SCENE_MASK) >> SCENE_SHIFT) as u8,
+    );
+    RENDERED.store(rendered_brightness(state, now_ms) as u32, Ordering::Relaxed);
 }
 
 #[cfg(test)]

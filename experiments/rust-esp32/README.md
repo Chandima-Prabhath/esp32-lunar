@@ -138,9 +138,10 @@ downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
-This is an experimental Stage 5 image for the classic ESP32. It collects
-credentials at runtime over UART, connects to Wi-Fi, obtains DHCP configuration,
-and serves a local browser-based Moon Lamp control interface. Power, brightness,
+The current experimental firmware targets the classic ESP32 prototype and
+also builds for ESP32-S3 in emulation. It collects credentials at runtime over
+UART, connects to Wi-Fi, obtains DHCP configuration, and serves a local
+browser-based Moon Lamp control interface. Power, brightness,
 and steady/breathing/pulse scenes are implemented with a simulated output; no
 LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials and lamp settings are persisted in the reserved configuration sector; subsequent boots reconnect without prompting. The development prototype stores credentials in plain flash (no encryption). The record is versioned and CRC-checked. A power interruption during its single-sector rewrite can require first-time setup again. Do not use the existing TinyGo/OTA scripts with this image.
 
@@ -165,14 +166,18 @@ mapping has been approved.
 ### Portable application core
 
 `crates/lunar-core` is a `no_std`, host-testable library with no ESP-HAL,
-radio, flash or GPIO dependencies. It currently owns the lamp domain model
-and the first firmware/device compatibility checks. The firmware's control
-and storage adapters use this model instead of duplicating normalization rules.
+radio, flash or GPIO dependencies. It owns lamp state and rendering rules,
+firmware/device compatibility checks, the versioned configuration record
+codec, and the `ConfigStore` interface. The ESP flash implementation lives in
+`src/storage.rs` and implements that interface; control logic consumes the
+interface rather than manipulating flash directly.
 
 This is the beginning of the hardware boundary, not the final abstraction.
-The next refactor will move networking, persistence, time, identity and output
-behind explicit platform interfaces, then place chip-specific implementations
-under separate platform modules. Board pin assignments and flash geometry
+The persistence boundary is now in place. The next refactor will move Wi-Fi,
+network-stack lifecycle, clock and output behind explicit platform interfaces,
+then place board pin routing and chip-specific initialization under platform
+modules. Board pin assignments and flash geometry must come from selected
+board profiles, never from product logic. Board pin assignments and flash geometry
 must come from selected board profiles, never from product logic.
 
 ### Emulator CI

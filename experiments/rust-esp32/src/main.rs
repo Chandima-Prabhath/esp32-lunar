@@ -7,6 +7,7 @@ use core::str;
 use embassy_executor::Spawner;
 use embassy_net::{Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
+use lunar_core::ConfigStore;
 use esp_hal::{
     Blocking,
     clock::CpuClock,
@@ -40,6 +41,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
 static FLASH: StaticCell<Flash<'static, Blocking>> = StaticCell::new();
+static CONFIG_STORE: StaticCell<storage::FlashConfigStore> = StaticCell::new();
 
 #[inline(always)]
 fn idle_until_interrupt() {
@@ -150,7 +152,8 @@ async fn main(spawner: Spawner) -> ! {
         Flash::new(peripherals.FLASH, FlashConfig::default())
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
     );
-    let mut settings = match storage::load(flash) {
+    let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash));
+    let mut settings = match store.load() {
         Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
         Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
@@ -168,7 +171,7 @@ async fn main(spawner: Spawner) -> ! {
         }
         clear_buffer(&mut ssid_buffer);
         clear_buffer(&mut password_buffer);
-        storage::save(flash, &settings).unwrap_or_else(|_| panic!("Could not save configuration to flash"));
+        store.save(&settings).unwrap_or_else(|_| panic!("Could not save configuration to flash"));
         println!("Configuration saved. Future boots reconnect automatically.");
     } else {
         println!("Using saved Wi-Fi configuration; no serial input required.");
@@ -211,7 +214,7 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(connection_task(controller).unwrap());
     spawner.spawn(network_monitor(stack).unwrap());
     control::initialize_state(settings.power, settings.brightness, settings.scene);
-    spawner.spawn(control::server(stack, flash, settings).unwrap());
+    spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
     println!("Moon Lamp control server task started on TCP port 80.");
 
