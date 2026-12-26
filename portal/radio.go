@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"time"
 
 	"github.com/soypat/lneto/dhcp/dhcpv4"
@@ -29,7 +30,7 @@ const (
 // after timeout if it is not zero. The caller should restart the board.
 func Run(current ota.Config, timeout time.Duration) error {
 	link := &netlink.Esplink{}
-	link.TCP.PoolSize = 4
+	link.TCP.PoolSize = 1
 	addr := netip.MustParseAddr(Addr)
 	err := link.NetConnectAP(netlink.APConnectParams{
 		APConfig:    espradio.APConfig{SSID: APName, Password: APPassword, Channel: 6},
@@ -42,6 +43,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 	}
 
 	// The library's DHCP server does not advertise DNS, so run our own.
+	portalHeap("after AP connect")
 	dhcp := new(dhcpv4.Server)
 	err = dhcp.Configure(dhcpv4.ServerConfig{
 		ServerAddr: addr.As4(),
@@ -56,6 +58,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 		return err
 	}
 
+	portalHeap("after DHCP")
 	stack := link.StackGo()
 	// Bind server sockets to the AP interface address. An unspecified local
 	// address is rejected by lneto as ErrZeroSource.
@@ -68,6 +71,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 	if !ok {
 		return errors.New("no UDP socket")
 	}
+	portalHeap("after DNS socket")
 	go func() {
 		buf := make([]byte, 512)
 		for {
@@ -92,10 +96,12 @@ func Run(current ota.Config, timeout time.Duration) error {
 		return errors.New("no TCP listener")
 	}
 
+	portalHeap("after TCP listener")
 	println("setup: join Wi-Fi", APName, "password", APPassword)
 	println("setup: then open http://" + Addr)
 
 	saved := make(chan struct{}, 1)
+	portalHeap("before accept task")
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -103,24 +109,32 @@ func Run(current ota.Config, timeout time.Duration) error {
 				time.Sleep(100 * time.Millisecond)
 				continue
 			}
-			go func() {
-				defer conn.Close()
-				conn.SetDeadline(time.Now().Add(8 * time.Second))
-				if Serve(conn, current, ota.SaveConfig) {
-					saved <- struct{}{}
-				}
-			}()
+			// This portal serves one client at a time; avoid a goroutine per request.
+			conn.SetDeadline(time.Now().Add(8 * time.Second))
+			if Serve(conn, current, ota.SaveConfig) {
+				saved <- struct{}{}
+			}
+			conn.Close()
 		}
 	}()
+	portalHeap("after accept task")
 
 	var expired <-chan time.Time
 	if timeout > 0 {
 		expired = time.After(timeout)
 	}
+	portalHeap("portal ready")
 	select {
 	case <-saved:
 		time.Sleep(2 * time.Second) // let the reply reach the phone
 	case <-expired:
 	}
 	return nil
+}
+
+// portalHeap records allocation pressure at each portal initialization boundary.
+func portalHeap(stage string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	println("PORTAL HEAP", stage, "alloc", stats.Alloc, "sys", stats.HeapSys, "objects", stats.HeapObjects)
 }
