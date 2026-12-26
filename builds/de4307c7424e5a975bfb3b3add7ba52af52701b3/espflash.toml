@@ -1,0 +1,3 @@
+[idf]
+bootloader = "bootloader.bin"
+partition_table = "partitions.csv"
