@@ -22,9 +22,11 @@ use esp_radio::wifi::{
 };
 use static_cell::StaticCell;
 
+mod control;
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
-static STACK_RESOURCES: StaticCell<StackResources<2>> = StaticCell::new();
+static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
 
 #[inline(always)]
 fn idle_until_interrupt() {
@@ -191,12 +193,14 @@ async fn main(spawner: Spawner) -> ! {
     let net_config = embassy_net::Config::dhcpv4(Default::default());
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
-    let resources = STACK_RESOURCES.init(StackResources::<2>::new());
+    let resources = STACK_RESOURCES.init(StackResources::<3>::new());
     let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
 
     spawner.spawn(net_task(runner).unwrap());
     spawner.spawn(connection_task(controller).unwrap());
     spawner.spawn(network_monitor(stack).unwrap());
+    spawner.spawn(control::server(stack).unwrap());
+    println!("Moon Lamp control server task started on TCP port 80.");
 
     println!("Station connection and DHCP tasks started.");
     println!("The monitor will report association, RSSI, DHCP address, gateway and DNS.");

@@ -1,0 +1,238 @@
+//! Bounded HTTP control plane matching the TinyGo Moon Lamp application.
+//! The output remains simulated until the product LED driver is selected.
+use core::fmt::Write as FmtWrite;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use embassy_net::{Stack, tcp::TcpSocket};
+use embassy_time::Duration;
+use heapless::String;
+use esp_println::println;
+
+const POWER: u32 = 1;
+const BRIGHTNESS_SHIFT: u32 = 8;
+const BRIGHTNESS_MASK: u32 = 0xff << BRIGHTNESS_SHIFT;
+const SCENE_SHIFT: u32 = 16;
+const SCENE_MASK: u32 = 0xff << SCENE_SHIFT;
+const STEADY: u32 = 0;
+const BREATHING: u32 = 1;
+const PULSE: u32 = 2;
+
+static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
+static RENDERED: AtomicU32 = AtomicU32::new(65);
+static REQUESTS: AtomicU32 = AtomicU32::new(0);
+
+const INDEX_HTML: &[u8] = include_bytes!("index.html");
+
+#[embassy_executor::task]
+pub async fn server(stack: Stack<'static>) {
+    // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
+    // one bounded response. Requests are processed sequentially.
+    let mut rx = [0u8; 512];
+    let mut tx = [0u8; 512];
+    let mut request = [0u8; 256];
+
+    loop {
+        let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
+        socket.set_timeout(Some(Duration::from_secs(8)));
+        if let Err(error) = socket.accept(80).await {
+            println!("HTTP accept failed: {error:?}");
+            continue;
+        }
+
+        let mut used = 0usize;
+        let mut complete = false;
+        while used < request.len() {
+            match socket.read(&mut request[used..]).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    used += n;
+                    if used >= 4 && request[..used].windows(4).any(|w| w == b"\r\n\r\n") {
+                        complete = true;
+                        break;
+                    }
+                }
+                Err(error) => {
+                    println!("HTTP request read failed: {error:?}");
+                    break;
+                }
+            }
+        }
+
+        let path = if complete {
+            request_path(&request[..used])
+        } else {
+            None
+        };
+        let mut response: String<1024> = String::new();
+        match path {
+            Some(b"/") => {
+                let _ = write!(
+                    response,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                    INDEX_HTML.len()
+                );
+                let _ = response.push_str("");
+                let _ = write_response(&mut socket, response.as_bytes()).await;
+                let _ = write_response(&mut socket, INDEX_HTML).await;
+            }
+            Some(path) => {
+                REQUESTS.fetch_add(1, Ordering::Relaxed);
+                let (status, body) = handle_path(path);
+                let _ = write!(
+                    response,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = write_response(&mut socket, response.as_bytes()).await;
+            }
+            None => {
+                let body = "Bad Request\n";
+                let _ = write!(
+                    response,
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = write_response(&mut socket, response.as_bytes()).await;
+            }
+        }
+        socket.close();
+    }
+}
+
+fn request_path(request: &[u8]) -> Option<&[u8]> {
+    let line_end = request.windows(2).position(|w| w == b"\r\n")?;
+    let line = &request[..line_end];
+    if !line.starts_with(b"GET ") {
+        return None;
+    }
+    let rest = &line[4..];
+    let end = rest.iter().position(|b| *b == b' ')?;
+    Some(&rest[..end])
+}
+
+async fn write_response(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<(), ()> {
+    while !bytes.is_empty() {
+        match socket.write(bytes).await {
+            Ok(0) => return Err(()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(_) => return Err(()),
+        }
+    }
+    Ok(())
+}
+
+fn handle_path(path: &[u8]) -> (&'static str, String<192>) {
+    let mut status = "200 OK";
+    let state = match path {
+        b"/api/state" => {}
+        b"/api/power/on" | b"/api/power/1" => update(POWER, POWER),
+        b"/api/power/off" | b"/api/power/0" => update(POWER, 0),
+        b"/api/brightness/0" => update(BRIGHTNESS_MASK, 0),
+        b"/api/brightness/1" => update(BRIGHTNESS_MASK, 1 << BRIGHTNESS_SHIFT),
+        _ => {
+            if let Some(value) = path.strip_prefix(b"/api/brightness/") {
+                if let Some(level) = parse_decimal(value).filter(|n| *n <= 100) {
+                    update(BRIGHTNESS_MASK, level << BRIGHTNESS_SHIFT);
+                } else {
+                    status = "400 Bad Request";
+                }
+            } else if path == b"/api/scene/steady" {
+                update(SCENE_MASK, STEADY << SCENE_SHIFT);
+            } else if path == b"/api/scene/breathing" {
+                update(SCENE_MASK, BREATHING << SCENE_SHIFT);
+            } else if path == b"/api/scene/pulse" {
+                update(SCENE_MASK, PULSE << SCENE_SHIFT);
+            } else {
+                status = "404 Not Found";
+            }
+        }
+    };
+
+    let current = STATE.load(Ordering::Relaxed);
+    let power = current & POWER != 0;
+    let brightness = (current & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT;
+    let scene = match (current & SCENE_MASK) >> SCENE_SHIFT {
+        BREATHING => "breathing",
+        PULSE => "pulse",
+        _ => "steady",
+    };
+    let _ = state;
+    let mut body = String::<192>::new();
+    let _ = write!(
+        body,
+        "{{\"power\":{},\"brightness\":{},\"scene\":\"{}\",\"output\":{},\"requests\":{}}}\n",
+        power,
+        brightness,
+        scene,
+        RENDERED.load(Ordering::Relaxed),
+        REQUESTS.load(Ordering::Relaxed)
+    );
+    (status, body)
+}
+
+fn update(mask: u32, value: u32) {
+    let mut old = STATE.load(Ordering::Relaxed);
+    loop {
+        let next = (old & !mask) | (value & mask);
+        match STATE.compare_exchange_weak(old, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(actual) => old = actual,
+        }
+    }
+}
+
+fn parse_decimal(value: &[u8]) -> Option<u32> {
+    if value.is_empty() || value.len() > 3 {
+        return None;
+    }
+    let mut result = 0u32;
+    for byte in value {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        result = result.checked_mul(10)?.checked_add((byte - b'0') as u32)?;
+    }
+    Some(result)
+}
+
+/// Advance the simulated lamp output without allocation or blocking.
+pub fn poll(now_ms: u64) {
+    let state = STATE.load(Ordering::Relaxed);
+    if state & POWER == 0 {
+        RENDERED.store(0, Ordering::Relaxed);
+        return;
+    }
+    let brightness = (state & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT;
+    let scene = (state & SCENE_MASK) >> SCENE_SHIFT;
+    let phase = ((now_ms / 100) % 20) as u32;
+    let scale = match scene {
+        BREATHING if phase < 10 => phase * 255 / 9,
+        BREATHING => (19 - phase) * 255 / 9,
+        PULSE if phase >= 2 => 0,
+        _ => 255,
+    };
+    RENDERED.store(brightness * scale / 255, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_parser_is_bounded() {
+        assert_eq!(parse_decimal(b"0"), Some(0));
+        assert_eq!(parse_decimal(b"100"), Some(100));
+        assert_eq!(parse_decimal(b"101"), Some(101));
+        assert_eq!(parse_decimal(b"1000"), None);
+        assert_eq!(parse_decimal(b"1x"), None);
+    }
+
+    #[test]
+    fn request_path_extracts_get_path() {
+        assert_eq!(
+            request_path(b"GET /api/state HTTP/1.1\r\nHost: lamp\r\n\r\n"),
+            Some(&b"/api/state"[..])
+        );
+        assert_eq!(request_path(b"POST /api/state HTTP/1.1\r\n\r\n"), None);
+    }
+}

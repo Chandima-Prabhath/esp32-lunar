@@ -54,12 +54,13 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    connection is stable before resetting backoff, monitor RSSI while connected,
    and continuously observe DHCP/link state and heap high-water. Keep discovery
    scans out of the normal boot path; association uses the configured SSID.
-6. **Customer provisioning:** replace the temporary serial prompt with a
+6. **Local control application:** serve the same bounded HTTP interface as the
+   TinyGo firmware: power, 0–100% brightness, steady/breathing/pulse scenes,
+   state JSON, and a browser UI. Use one TCP socket and fixed buffers; output is
+   simulated until the product LED driver is finalized.
+7. **Customer provisioning:** replace the temporary serial prompt with a
    protected captive portal. Credentials must remain runtime data, never build
    secrets or strings embedded in public firmware.
-7. **Control application:** bounded HTTP server, fixed-size request/response
-   buffers, Moon Lamp state model, and simulated output. Do not assume an LED
-   GPIO or driver until product hardware is finalized.
 8. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
    controlled failure tests with allocator high-water and stack measurements.
 9. **Architecture comparison:** compare equivalent TinyGo and Rust features,
@@ -133,8 +134,9 @@ downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
-This is an experimental Stage 4 image for the classic ESP32. It collects
-credentials at runtime over UART, connects to a Wi-Fi access point with bounded reconnect backoff, monitors
-RSSI and link state, and obtains IPv4 configuration through DHCP. It does not yet run a control server, perform
-OTA, or control LEDs. Credentials are not persisted; enter them again after
+This is an experimental Stage 5 image for the classic ESP32. It collects
+credentials at runtime over UART, connects to Wi-Fi, obtains DHCP configuration,
+and serves a local browser-based Moon Lamp control interface. Power, brightness,
+and steady/breathing/pulse scenes are implemented with a simulated output; no
+LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials are not persisted; enter them again after
 reset. Do not use the existing TinyGo/OTA scripts with this image.
