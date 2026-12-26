@@ -38,19 +38,21 @@ func main() {
 	// Wait a moment for the serial monitor to connect
 	time.Sleep(2 * time.Second)
 	println("Firmware version", version)
+	resource.Report("boot start")
 	cfg, err := ota.LoadConfig()
 	// A new image on trial must not wait for a person: it restarts instead,
 	// and the bootloader rolls it back.
 	if !ota.Trying() {
 		switch {
 		case err != nil:
-			setup(cfg, 0)
+			setup(cfg, 0, "configuration unavailable")
 		case takeSetupRequest():
 			// Wi-Fi failed last time. Give up after a while and retry, in case
 			// the router was only off.
-			setup(cfg, 5*time.Minute)
+			println("Boot decision: previous station connection failure requested setup")
+			setup(cfg, 5*time.Minute, "previous station connection failure")
 		case buttonPressed():
-			setup(cfg, 10*time.Minute)
+			setup(cfg, 10*time.Minute, "BOOT button")
 		}
 	} else if err != nil {
 		failure("Config: " + err.Error())
@@ -73,21 +75,27 @@ func main() {
 	println("Radio stage: Enable")
 	if err := espradio.Enable(link.Config); err != nil && err != espradio.ErrAlreadyEnabled {
 		println("Radio Enable failed:", err.Error())
+		resource.Report("radio enable failed")
 		machine.CPUReset()
 	}
 
 	println("Radio stage: Start")
 	if err := espradio.Start(); err != nil {
 		println("Radio Start failed:", err.Error())
+		resource.Report("radio start failed")
 		machine.CPUReset()
 	}
 
 	println("Connecting to", cfg.SSID, "...")
+	resource.Report("before station connect")
 	if err := link.NetConnect(&nl.ConnectParams{Ssid: cfg.SSID, Passphrase: cfg.Password}); err != nil {
 		println("Wi-Fi connect failed:", err.Error())
+		resource.Report("station connect failed")
 		if !ota.Trying() {
 			requestSetup()
+			println("Wi-Fi failure: setup request stored for next boot")
 		}
+		resource.Report("before reset after station failure")
 		machine.CPUReset()
 	}
 	println("Connected!")
@@ -135,10 +143,15 @@ func main() {
 }
 
 // setup runs the captive portal, then restarts the board.
-func setup(cfg ota.Config, timeout time.Duration) {
+func setup(cfg ota.Config, timeout time.Duration, reason string) {
+	println("Setup: starting captive portal; reason:", reason)
+	resource.Report("before portal")
 	if err := portal.Run(cfg, timeout); err != nil {
+		resource.Report("portal startup failed")
 		failure("Setup network: " + err.Error())
 	}
+	println("Setup: portal ended; restarting")
+	resource.Report("before reset after portal")
 	machine.CPUReset()
 }
 

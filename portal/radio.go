@@ -128,9 +128,13 @@ func Run(current ota.Config, timeout time.Duration) error {
 	resource.Report("portal ready")
 	select {
 	case <-saved:
+		println("setup: credentials saved; portal session ending")
 		time.Sleep(2 * time.Second)
 	case <-expired:
+		println("setup: portal timed out; returning to boot")
 	}
+	runtime.GC()
+	resource.Report("portal exit")
 	return nil
 }
 
