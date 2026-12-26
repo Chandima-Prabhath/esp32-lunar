@@ -18,7 +18,7 @@ func TestParseBrightness(t *testing.T) {
 		{"9999", 0, false},
 	}
 	for _, test := range tests {
-		got, ok := parseBrightness(test.input)
+		got, ok := parseBrightness([]byte(test.input))
 		if got != test.want || ok != test.ok {
 			t.Errorf("parseBrightness(%q) = (%d, %v), want (%d, %v)", test.input, got, ok, test.want, test.ok)
 		}
@@ -37,7 +37,7 @@ func TestParseScene(t *testing.T) {
 		{"rainbow", 0, false},
 	}
 	for _, test := range tests {
-		got, ok := parseScene(test.input)
+		got, ok := parseScene([]byte(test.input))
 		if got != test.want || ok != test.ok {
 			t.Errorf("parseScene(%q) = (%d, %v), want (%d, %v)", test.input, got, ok, test.want, test.ok)
 		}

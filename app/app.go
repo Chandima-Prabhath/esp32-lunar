@@ -233,10 +233,11 @@ func handleState(exch *httphi.Exchange) {
 
 func handlePower(exch *httphi.Exchange) {
 	recordRequest()
-	switch exch.PathValue("value") {
-	case "on", "1":
+	value := exch.PathValue("value")
+	switch {
+	case equalPathValue(value, "on"), equalPathValue(value, "1"):
 		updateState(powerMask, powerMask)
-	case "off", "0":
+	case equalPathValue(value, "off"), equalPathValue(value, "0"):
 		updateState(powerMask, 0)
 	default:
 		_ = exch.RespondString(httphi.StatusBadRequest, "text/plain", "power must be on or off\n")
@@ -323,7 +324,7 @@ func sceneName(scene uint32) string {
 	}
 }
 
-func parseBrightness(s string) (uint8, bool) {
+func parseBrightness(s []byte) (uint8, bool) {
 	if len(s) == 0 || len(s) > 3 {
 		return 0, false
 	}
@@ -341,15 +342,29 @@ func parseBrightness(s string) (uint8, bool) {
 	return uint8(value), true
 }
 
-func parseScene(s string) (uint32, bool) {
-	switch s {
-	case "steady":
+func parseScene(s []byte) (uint32, bool) {
+	switch {
+	case equalPathValue(s, "steady"):
 		return sceneSteady, true
-	case "breathing":
+	case equalPathValue(s, "breathing"):
 		return sceneBreath, true
-	case "pulse":
+	case equalPathValue(s, "pulse"):
 		return scenePulse, true
 	default:
 		return 0, false
 	}
+}
+
+// equalPathValue compares a router-owned byte slice without converting it to
+// string, keeping request parsing allocation-free.
+func equalPathValue(value []byte, expected string) bool {
+	if len(value) != len(expected) {
+		return false
+	}
+	for i := range value {
+		if value[i] != expected[i] {
+			return false
+		}
+	}
+	return true
 }
