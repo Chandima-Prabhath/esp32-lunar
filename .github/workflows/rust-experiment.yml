@@ -343,9 +343,12 @@ jobs:
           # before starting the candidate. ESP-ROM CRC32 complements its input
           # and output; zlib.crc32(data) matches esp_rom_crc32_le(UINT32_MAX, data, len).
           seq = struct.pack("<I", 1)
-          ota_crc = zlib.crc32(seq) & 0xFFFFFFFF
-          if ota_crc != 0x99F8B879:
-              raise SystemExit(f"Unexpected OTA sequence CRC: 0x{ota_crc:08x}")
+          # esp_rom_crc32_le() complements its input and output. Its
+          # initial argument is UINT32_MAX, so zlib must receive that same
+          # seed (not zlib's default seed of zero).
+          ota_crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
+          if ota_crc != 0x4743989A:
+              raise SystemExit(f"Unexpected ESP-ROM OTA sequence CRC: 0x{ota_crc:08x}")
           entry = seq + b"\xff" * 20 + struct.pack("<I", 0)
           entry += struct.pack("<I", ota_crc)
           flash[otadata_offset:otadata_offset + len(entry)] = entry
@@ -380,7 +383,7 @@ jobs:
           fi
 
       - name: Upload OTA rollback emulator logs
-        if: matrix.chip == 'esp32'
+        if: always() && matrix.chip == 'esp32'
         uses: actions/upload-artifact@v4
         with:
           name: rust-esp32-ota-rollback-${{ github.sha }}
