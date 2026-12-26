@@ -4,6 +4,8 @@ use core::fmt::Write as FmtWrite;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
+use esp_hal::{Blocking, flash::Flash};
+use crate::storage::{self, Settings};
 use embassy_time::{Duration, Timer};
 use heapless::String;
 use esp_println::println;
@@ -21,10 +23,16 @@ static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 
+pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
+    let state = (if power { POWER } else { 0 }) | ((brightness.min(100) as u32) << BRIGHTNESS_SHIFT) | ((scene.min(2) as u32) << SCENE_SHIFT);
+    STATE.store(state, Ordering::Relaxed);
+    RENDERED.store(if power { brightness.min(100) as u32 } else { 0 }, Ordering::Relaxed);
+}
+
 const INDEX_HTML: &[u8] = include_bytes!("index.html");
 
 #[embassy_executor::task]
-pub async fn server(stack: Stack<'static>) {
+pub async fn server(stack: Stack<'static>, flash: &'static mut Flash<'static, Blocking>, mut settings: Settings) {
     // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
     // one bounded response. Requests are processed sequentially.
     let mut rx = [0u8; 512];
@@ -81,7 +89,14 @@ pub async fn server(stack: Stack<'static>) {
             }
             Some(path) => {
                 REQUESTS.fetch_add(1, Ordering::Relaxed);
+                let before = STATE.load(Ordering::Relaxed);
                 let (status, body) = handle_path(path);
+                let after = STATE.load(Ordering::Relaxed);
+                if status == "200 OK" && before != after {
+                    settings.sync_lamp(after & POWER != 0, ((after & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT) as u8, ((after & SCENE_MASK) >> SCENE_SHIFT) as u8);
+                    if storage::save(flash, &settings).is_err() { println!("Settings save failed; active until reboot."); }
+                    else { println!("Lamp settings saved to flash."); }
+                }
                 let _ = write!(
                     response,
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",

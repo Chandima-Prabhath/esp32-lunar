@@ -81,7 +81,7 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
 - UART credential buffers are fixed-size, bounded to the Wi-Fi protocol limits,
   not echoed by firmware, cleared with volatile writes after configuration,
   and never logged.
-  Credentials are not persisted to flash and must be entered again after reset.
+  Credentials and lamp settings are stored in the reserved configuration sector.
 - Access-point discovery scans are excluded from the normal boot path; the
   station driver associates directly with the configured SSID. Keep diagnostic
   scans bounded and opt-in if they are reintroduced for troubleshooting.
@@ -138,5 +138,4 @@ This is an experimental Stage 5 image for the classic ESP32. It collects
 credentials at runtime over UART, connects to Wi-Fi, obtains DHCP configuration,
 and serves a local browser-based Moon Lamp control interface. Power, brightness,
 and steady/breathing/pulse scenes are implemented with a simulated output; no
-LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials are not persisted; enter them again after
-reset. Do not use the existing TinyGo/OTA scripts with this image.
+LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials and lamp settings are persisted in the reserved configuration sector; subsequent boots reconnect without prompting. The development prototype stores credentials in plain flash (no encryption). The record is versioned and CRC-checked. A power interruption during its single-sector rewrite can require first-time setup again. Do not use the existing TinyGo/OTA scripts with this image.

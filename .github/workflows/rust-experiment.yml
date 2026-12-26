@@ -101,13 +101,14 @@ jobs:
           40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
-          This is an experimental Stage 6 image, not production firmware.
-          It prompts for Wi-Fi credentials over the interactive serial monitor,
+          This is an experimental Stage 7 image, not production firmware.
+          On first boot it prompts for Wi-Fi credentials over the interactive serial monitor and saves them in the reserved configuration sector; subsequent boots reconnect automatically. Credentials are stored in plain flash on this development prototype, are never logged, and are not exposed through HTTP. A power interruption during a settings save may require first-time setup again.
+          It then
           connects in station mode, obtains IPv4 configuration through DHCP,
           and serves the local Moon Lamp browser control application over HTTP.
           The app supports power, brightness, and steady/breathing/pulse scenes;
           output is simulated because the LED driver is not finalized. Credentials
-          are not embedded or persisted. OTA and physical LED control are not
+          are not embedded in the firmware image. OTA and physical LED control are not
           implemented. Classic ESP32 only.
 
           Verify the package with:

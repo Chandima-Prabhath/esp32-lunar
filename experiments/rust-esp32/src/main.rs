@@ -10,6 +10,7 @@ use embassy_time::{Duration, Timer};
 use esp_hal::{
     Blocking,
     clock::CpuClock,
+    flash::{Config as FlashConfig, Flash},
     ram,
     rng::Rng,
     timer::timg::TimerGroup,
@@ -23,10 +24,12 @@ use esp_radio::wifi::{
 use static_cell::StaticCell;
 
 mod control;
+mod storage;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
+static FLASH: StaticCell<Flash<'static, Blocking>> = StaticCell::new();
 
 #[inline(always)]
 fn idle_until_interrupt() {
@@ -133,42 +136,40 @@ async fn main(spawner: Spawner) -> ! {
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
-    println!("Runtime Wi-Fi credentials are entered over the USB serial console.");
-    println!("Input is not echoed by this firmware and credentials are never logged.");
-    let mut ssid_buffer = [0u8; 32];
-    let ssid_len = read_serial_line(&mut serial, "Wi-Fi SSID (maximum 32 bytes):", &mut ssid_buffer);
-    let ssid = str::from_utf8(&ssid_buffer[..ssid_len])
-        .unwrap_or_else(|_| panic!("SSID must be valid UTF-8"));
-
-    let mut password_buffer = [0u8; 63];
-    let password_len = read_serial_line(
-        &mut serial,
-        "Wi-Fi WPA2 password (8-63 bytes; input is not echoed):",
-        &mut password_buffer,
+    let flash = FLASH.init(
+        Flash::new(peripherals.FLASH, FlashConfig::default())
+            .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
     );
-    if !(8..=63).contains(&password_len) {
-        panic!("WPA2 password must contain 8 to 63 bytes");
+    let mut settings = match storage::load(flash) {
+        Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
+        Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
+        Err(_) => panic!("Could not read reserved configuration sector"),
+    };
+    if !settings.has_wifi() {
+        println!("Enter Wi-Fi credentials once; they will be saved on this device.");
+        let mut ssid_buffer = [0u8; 32];
+        let ssid_len = read_serial_line(&mut serial, "Wi-Fi SSID (maximum 32 bytes):", &mut ssid_buffer);
+        let mut password_buffer = [0u8; 63];
+        let password_len = read_serial_line(&mut serial, "Wi-Fi WPA2 password (8-63 bytes; input is not echoed):", &mut password_buffer);
+        if settings.set_wifi(&ssid_buffer[..ssid_len], &password_buffer[..password_len]).is_err() {
+            clear_buffer(&mut ssid_buffer);
+            clear_buffer(&mut password_buffer);
+            panic!("Invalid Wi-Fi credentials");
+        }
+        clear_buffer(&mut ssid_buffer);
+        clear_buffer(&mut password_buffer);
+        storage::save(flash, &settings).unwrap_or_else(|_| panic!("Could not save configuration to flash"));
+        println!("Configuration saved. Future boots reconnect automatically.");
+    } else {
+        println!("Using saved Wi-Fi configuration; no serial input required.");
     }
-    let password = str::from_utf8(&password_buffer[..password_len])
-        .unwrap_or_else(|_| panic!("Password must be valid UTF-8"));
-
     let station_config = WifiConfig::Station(
         StationConfig::default()
-            .with_ssid(
-                ssid.try_into()
-                    .unwrap_or_else(|_| panic!("Invalid Wi-Fi SSID")),
-            )
+            .with_ssid(settings.ssid_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi SSID is invalid")))
             .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
-                password
-                    .try_into()
-                    .unwrap_or_else(|_| panic!("Invalid WPA2 password")),
+                settings.password_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi password is invalid")),
             )),
     );
-
-    // Clear the temporary input buffers after the driver configuration has
-    // taken its own bounded copy. No credential is persisted to flash.
-    clear_buffer(&mut ssid_buffer);
-    clear_buffer(&mut password_buffer);
 
     // The RTOS scheduler must be running before esp-radio is initialized.
     let timg0 = TimerGroup::new(peripherals.TIMG0);
@@ -199,13 +200,14 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(net_task(runner).unwrap());
     spawner.spawn(connection_task(controller).unwrap());
     spawner.spawn(network_monitor(stack).unwrap());
-    spawner.spawn(control::server(stack).unwrap());
+    control::initialize_state(settings.power, settings.brightness, settings.scene);
+    spawner.spawn(control::server(stack, flash, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
     println!("Moon Lamp control server task started on TCP port 80.");
 
     println!("Station connection and DHCP tasks started.");
     println!("The monitor will report association, RSSI, DHCP address, gateway and DNS.");
-    println!("Credentials are held only in RAM for this boot; reboot to provision again.");
+    println!("Wi-Fi credentials and lamp settings are stored in the reserved configuration sector.");
 
     loop {
         core::future::pending::<()>().await;
