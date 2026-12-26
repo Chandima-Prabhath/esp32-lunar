@@ -15,6 +15,6 @@ esac
 output_dir="${BUILD_OUTPUT_DIR:-build}"
 mkdir -p "$output_dir"
 for ext in elf bin; do
-    tinygo build -target="$TINYGO_TARGET" -stack-size=16kb \
+    tinygo build -target="$TINYGO_TARGET" -tags=noslog -stack-size=16kb \
         -ldflags="-X main.version=$version" -o "$output_dir/app.$ext" .
 done

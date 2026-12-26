@@ -2,6 +2,7 @@ package main
 
 import (
 	"device/esp"
+	"esp32-wifi/app"
 	"errors"
 	"io"
 	"machine"
@@ -28,7 +29,7 @@ var version = "0"
 
 const (
 	checkEvery      = 5 * time.Minute
-	appPollInterval = 10 * time.Millisecond
+	appPollInterval = 100 * time.Millisecond
 )
 
 func main() {
@@ -38,6 +39,7 @@ func main() {
 	// Wait a moment for the serial monitor to connect
 	time.Sleep(2 * time.Second)
 	println("Firmware version", version)
+	println("CPU frequency:", machine.CPUFrequency(), "Hz")
 	resource.Report("boot start")
 	cfg, err := ota.LoadConfig()
 	// A new image on trial must not wait for a person: it restarts instead,
@@ -60,14 +62,16 @@ func main() {
 
 	println("Initializing Wi-Fi radio...")
 	link := netlink.Esplink{}
-	// This firmware makes one outbound TCP request at a time and never accepts
-	// inbound connections. MaxActiveTCPPorts is set by Esplink to one; these
-	// buffer settings apply to active dials as well as pooled listeners.
+	// Keep the network footprint bounded: one accepted control connection,
+	// one queue slot, and deliberately small per-connection buffers. OTA uses
+	// the same single TCP-port slot after the control listener is paused.
 	link.TCP = netlink.TCPConfig{
-		QueueSize: 2,
-		TxBufSize: 1024,
+		PoolSize:  1,
+		QueueSize: 1,
+		TxBufSize: 2048,
 		RxBufSize: 512,
 	}
+	link.Config = espradio.Config{Logging: espradio.LogLevelNone}
 	netdev.UseNetdev(&link)
 
 	// Split radio bring-up into observable stages. NetConnect normally does
@@ -104,40 +108,58 @@ func main() {
 	runtime.GC()
 	resource.Report("after Wi-Fi")
 
-	// The application runs on the foreground task. It must return promptly;
-	// the loop below calls it repeatedly without allocating another task stack.
+	// Initialize the local application before the first OTA check. The TCP
+	// listener is opened only after that first check because this stack has a
+	// single active TCP-port slot shared by listeners and outbound dials.
 	appInit()
 	resource.Report("after app init")
 
 	current, _ := strconv.ParseUint(version, 10, 32)
 	fetch := httpFetcher(cfg.URL)
-
-	// Check immediately on boot, then periodically. Application callbacks run
-	// between checks; an OTA check itself is synchronous and temporarily pauses
-	// appLoop while network and flash maintenance are in progress.
 	nextCheck := time.Now()
+	appStarted := false
 	for {
 		appLoop()
 
-		if !time.Now().Before(nextCheck) {
+		if !time.Now().Before(nextCheck) && (!appStarted || !app.Busy()) {
+			if appStarted {
+				// Close the listener and drain its one accepted connection before
+				// OTA uses the stack's only active TCP-port slot.
+				if err := app.Pause(); err != nil {
+					failure("Control server pause: " + err.Error())
+				}
+				runtime.GC()
+			}
+
 			wait := checkEvery
-			// The HTTP fetcher applies a deadline to each network operation.
 			println("OTA: checking release")
 			resource.Report("before OTA")
 			otaErr := ota.Check(fetch, uint32(current))
-			// Release temporary parser, hash, and failed-transfer state before
-			// returning to the application loop or retrying an OTA transaction.
 			runtime.GC()
 			resource.Report("after OTA")
 			if otaErr != nil {
 				println("ota:", otaErr.Error())
 				wait = 15 * time.Second
 			}
+
+			if appStarted {
+				if err := app.Resume(); err != nil {
+					failure("Control server resume: " + err.Error())
+				}
+			} else {
+				if addr, err := link.Addr(); err == nil {
+					println("Moon Lamp control: http://", addr.String())
+				}
+				if err := app.Start(link.StackGo()); err != nil {
+					failure("Control server: " + err.Error())
+				}
+				appStarted = true
+				resource.Report("after app server")
+			}
 			nextCheck = time.Now().Add(wait)
 		}
 
-		// Sleep yields to TinyGo's cooperative scheduler and bounds the
-		// application callback rate without creating another goroutine.
+		// Yield at 10 Hz rather than waking the application every 10 ms.
 		time.Sleep(appPollInterval)
 	}
 }

@@ -62,7 +62,23 @@ Do not use ESP-IDF `heap_caps_get_free_size` or related calls as a proxy for Tin
 
 ## Current guardrails
 
-- Keep the setup portal single-client and retain the 512-byte TCP RX/TX buffers until hardware tests prove smaller sizes are reliable with real phones and request fragmentation.
+- Keep the setup portal single-client and retain its 512-byte TCP RX/TX buffers until hardware tests prove smaller sizes are reliable with real phones and request fragmentation. The station control server has a separate 2,048-byte TX / 512-byte RX budget for its embedded UI response.
 - Keep DHCP DNS option behavior unchanged; the current DHCP server explicitly advertises the AP address as DNS for captive-portal redirection.
 - Do not disable Wi-Fi driver features, shrink the radio arena, or change RX ring sizing without measurements and regression tests.
 - Do not publish OTA or flash hardware as part of this optimization work unless explicitly requested.
+
+## Bounded Moon Lamp control application
+
+The development application serves a local control page over the already-connected station interface. It exposes power, brightness, and three logical lighting scenes (steady, breathing, pulse). The selected LED output remains simulated: the physical LED strip and driver are not finalized, and the board heartbeat LED is not treated as the product output.
+
+The HTTP server uses `github.com/soypat/lneto/http/httphi`, not `net/http`. Its router is configured once with one worker, a 768-byte request-header buffer, a 128-byte response-header reserve, and a 12-field header limit. Its exchange buffers and worker stack are allocated at startup; the router does not allocate a new request object or goroutine for each request. The TCP pool is limited to one accepted connection with a 1,536-byte TX buffer and 512-byte RX buffer. Requests have an eight-second deadline. Connections arriving while the single worker is occupied are refused rather than queued without bound.
+
+The application renderer runs on the foreground task at 10 Hz. The board heartbeat changes once per second. The local control server adds one accept goroutine and one fixed HTTP worker; there is no goroutine-per-connection behavior. The current Esplink stack has one active TCP-port slot shared by listeners and outbound dials. The first OTA check therefore runs before the listener is opened. For later checks, the listener is closed, accepted work is drained, and the listener is reopened after OTA. Resource reports are emitted after server startup and every 16 handled requests.
+
+## CPU clock and Wi-Fi power caveats
+
+The TinyGo `esp32-coreboard-v2` machine API currently documents CPU frequency as fixed; it exposes `machine.CPUFrequency()` for observation but no supported runtime frequency setter. The firmware logs the reported frequency and avoids direct clock-register changes. The foreground application cadence was reduced from 100 Hz to 10 Hz to avoid unnecessary wakeups, but this does not change the silicon clock frequency.
+
+The pinned `tinygo.org/x/espradio v0.6.0` implementation explicitly calls `esp_wifi_set_ps(WIFI_PS_NONE)` after Wi-Fi start. Its source explains that the Wi-Fi power-management callback path can crash under the current cooperative TinyGo environment. This means station modem-sleep is disabled by the driver today. Do not force-enable it as an application-level tweak: first repair and test the driver callback/OSI integration, then validate connection reliability, current draw, and temperature on hardware. CPU underclocking and Wi-Fi modem-sleep are separate controls; changing one does not substitute for the other.
+
+The application workload is intended to measure the combined cost of a realistic local control interface plus the existing Wi-Fi and OTA services. Heap counters alone are not electrical or thermal measurements. Record ambient temperature, board temperature, supply current, and workload when evaluating thermal changes.
