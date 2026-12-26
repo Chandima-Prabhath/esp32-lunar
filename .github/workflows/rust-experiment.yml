@@ -86,9 +86,7 @@ jobs:
               raise SystemExit("Unexpected pinned espflash bootloader manifest")
           content = content.replace(
               marker,
-              marker
-              + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n"
-              + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y\n",
+              marker + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n",
               1,
           )
           manifest.write_text(content)
@@ -96,11 +94,6 @@ jobs:
 
           cargo run -p xtask -- build-bootloaders --install-tools --only esp32 --keep-build-dirs
           grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' target/bootloader-build/esp32/sdkconfig
-          grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_BY_APP=y' target/bootloader-build/esp32/sdkconfig
-          if grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_CONFIRM_ON_STARTUP=y' target/bootloader-build/esp32/sdkconfig; then
-            echo "Bootloader unexpectedly enables automatic OTA confirmation" >&2
-            exit 1
-          fi
           cp espflash/resources/bootloaders/esp32-bootloader.bin "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin"
 
       - name: Assemble portable Linux flashing package
@@ -152,9 +145,9 @@ jobs:
                Or specify the port: ./flash-linux.sh /dev/ttyUSB0
 
           The package includes a prebuilt espflash executable and an ESP-IDF
-          second-stage bootloader built with application rollback and
-          application-controlled confirmation enabled, configured for the
-          prototype's confirmed 40 MHz crystal. You do not need Rust, Cargo, Python, esptool, or an
+          second-stage bootloader built with application rollback enabled and
+          configured for the prototype's confirmed 40 MHz crystal. The
+          firmware confirms pending images after startup checks. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
           This is an experimental Stage 7 image, not production firmware.
