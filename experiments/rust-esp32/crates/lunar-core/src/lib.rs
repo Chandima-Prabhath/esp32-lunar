@@ -6,6 +6,11 @@
 pub const CONFIG_RECORD_SIZE: usize = 128;
 const CONFIG_CRC_OFFSET: usize = 105;
 
+/// On-flash journal format shared by the portable core and flash adapter.
+pub const CONFIG_JOURNAL_SLOT_SIZE: usize = 0x1000;
+pub const CONFIG_JOURNAL_PAYLOAD_SIZE: usize = 8 + CONFIG_RECORD_SIZE;
+pub const CONFIG_JOURNAL_COMMIT_MARKER: u32 = 0x4C55_4E52; // "LUNR"
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum LampScene { Steady = 0, Breathing = 1, Pulse = 2 }
@@ -165,6 +170,37 @@ pub fn decode_config(record: &[u8; CONFIG_RECORD_SIZE]) -> Option<DeviceConfig> 
     Some(config)
 }
 
+/// Encode the journal payload. The commit marker is deliberately stored
+/// separately and must be programmed only after the payload is read back.
+pub fn encode_journal_payload(
+    config: &DeviceConfig,
+    generation: u32,
+    output: &mut [u8; CONFIG_JOURNAL_PAYLOAD_SIZE],
+) -> Result<(), ()> {
+    output.fill(0xff);
+    output[..4].copy_from_slice(&generation.to_le_bytes());
+    output[4..8].copy_from_slice(&(!generation).to_le_bytes());
+    let mut record = [0u8; CONFIG_RECORD_SIZE];
+    encode_config(config, &mut record)?;
+    output[8..].copy_from_slice(&record);
+    Ok(())
+}
+
+/// Accept only a fully committed, internally consistent journal slot.
+pub fn decode_journal_slot(
+    payload: &[u8; CONFIG_JOURNAL_PAYLOAD_SIZE],
+    commit_marker: u32,
+) -> Option<(u32, DeviceConfig)> {
+    let generation = u32::from_le_bytes(payload[..4].try_into().ok()?);
+    let inverse = u32::from_le_bytes(payload[4..8].try_into().ok()?);
+    if inverse != !generation || commit_marker != CONFIG_JOURNAL_COMMIT_MARKER {
+        return None;
+    }
+    let mut record = [0u8; CONFIG_RECORD_SIZE];
+    record.copy_from_slice(&payload[8..]);
+    decode_config(&record).map(|config| (generation, config))
+}
+
 /// Pure lamp rendering calculation; a platform output driver can consume this
 /// value without owning the scene semantics.
 pub fn rendered_brightness(state: LampState, now_ms: u64) -> u8 {
@@ -308,6 +344,43 @@ mod tests {
         assert!(sequence_is_newer(8, 7));
         assert!(!sequence_is_newer(7, 8));
         assert!(!sequence_is_newer(7, 7));
+    }
+
+    #[test]
+    fn journal_ignores_uncommitted_or_corrupt_new_slot() {
+        let old_config = sample_config();
+        let mut new_config = sample_config();
+        new_config.sync_lamp(true, 42, 1);
+
+        let mut old_payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
+        encode_journal_payload(&old_config, 10, &mut old_payload).unwrap();
+        assert_eq!(
+            decode_journal_slot(&old_payload, CONFIG_JOURNAL_COMMIT_MARKER),
+            Some((10, old_config))
+        );
+
+        // Simulate power loss after writing the new payload but before its
+        // final marker: the new slot is invisible and the old one survives.
+        let mut new_payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
+        encode_journal_payload(&new_config, 11, &mut new_payload).unwrap();
+        assert_eq!(decode_journal_slot(&new_payload, u32::MAX), None);
+        assert_eq!(
+            decode_journal_slot(&old_payload, CONFIG_JOURNAL_COMMIT_MARKER),
+            Some((10, old_config))
+        );
+
+        // Once the marker is programmed, the new slot becomes valid.
+        assert_eq!(
+            decode_journal_slot(&new_payload, CONFIG_JOURNAL_COMMIT_MARKER),
+            Some((11, new_config))
+        );
+
+        // Torn/corrupt payloads are rejected even if a marker was written.
+        new_payload[24] ^= 0x80;
+        assert_eq!(
+            decode_journal_slot(&new_payload, CONFIG_JOURNAL_COMMIT_MARKER),
+            None
+        );
     }
 
     #[test]

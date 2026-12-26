@@ -1,8 +1,9 @@
 //! ESP flash adapter for the portable configuration store.
 use esp_hal::{Blocking, flash::Flash};
 use lunar_core::{
-    ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, decode_config, encode_config,
-    sequence_is_newer,
+    ConfigStore, DeviceConfig, CONFIG_JOURNAL_COMMIT_MARKER,
+    CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_journal_slot,
+    encode_journal_payload, sequence_is_newer,
 };
 
 pub use lunar_core::DeviceConfig as Settings;
@@ -10,21 +11,17 @@ pub use lunar_core::DeviceConfig as Settings;
 /// Start of the dedicated lunar_cfg data partition in the selected board map.
 pub const CONFIG_OFFSET: u32 = crate::platform::board::CONFIG_PARTITION_OFFSET;
 const CONFIG_PARTITION_SIZE: u32 = 0x1_0000;
-const CONFIG_SLOT_SIZE: u32 = 0x1000;
+const CONFIG_SLOT_SIZE: u32 = CONFIG_JOURNAL_SLOT_SIZE as u32;
 const CONFIG_SLOT_A: u32 = CONFIG_OFFSET;
 const CONFIG_SLOT_B: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE;
 const LEGACY_CONFIG_OFFSET: u32 = 0xA000;
-
-// Each slot contains: generation, inverse generation, 128-byte record,
-// followed by a commit marker written only after the record is verified.
-const SLOT_DATA_WORDS: usize = 2 + CONFIG_RECORD_SIZE / 4;
-const SLOT_COMMIT_WORD: usize = SLOT_DATA_WORDS;
-const SLOT_COMMIT: u32 = 0x4C55_4E52; // "LUNR"
-const SLOT_BYTES: u32 = ((SLOT_COMMIT_WORD + 1) * 4) as u32;
+const JOURNAL_PAYLOAD_WORDS: usize = CONFIG_JOURNAL_PAYLOAD_SIZE / 4;
+const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
 
 const _: () = assert!(CONFIG_OFFSET % CONFIG_SLOT_SIZE == 0);
 const _: () = assert!(CONFIG_SLOT_SIZE * 2 <= CONFIG_PARTITION_SIZE);
-const _: () = assert!(SLOT_BYTES <= CONFIG_SLOT_SIZE);
+const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
+const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE + 4 <= CONFIG_SLOT_SIZE as usize);
 
 pub struct FlashConfigStore {
     flash: &'static mut Flash<'static, Blocking>,
@@ -37,20 +34,15 @@ impl FlashConfigStore {
 
     /// Read and validate a committed journal slot.
     fn read_slot(&mut self, offset: u32) -> Result<Option<(u32, DeviceConfig)>, ()> {
-        let mut words = [0u32; SLOT_COMMIT_WORD + 1];
+        let mut words = [0u32; JOURNAL_PAYLOAD_WORDS + 1];
         self.flash.read(offset, &mut words).map_err(|_| ())?;
 
-        let generation = words[0];
-        if words[1] != !generation || words[SLOT_COMMIT_WORD] != SLOT_COMMIT {
-            return Ok(None);
+        let mut payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
+        for (index, word) in words[..JOURNAL_PAYLOAD_WORDS].iter().enumerate() {
+            payload[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
 
-        let mut record = [0u8; CONFIG_RECORD_SIZE];
-        for (index, word) in words[2..SLOT_DATA_WORDS].iter().enumerate() {
-            record[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-        }
-
-        Ok(decode_config(&record).map(|config| (generation, config)))
+        Ok(decode_journal_slot(&payload, words[JOURNAL_COMMIT_WORD]))
     }
 
     /// Read the pre-journal record used by earlier experimental firmware.
@@ -105,9 +97,6 @@ impl ConfigStore for FlashConfigStore {
     }
 
     fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
-        let mut record = [0u8; CONFIG_RECORD_SIZE];
-        encode_config(config, &mut record)?;
-
         let current = self.newest_slot()?;
         let (generation, target) = match current {
             Some((generation, _, active)) => (
@@ -117,11 +106,11 @@ impl ConfigStore for FlashConfigStore {
             None => (1, CONFIG_SLOT_A),
         };
 
-        let mut words = [0xffff_ffffu32; SLOT_DATA_WORDS];
-        words[0] = generation;
-        words[1] = !generation;
-        for (index, chunk) in record.chunks_exact(4).enumerate() {
-            words[index + 2] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let mut payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
+        encode_journal_payload(config, generation, &mut payload)?;
+        let mut words = [0xffff_ffffu32; JOURNAL_PAYLOAD_WORDS];
+        for (index, chunk) in payload.chunks_exact(4).enumerate() {
+            words[index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         }
 
         // Erase only the inactive slot. The previously committed slot remains
@@ -136,7 +125,7 @@ impl ConfigStore for FlashConfigStore {
         }
 
         // Read back the complete payload before making it visible as committed.
-        let mut verify = [0u32; SLOT_DATA_WORDS];
+        let mut verify = [0u32; JOURNAL_PAYLOAD_WORDS];
         self.flash.read(target, &mut verify).map_err(|_| ())?;
         if verify != words {
             return Err(());
@@ -144,11 +133,11 @@ impl ConfigStore for FlashConfigStore {
 
         // A single aligned marker is the final write. A reset before this
         // succeeds leaves the previous slot as the newest valid record.
-        let marker = [SLOT_COMMIT];
+        let marker = [CONFIG_JOURNAL_COMMIT_MARKER];
         // SAFETY: marker is word-aligned, in the erased tail of this slot.
         unsafe {
             self.flash
-                .write(target + (SLOT_COMMIT_WORD as u32 * 4), &marker)
+                .write(target + (JOURNAL_COMMIT_WORD as u32 * 4), &marker)
                 .map_err(|_| ())?;
         }
 
