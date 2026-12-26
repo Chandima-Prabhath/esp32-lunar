@@ -4,6 +4,10 @@
 use esp_hal::main;
 use esp_println::println;
 
+// Emit the ESP-IDF-compatible application descriptor and link in the
+// bootloader support crate's memory/linker scripts.
+esp_bootloader_esp_idf::esp_app_desc!();
+
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
     println!("PANIC: {info}");
