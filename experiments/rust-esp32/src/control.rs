@@ -8,6 +8,7 @@ use esp_hal::{Blocking, flash::Flash};
 use crate::storage::{self, Settings};
 use embassy_time::{Duration, Timer};
 use heapless::String;
+use lunar_core::LampState;
 use esp_println::println;
 
 const POWER: u32 = 1;
@@ -24,7 +25,8 @@ static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 
 pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
-    let state = (if power { POWER } else { 0 }) | ((brightness.min(100) as u32) << BRIGHTNESS_SHIFT) | ((scene.min(2) as u32) << SCENE_SHIFT);
+    let model = LampState::new(power, brightness, scene);
+    let state = (if model.power { POWER } else { 0 }) | ((model.brightness as u32) << BRIGHTNESS_SHIFT) | ((model.scene as u32) << SCENE_SHIFT);
     STATE.store(state, Ordering::Relaxed);
     RENDERED.store(if power { brightness.min(100) as u32 } else { 0 }, Ordering::Relaxed);
 }

@@ -26,6 +26,16 @@ use static_cell::StaticCell;
 mod control;
 mod storage;
 
+#[cfg(all(feature = "chip-esp32", feature = "chip-esp32s3"))]
+compile_error!("select exactly one chip feature");
+#[cfg(not(any(feature = "chip-esp32", feature = "chip-esp32s3")))]
+compile_error!("select exactly one chip feature: chip-esp32 or chip-esp32s3");
+
+#[cfg(feature = "chip-esp32")]
+const TARGET_LABEL: &str = "ESP32";
+#[cfg(feature = "chip-esp32s3")]
+const TARGET_LABEL: &str = "ESP32-S3";
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
@@ -131,8 +141,8 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(size: 36 * 1024);
 
     println!("ESP32 Lunar Rust experiment");
-    println!("Target: classic ESP32, silicon revision >= 3.0");
-    println!("Stage 6: Wi-Fi, DHCP and local HTTP Moon Lamp control application");
+    println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
+    println!("Portability foundation: shared lamp domain model with target-specific HAL selection");
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 

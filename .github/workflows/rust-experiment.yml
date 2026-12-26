@@ -146,3 +146,94 @@ jobs:
           path: dist/lunar-rust-esp32/
           if-no-files-found: error
           retention-days: 30
+
+  portability-emulator:
+    name: Build and emulate ${{ matrix.chip }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - chip: esp32
+            feature: chip-esp32
+          - chip: esp32s3
+            feature: chip-esp32s3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Xtensa Rust toolchain for both chips
+        uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          default: true
+          ldproxy: true
+          buildtargets: esp32,esp32s3
+
+      - name: Run portable domain tests
+        if: matrix.chip == 'esp32'
+        working-directory: experiments/rust-esp32
+        run: cargo test -p lunar-core --target x86_64-unknown-linux-gnu
+
+      - name: Build firmware for selected chip
+        working-directory: experiments/rust-esp32
+        env:
+          CHIP_FEATURE: ${{ matrix.feature }}
+          CHIP_NAME: ${{ matrix.chip }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="target/$CHIP_NAME"
+          cargo build --release --target xtensa-esp32-none-elf --no-default-features --features "$CHIP_FEATURE"
+          xtensa-esp32-elf-size "$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+
+      - name: Install pinned image builder
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://github.com/esp-rs/espflash/releases/download/v4.6.0/espflash-x86_64-unknown-linux-gnu.zip \
+            --output "$RUNNER_TEMP/espflash.zip"
+          echo "c4fcfa32ddc3155608f003a230e6f3c184eff9641ec9cfa8eb54f1b515d403e7  $RUNNER_TEMP/espflash.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          unzip -j "$RUNNER_TEMP/espflash.zip" espflash -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/espflash"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Create merged flash image for emulator
+        working-directory: experiments/rust-esp32
+        env:
+          CHIP_NAME: ${{ matrix.chip }}
+        run: |
+          set -euo pipefail
+          ELF="target/$CHIP_NAME/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+          espflash save-image --chip "$CHIP_NAME" --merge "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
+
+      - name: Install pinned Espressif emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh \
+            | sh -s -- --version 1.6.0 --bin-dir "$RUNNER_TEMP/bin" --quiet
+          "$RUNNER_TEMP/bin/esp-emu" --version
+
+      - name: Boot firmware in emulator
+        working-directory: experiments/rust-esp32
+        env:
+          CHIP_NAME: ${{ matrix.chip }}
+        run: |
+          set -euo pipefail
+          IMAGE="target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
+          LOG="target/$CHIP_NAME/emulator.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip "$CHIP_NAME" --firmware "$IMAGE" \
+            --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$LOG"
+          grep -F "No valid saved configuration" "$LOG"
+
+      - name: Upload emulator evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-${{ matrix.chip }}-emulator-${{ github.sha }}
+          path: |
+            experiments/rust-esp32/target/${{ matrix.chip }}/lunar-${{ matrix.chip }}-merged.bin
+            experiments/rust-esp32/target/${{ matrix.chip }}/emulator.log
+          if-no-files-found: error
+          retention-days: 14

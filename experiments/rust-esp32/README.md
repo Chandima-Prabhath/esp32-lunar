@@ -1,7 +1,8 @@
 # ESP32 Lunar — Rust experiment
 
-This isolated experiment evaluates a `no_std` Rust firmware path on the
-existing classic ESP32 prototype. It does not replace the TinyGo firmware,
+This isolated experiment evaluates a `no_std` Rust firmware path. The current
+classic ESP32 prototype remains the hardware reference; ESP32-S3 is now an
+additional compile-and-emulator target, not yet a selected physical board. It does not replace the TinyGo firmware,
 change the production bootloader, publish OTA images, or alter `dev`/`main`.
 
 ## Why this experiment exists
@@ -58,14 +59,17 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    TinyGo firmware: power, 0–100% brightness, steady/breathing/pulse scenes,
    state JSON, and a browser UI. Use one TCP socket and fixed buffers; output is
    simulated until the product LED driver is finalized.
-7. **Customer provisioning:** replace the temporary serial prompt with a
+7. **Portability foundation:** build the classic ESP32 and ESP32-S3 with explicit
+   chip features; run shared domain tests on the host and boot both merged images
+   in Espressif's emulator. Extract hardware services behind platform interfaces.
+8. **Customer provisioning:** replace the temporary serial prompt with a
    protected captive portal. Credentials must remain runtime data, never build
    secrets or strings embedded in public firmware.
-8. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
+9. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
    controlled failure tests with allocator high-water and stack measurements.
-9. **Architecture comparison:** compare equivalent TinyGo and Rust features,
+10. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-10. **OTA evaluation:** only after the Rust app is stable, design compatibility
+11. **OTA evaluation:** only after the Rust app is stable, design compatibility
    with the existing A/B bootloader. No OTA integration or release publishing
    is part of this experiment.
 
@@ -139,3 +143,53 @@ credentials at runtime over UART, connects to Wi-Fi, obtains DHCP configuration,
 and serves a local browser-based Moon Lamp control interface. Power, brightness,
 and steady/breathing/pulse scenes are implemented with a simulated output; no
 LED GPIO or electrical interface is assumed. OTA is not implemented. Credentials and lamp settings are persisted in the reserved configuration sector; subsequent boots reconnect without prompting. The development prototype stores credentials in plain flash (no encryption). The record is versioned and CRC-checked. A power interruption during its single-sector rewrite can require first-time setup again. Do not use the existing TinyGo/OTA scripts with this image.
+
+
+## Multi-chip portability foundation
+
+The firmware now has an explicit chip-selection feature. The same application
+source is built separately for the classic ESP32 and ESP32-S3:
+
+```sh
+cargo build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32
+cargo build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32s3
+```
+
+Both chips use the Xtensa target triple, but their HAL, radio, allocator,
+RTOS and bootloader crates must all be compiled with the matching chip feature.
+The build rejects selecting both chips or selecting neither. ESP32-S3 is
+currently a compile/emulator target; no physical S3 board profile or pin
+mapping has been approved.
+
+### Portable application core
+
+`crates/lunar-core` is a `no_std`, host-testable library with no ESP-HAL,
+radio, flash or GPIO dependencies. It currently owns the lamp domain model
+and the first firmware/device compatibility checks. The firmware's control
+and storage adapters use this model instead of duplicating normalization rules.
+
+This is the beginning of the hardware boundary, not the final abstraction.
+The next refactor will move networking, persistence, time, identity and output
+behind explicit platform interfaces, then place chip-specific implementations
+under separate platform modules. Board pin assignments and flash geometry
+must come from selected board profiles, never from product logic.
+
+### Emulator CI
+
+GitHub Actions builds both chip variants, creates merged ESP-IDF-format flash
+images with pinned `espflash` 4.6.0, and boots each image in Espressif
+`esp-emu` 1.6.0. The smoke test checks that the real ROM/bootloader path
+reaches the firmware's first-boot configuration stage. It does not inject or
+store customer Wi-Fi credentials.
+
+The emulator supports classic ESP32 and ESP32-S3, including UART, GPIO,
+timers, flash and 2.4 GHz Wi-Fi. It is suitable for CPU/boot, peripheral and
+software integration checks, but emulator success does not replace physical
+validation of RF performance, power, thermal behaviour, board wiring or
+flash endurance. Wi-Fi association and HTTP end-to-end tests will be added
+after the platform networking boundary is extracted.
+
+Board metadata is maintained under `boards/profiles/`. The ESP32 prototype
+profile records only confirmed facts. The ESP32-S3 profile is explicitly
+emulator-only until an actual module/board and its flash/pin configuration
+are selected.

@@ -1,5 +1,6 @@
 //! Persistent Wi-Fi credentials and lamp settings in the board-profile CONFIG sector.
 use esp_hal::{Blocking, flash::Flash};
+use lunar_core::LampState;
 pub const CONFIG_OFFSET:u32=0xA000;
 const CONFIG_END:u32=0xB000;
 const N:usize=128;
@@ -10,7 +11,7 @@ impl Settings{
  pub const fn defaults()->Self{Self{ssid:[0;32],ssid_len:0,password:[0;63],password_len:0,power:true,brightness:65,scene:0}}
  pub fn has_wifi(&self)->bool{self.ssid_len>0&&self.password_len>=8}
  pub fn set_wifi(&mut self,s:&[u8],p:&[u8])->Result<(),()>{if s.is_empty()||s.len()>32||!(8..=63).contains(&p.len())||core::str::from_utf8(s).is_err()||core::str::from_utf8(p).is_err(){return Err(())}self.ssid=[0;32];self.password=[0;63];self.ssid[..s.len()].copy_from_slice(s);self.password[..p.len()].copy_from_slice(p);self.ssid_len=s.len() as u8;self.password_len=p.len() as u8;Ok(())}
- pub fn sync_lamp(&mut self,p:bool,b:u8,s:u8){self.power=p;self.brightness=b.min(100);self.scene=if s<=2{s}else{0}}
+ pub fn sync_lamp(&mut self,p:bool,b:u8,s:u8){let state=LampState::new(p,b,s);self.power=state.power;self.brightness=state.brightness;self.scene=state.scene as u8;}
  pub fn ssid_str(&self)->&str{core::str::from_utf8(&self.ssid[..self.ssid_len as usize]).unwrap_or("")}
  pub fn password_str(&self)->&str{core::str::from_utf8(&self.password[..self.password_len as usize]).unwrap_or("")}
 }
