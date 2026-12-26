@@ -20,8 +20,12 @@ scheduling.
 ## Technology choices
 
 - `esp-hal = 1.3.0` for the bare-metal hardware layer.
+- `esp-radio = 0.18.0` for classic ESP32 Wi-Fi.
+- `esp-rtos = 0.2.0` for the preemptive scheduler and Embassy executor.
+- `esp-alloc = 0.9.0` for explicitly bounded heap regions and high-water
+  instrumentation.
 - Espressif's Xtensa Rust toolchain for `xtensa-esp32-none-elf`.
-- `esp-println = 0.19.0` for initial UART diagnostics; temporary for bring-up.
+- `esp-println = 0.19.0` for UART diagnostics; temporary for bring-up.
 - `esp-bootloader-esp-idf = 0.7.0` for the ESP-IDF-compatible app descriptor
   and linker/bootloader integration.
 - Nightly Cargo `build-std` compiles `core` for Xtensa in CI.
@@ -36,26 +40,38 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
 2. **Low-power baseline:** explicitly configure 80 MHz and use interrupt-driven
    idle instead of a permanent busy-spin. This is a baseline, not yet a
    validated Wi-Fi operating frequency.
-3. **Radio bring-up:** pin compatible `esp-radio` and `esp-rtos` versions,
-   connect to a station, and measure radio/allocator baseline.
-4. **Control application:** bounded HTTP server, fixed-size request/response
+3. **Radio bring-up:** initialize the Wi-Fi driver only after starting its
+   required RTOS scheduler; report bounded heap usage; scan at most 16 nearby
+   access points. This stage deliberately does not associate with a network.
+4. **Secure station provisioning:** introduce a runtime credential path so
+   customer SSIDs/passwords are not compiled into, or published alongside,
+   public firmware images. Then connect in station mode and validate DHCP.
+5. **Control application:** bounded HTTP server, fixed-size request/response
    buffers, Moon Lamp state model, and simulated output. Do not assume an LED
    GPIO or driver until product hardware is finalized.
-5. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
+6. **Soak and memory tests:** repeated requests, idle soak, reconnects, and
    controlled failure tests with allocator high-water and stack measurements.
-6. **Architecture comparison:** compare equivalent TinyGo and Rust features,
+7. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-7. **OTA evaluation:** only after the Rust app is stable, design compatibility
+8. **OTA evaluation:** only after the Rust app is stable, design compatibility
    with the existing A/B bootloader. No OTA integration or release publishing
    is part of this experiment.
 
 ## Resource rules
 
+- Wi-Fi requires a dynamic allocator and a preemptive scheduler; both are
+  initialized before the radio driver.
+- The allocator is split into bounded 64 KiB reclaimed-RAM and 36 KiB
+  additional regions. Heap current usage, free capacity, and high-water usage
+  are printed before and after radio initialization and scanning.
+- The access-point scan is capped at 16 results and its result vector is
+  released before the final heap report.
+- The upstream esp-radio 0.18 documentation reports approximately 47–57 KiB
+  heap use for station mode with its default controller settings; actual usage
+  on this board will be measured rather than assumed.
 - Prefer static or caller-owned fixed-size buffers for protocol data.
 - Every queue, connection pool, task stack, and request size must be bounded.
 - Avoid unbounded task spawning and per-request heap allocation.
-- Do not use a global allocator until radio integration requires one; when
-  required, size and instrument it explicitly.
 - Measure CPU frequency, current draw, and temperature under equivalent loads;
   do not assume CPU frequency alone explains radio-related heating.
 - Do not trade correctness or protocol safety for smaller binaries.
@@ -94,6 +110,8 @@ downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
-This is an experimental Stage 1 image for the classic ESP32 only. It does not
-include Wi-Fi, the web control application, OTA, or LED control. Do not use
-the existing TinyGo/OTA scripts with this image.
+This is an experimental Stage 2 image for the classic ESP32. It initializes
+the Wi-Fi radio and performs a bounded scan, but does not connect to an AP,
+provide IP networking, run the web control application, perform OTA, or
+control LEDs. No customer Wi-Fi credentials are included. Do not use the
+existing TinyGo/OTA scripts with this image.
