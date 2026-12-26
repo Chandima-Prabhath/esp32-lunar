@@ -4,4 +4,5 @@ status = "hardware-confirmed"
 minimum_silicon_revision = 3
 flash_bytes = 4194304
 crystal_hz = 40000000
+console = "uart1-rx-gpio3"
 notes = "Existing classic ESP32 prototype. Flash size and crystal were confirmed during bring-up. GPIO assignments remain outside this chip-level profile."

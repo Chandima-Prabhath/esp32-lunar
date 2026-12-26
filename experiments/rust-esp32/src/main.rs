@@ -8,7 +8,6 @@ use embassy_executor::Spawner;
 use lunar_core::ConfigStore;
 use esp_hal::{
     Blocking,
-    clock::CpuClock,
     flash::{Config as FlashConfig, Flash},
     ram,
     uart::{Config as UartConfig, Uart},
@@ -119,15 +118,14 @@ fn read_serial_line(
 
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
-    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::_80MHz);
+    let config = platform::board::hal_config();
     let peripherals = esp_hal::init(config);
 
-    // Keep UART0 exclusively for esp-println diagnostics. Route the
-    // USB-UART RX signal (GPIO3) to UART1 through the GPIO matrix so the
-    // credential-input driver cannot reconfigure the logging peripheral.
-    let mut serial = Uart::new(peripherals.UART1, UartConfig::default())
-        .unwrap_or_else(|error| panic!("UART1 initialization failed: {error:?}"))
-        .with_rx(peripherals.GPIO3);
+    // Console routing is a board-profile decision, not a chip-family default.
+    #[cfg(feature = "chip-esp32")]
+    let mut serial = platform::board::configure_console(peripherals.UART1, peripherals.GPIO3);
+    #[cfg(feature = "chip-esp32s3")]
+    let mut serial = platform::board::configure_console(peripherals.UART1);
 
     // Wi-Fi's driver and scheduler require dynamic memory. Reclaim the
     // dedicated uninitialized RAM region and add a second bounded heap.
@@ -136,6 +134,7 @@ async fn main(spawner: Spawner) -> ! {
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
+    println!("Board profile: {}", platform::board::PROFILE_ID);
     println!("Portability foundation: portable core with chip-specific platform adapters");
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
