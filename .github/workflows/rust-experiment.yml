@@ -46,6 +46,41 @@ jobs:
         working-directory: experiments/rust-esp32
         run: xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
 
+      - name: Check out pinned espflash bootloader builder
+        uses: actions/checkout@v4
+        with:
+          repository: esp-rs/espflash
+          ref: c1fb39939c1b5880b2aec7f43063f19689d5b00a
+          path: espflash-bootloader-builder
+
+      - name: Build rollback-enabled ESP-IDF second-stage bootloader
+        working-directory: espflash-bootloader-builder
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # The pinned espflash builder generates its bootloader from ESP-IDF
+          # release/v6.1. Enable app rollback explicitly; IDF defaults it off.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path("espflash/resources/bootloaders/manifest.yaml")
+          content = manifest.read_text()
+          marker = "    - '# CONFIG_BOOTLOADER_COMPILE_TIME_DATE is not set'\n"
+          if content.count(marker) != 1:
+              raise SystemExit("Unexpected pinned espflash bootloader manifest")
+          content = content.replace(
+              marker,
+              marker + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n",
+              1,
+          )
+          manifest.write_text(content)
+          PY
+
+          cargo run -p xtask -- build-bootloaders --install-tools --only esp32 --keep-build-dirs
+          grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' target/bootloader-build/esp32/sdkconfig
+          cp espflash/resources/bootloaders/esp32-bootloader.bin "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin"
+
       - name: Assemble portable Linux flashing package
         shell: bash
         run: |
@@ -58,12 +93,8 @@ jobs:
           cp experiments/rust-esp32/flash-linux.sh "$package/flash-linux.sh"
           chmod +x "$package/flash-linux.sh"
 
-          # Pin the ESP-IDF-compatible second-stage bootloader to espflash v4.6.0.
-          # The prototype's crystal is confirmed as 40 MHz; do not rely on
-          # espflash's occasionally inaccurate runtime crystal auto-detection.
-          curl --fail --location --retry 3 \
-            https://raw.githubusercontent.com/esp-rs/espflash/c1fb39939c1b5880b2aec7f43063f19689d5b00a/espflash/resources/bootloaders/esp32-bootloader.bin \
-            --output "$package/bootloader.bin"
+          # Use the CI-built ESP-IDF bootloader with app rollback enabled.
+          cp "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" "$package/bootloader.bin"
           cat > "$package/espflash.toml" <<'EOF'
           [idf]
           bootloader = "bootloader.bin"

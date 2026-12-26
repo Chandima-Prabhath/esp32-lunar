@@ -10,8 +10,8 @@ resolver = "3"
 
 [features]
 default = ["chip-esp32"]
-chip-esp32 = ["esp-hal/esp32", "esp-println/esp32", "esp-bootloader-esp-idf/esp32", "esp-alloc/esp32", "esp-radio/esp32", "esp-rtos/esp32"]
-chip-esp32s3 = ["esp-hal/esp32s3", "esp-println/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-alloc/esp32s3", "esp-radio/esp32s3", "esp-rtos/esp32s3"]
+chip-esp32 = ["esp-hal/esp32", "esp-println/esp32", "esp-bootloader-esp-idf/esp32", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32", "esp-radio/esp32", "esp-rtos/esp32"]
+chip-esp32s3 = ["esp-hal/esp32s3", "esp-println/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32s3", "esp-radio/esp32s3", "esp-rtos/esp32s3"]
 
 [dependencies]
 lunar-core = { path = "crates/lunar-core" }

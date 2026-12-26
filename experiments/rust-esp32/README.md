@@ -71,9 +71,14 @@ revision 3.0 for the classic ESP32. Its crystal has been confirmed as 40 MHz.
    controlled failure tests with allocator high-water and stack measurements.
 10. **Architecture comparison:** compare equivalent TinyGo and Rust features,
    RAM use, flash size, thermal behavior, connection stability, and maintenance.
-11. **OTA evaluation:** only after the Rust app is stable, design compatibility
-   with the existing A/B bootloader. No OTA integration or release publishing
-   is part of this experiment.
+11. **OTA evaluation:** the classic ESP32 package now builds its ESP-IDF
+    second-stage bootloader from source with application rollback enabled. The
+    Rust `esp-bootloader-esp-idf` dependency exposes OTA slot and image-state
+    APIs behind its `unstable-hal` feature. OTA download/activation is still
+    not implemented: before enabling it, test factory-to-OTA0 recovery and
+    OTA0/OTA1 rollback in the emulator, then add application-controlled
+    confirmation only after configuration, scheduler, and network health checks.
+    eFuse anti-rollback remains disabled.
 
 ## Resource and security rules
 
@@ -117,8 +122,11 @@ curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/exper
 ```
 
 The installer finds the latest successful CI build, downloads the firmware,
-a pinned ESP-IDF second-stage bootloader configured for the prototype's
-confirmed 40 MHz crystal, and the prebuilt flasher. It verifies package
+a CI-built ESP-IDF 6.1 second-stage bootloader configured for the prototype's
+confirmed 40 MHz crystal with application rollback explicitly enabled, and the
+prebuilt flasher. The bootloader is generated from the pinned espflash builder
+revision; CI verifies the generated sdkconfig contains
+`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` before packaging it. It verifies package
 checksums, flashes the board, and opens the interactive serial monitor. The
 monitor receives keyboard input through `/dev/tty`, even though the installer
 itself is piped into Bash. After boot, enter the SSID and WPA2 password when
@@ -136,7 +144,7 @@ need to be configured for the user's account.
 ## Build package
 
 CI also uploads a 30-day Actions artifact for convenient authenticated
-downloads. It contains the ELF, 40 MHz bootloader, espflash configuration,
+downloads. It contains the ELF, rollback-enabled 40 MHz bootloader, espflash configuration,
 prebuilt `tools/espflash`, `flash-linux.sh`, checksums, and a short README.
 The one-command installer does not depend on that artifact.
 
