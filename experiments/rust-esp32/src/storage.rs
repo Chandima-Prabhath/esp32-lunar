@@ -1,9 +1,9 @@
 //! ESP flash adapter for the portable configuration store.
 use esp_hal::{Blocking, flash::Flash};
 use lunar_core::{
-    ConfigStore, DeviceConfig, CONFIG_JOURNAL_COMMIT_MARKER,
-    CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_journal_slot,
-    encode_journal_payload, sequence_is_newer,
+    ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, CONFIG_JOURNAL_COMMIT_MARKER,
+    CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_config,
+    decode_journal_slot, encode_journal_payload, sequence_is_newer,
 };
 
 pub use lunar_core::DeviceConfig as Settings;
