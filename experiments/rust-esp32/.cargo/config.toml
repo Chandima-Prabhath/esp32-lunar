@@ -6,6 +6,6 @@ target = "xtensa-esp32-none-elf"
 
 [target.xtensa-esp32-none-elf]
 rustflags = [
-  "-C", "link-arg=-Wl,-Tlinkall.x",
-  "-C", "link-arg=-nostartfiles",
+  "-C", "linker=rust-lld",
+  "-C", "link-arg=-Tlinkall.x",
 ]
