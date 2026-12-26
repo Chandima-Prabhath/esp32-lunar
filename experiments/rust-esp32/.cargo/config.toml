@@ -1,10 +1,16 @@
 [unstable]
 build-std = ["core", "alloc"]
 
-[build]
-target = "xtensa-esp32-none-elf"
+# Chip-specific target triples are selected explicitly by CI and local builds.
+# Do not set a global default target: host-side lunar-core tests must remain native.
 
 [target.xtensa-esp32-none-elf]
+rustflags = [
+  "-C", "linker=rust-lld",
+  "-C", "link-arg=-Tlinkall.x",
+]
+
+[target.xtensa-esp32s3-none-elf]
 rustflags = [
   "-C", "linker=rust-lld",
   "-C", "link-arg=-Tlinkall.x",

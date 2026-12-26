@@ -156,8 +156,10 @@ jobs:
         include:
           - chip: esp32
             feature: chip-esp32
+            target: xtensa-esp32-none-elf
           - chip: esp32s3
             feature: chip-esp32s3
+            target: xtensa-esp32s3-none-elf
     steps:
       - uses: actions/checkout@v4
 
@@ -180,11 +182,12 @@ jobs:
         env:
           CHIP_FEATURE: ${{ matrix.feature }}
           CHIP_NAME: ${{ matrix.chip }}
+          TARGET_TRIPLE: ${{ matrix.target }}
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="target/$CHIP_NAME"
-          cargo build --release --target xtensa-esp32-none-elf --no-default-features --features "$CHIP_FEATURE"
-          xtensa-esp32-elf-size "$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+          cargo build --release --target "$TARGET_TRIPLE" --no-default-features --features "$CHIP_FEATURE"
+          "xtensa-$CHIP_NAME-elf-size" "$CARGO_TARGET_DIR/$TARGET_TRIPLE/release/lunar-rust-esp32"
 
       - name: Install pinned image builder
         shell: bash
@@ -203,9 +206,10 @@ jobs:
         working-directory: experiments/rust-esp32
         env:
           CHIP_NAME: ${{ matrix.chip }}
+          TARGET_TRIPLE: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          ELF="target/$CHIP_NAME/xtensa-esp32-none-elf/release/lunar-rust-esp32"
+          ELF="target/$CHIP_NAME/$TARGET_TRIPLE/release/lunar-rust-esp32"
           espflash save-image --chip "$CHIP_NAME" --merge "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
 
       - name: Install pinned Espressif emulator

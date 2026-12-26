@@ -152,11 +152,12 @@ source is built separately for the classic ESP32 and ESP32-S3:
 
 ```sh
 cargo build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32
-cargo build --release --target xtensa-esp32-none-elf --no-default-features --features chip-esp32s3
+cargo build --release --target xtensa-esp32s3-none-elf --no-default-features --features chip-esp32s3
 ```
 
-Both chips use the Xtensa target triple, but their HAL, radio, allocator,
-RTOS and bootloader crates must all be compiled with the matching chip feature.
+Both chips use the Xtensa architecture, but they have distinct Rust target
+triples as well as distinct HAL, radio, allocator, RTOS and bootloader chip
+features. The build matrix selects both explicitly.
 The build rejects selecting both chips or selecting neither. ESP32-S3 is
 currently a compile/emulator target; no physical S3 board profile or pin
 mapping has been approved.
