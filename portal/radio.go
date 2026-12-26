@@ -16,6 +16,7 @@ import (
 	"tinygo.org/x/espradio"
 	"tinygo.org/x/espradio/netlink"
 
+	"esp32-wifi/internal/resource"
 	"esp32-wifi/ota"
 )
 
@@ -36,13 +37,13 @@ func Run(current ota.Config, timeout time.Duration) error {
 		StaticAddr:   addr,
 		MaxUDPPorts:  2,
 		MaxTCPPorts:  1,
-		PassivePeers: 4,
+		PassivePeers: 2, // One setup client; keep the learned-peer table deliberately small.
 	})
 	if err != nil {
 		return err
 	}
 
-	portalHeap("after AP connect")
+	resource.Report("after AP connect")
 	dhcp := new(dhcpv4.Server)
 	err = dhcp.Configure(dhcpv4.ServerConfig{
 		ServerAddr: addr.As4(),
@@ -57,7 +58,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 		return err
 	}
 
-	portalHeap("after DHCP")
+	resource.Report("after DHCP")
 	stack := link.StackGo()
 	udp, err := stack.SocketNetip(context.Background(), "udp4", xnet.AF_INET, xnet.SOCK_DGRAM,
 		netip.AddrPortFrom(addr, 53), netip.AddrPort{})
@@ -68,7 +69,7 @@ func Run(current ota.Config, timeout time.Duration) error {
 	if !ok {
 		return errors.New("no UDP socket")
 	}
-	portalHeap("after DNS socket")
+	resource.Report("after DNS socket")
 	go func() {
 		var query [512]byte
 		var reply [512]byte
@@ -94,12 +95,12 @@ func Run(current ota.Config, timeout time.Duration) error {
 		return errors.New("no TCP listener")
 	}
 
-	portalHeap("after TCP listener")
+	resource.Report("after TCP listener")
 	println("setup: join Wi-Fi", APName, "password", APPassword)
 	println("setup: then open http://" + Addr)
 
 	saved := make(chan struct{}, 1)
-	portalHeap("before accept task")
+	resource.Report("before accept task")
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -108,23 +109,23 @@ func Run(current ota.Config, timeout time.Duration) error {
 				continue
 			}
 			conn.SetDeadline(time.Now().Add(8 * time.Second))
-			portalHeap("before HTTP request")
+			resource.Report("before HTTP request")
 			if Serve(conn, current, ota.SaveConfig) {
 				saved <- struct{}{}
 			}
 			conn.Close()
 			runtime.GC()
-			portalHeap("after HTTP request")
+			resource.Report("after HTTP request")
 		}
 	}()
-	portalHeap("after accept task")
+	resource.Report("after accept task")
 
 	var expired <-chan time.Time
 	if timeout > 0 {
 		expired = time.After(timeout)
 	}
 	runtime.GC()
-	portalHeap("portal ready")
+	resource.Report("portal ready")
 	select {
 	case <-saved:
 		time.Sleep(2 * time.Second)
@@ -133,8 +134,3 @@ func Run(current ota.Config, timeout time.Duration) error {
 	return nil
 }
 
-func portalHeap(stage string) {
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	println("PORTAL HEAP", stage, "alloc", stats.Alloc, "sys", stats.HeapSys, "objects", stats.HeapObjects)
-}

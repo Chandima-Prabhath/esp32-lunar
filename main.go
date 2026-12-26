@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"esp32-wifi/internal/resource"
 	"esp32-wifi/ota"
 	"esp32-wifi/portal"
 
@@ -93,11 +94,12 @@ func main() {
 	// DHCP and stack setup create short-lived objects. Reclaim them once at
 	// this lifecycle boundary, before the OTA transport is initialized.
 	runtime.GC()
-	heapReport("after Wi-Fi")
+	resource.Report("after Wi-Fi")
 
 	// The application runs on the foreground task. It must return promptly;
 	// the loop below calls it repeatedly without allocating another task stack.
 	appInit()
+	resource.Report("after app init")
 
 	current, _ := strconv.ParseUint(version, 10, 32)
 	fetch := httpFetcher(cfg.URL)
@@ -113,12 +115,12 @@ func main() {
 			wait := checkEvery
 			// The HTTP fetcher applies a deadline to each network operation.
 			println("OTA: checking release")
-			heapReport("before OTA")
+			resource.Report("before OTA")
 			otaErr := ota.Check(fetch, uint32(current))
 			// Release temporary parser, hash, and failed-transfer state before
 			// returning to the application loop or retrying an OTA transaction.
 			runtime.GC()
-			heapReport("after OTA")
+			resource.Report("after OTA")
 			if otaErr != nil {
 				println("ota:", otaErr.Error())
 				wait = 15 * time.Second
@@ -156,13 +158,6 @@ func buttonPressed() bool {
 		}
 	}
 	return false
-}
-
-// Keep one compact heap snapshot at each major OTA lifecycle boundary.
-func heapReport(stage string) {
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	println("HEAP", stage, "alloc", stats.Alloc, "sys", stats.HeapSys, "objects", stats.HeapObjects)
 }
 
 // An RTC register keeps its value across a software restart.
