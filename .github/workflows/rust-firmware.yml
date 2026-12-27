@@ -117,7 +117,7 @@ jobs:
           import re, sys
           from pathlib import Path
           source = Path(sys.argv[1]).read_text()
-          match = re.search(r"pub const RELEASE_PUBLIC_KEY: \\[u8; 32\\] = \\[(.*?)\\];", source, re.S)
+          match = re.search(r"pub const RELEASE_PUBLIC_KEY: \[u8; 32\] = \[(.*?)\];", source, re.S)
           if not match:
               raise SystemExit("Public key constant was not replaced")
           values = re.findall(r"0x[0-9a-fA-F]{2}", match.group(1))
