@@ -131,6 +131,19 @@ jobs:
         working-directory: firmware/rust
         run: cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf
 
+      - name: Verify physical eFuse provisioning is fail-closed
+        working-directory: firmware/rust
+        run: |
+          set -euo pipefail
+          if cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,physical-efuse-provisioning; then
+            echo "ERROR: physical eFuse provisioning unexpectedly compiled" >&2
+            exit 1
+          fi
+          ! LUNAR_CONFIRM_PHYSICAL_EFUSE_BURNS=I_UNDERSTAND_IRREVERSIBLE_ESP32_EFUSE_BURNS \
+            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,physical-efuse-provisioning
+
       - name: Report classic ESP32 ELF size
         working-directory: firmware/rust
         run: xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
@@ -264,6 +277,25 @@ jobs:
             --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
           grep -F "No valid saved configuration" "$log"
 
+      - name: Build and boot software-only eFuse security-version model
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,efuse-emulator-model \
+            --target-dir target/efuse-emulator-model
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/efuse-emulator-model/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/efuse-emulator-model-merged.bin
+          log="target/efuse-emulator.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/efuse-emulator-model-merged.bin \
+            --timeout 30s --exit-on "EFUSE_EMULATOR_MODEL: PASS" 2>&1 | tee "$log"
+          grep -F "EFUSE_EMULATOR_MODEL: PASS" "$log"
+          grep -F "software-only; no hardware eFuse access" "$log"
+
       - name: Build factory and OTA candidate images
         working-directory: firmware/rust
         shell: bash
@@ -374,6 +406,7 @@ jobs:
           name: rust-esp32-validation-${{ github.sha }}
           path: |
             firmware/rust/target/esp32-emulator.log
+            firmware/rust/target/efuse-emulator.log
             firmware/rust/target/esp32s3/emulator.log
             ${{ runner.temp }}/ota-rollback-first-boot.log
             ${{ runner.temp }}/ota-rollback-second-boot.log

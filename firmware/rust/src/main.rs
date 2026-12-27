@@ -147,6 +147,21 @@ async fn main(spawner: Spawner) -> ! {
     println!("OTA_ROLLBACK_TEST: CANDIDATE");
     println!("Board profile: {}", platform::board::PROFILE_ID);
     println!("Portability foundation: portable core with chip-specific platform adapters");
+    println!("eFuse policy: physical irreversible burns are DISABLED by default");
+    #[cfg(feature = "efuse-emulator-model")]
+    {
+        use lunar_core::security::EfuseSecureVersionModel;
+        let mut model = EfuseSecureVersionModel::new();
+        model.advance_to(2).unwrap_or_else(|_| panic!("eFuse emulator model could not advance"));
+        if model.allows_image(1) || !model.allows_image(2) {
+            panic!("eFuse emulator model failed downgrade policy check");
+        }
+        model.advance_to(3).unwrap_or_else(|_| panic!("eFuse emulator model could not advance"));
+        if model.allows_image(2) || !model.allows_image(3) || model.secure_version() != 3 {
+            panic!("eFuse emulator model failed monotonicity check");
+        }
+        println!("EFUSE_EMULATOR_MODEL: PASS (software-only; no hardware eFuse access)");
+    }
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 

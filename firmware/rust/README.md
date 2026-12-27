@@ -25,3 +25,10 @@ The OTA transport carries no credentials. HTTP interception can cause denial of 
 ## Hardware boundary
 
 The classic ESP32 profile describes the hardware-confirmed 4 MiB prototype. ESP32-S3 is compile/emulator portability only, not an approved physical board. Customer onboarding, physical LED output, production credential protection, Secure Boot/flash encryption and long-duration reliability validation remain open. CI never flashes physical hardware.
+
+
+## eFuse safety interlock
+
+Physical irreversible eFuse programming is **disabled** in the checked-in policy at `security/efuse-policy.toml`. Normal builds do not compile a physical provisioning path. The separate `physical-efuse-provisioning` Cargo feature is additionally blocked by the build script unless the policy is deliberately changed and the exact acknowledgement environment variable is supplied. CI never supplies that acknowledgement and never enables the feature.
+
+The `efuse-emulator-model` feature exercises the monotonic secure-version bit-count and downgrade decision using an in-memory software model. It performs no eFuse peripheral access and does not claim to validate ESP-IDF bootloader enforcement or physical fuse programming. Those require a separately approved hardware qualification step. Do not change the policy or burn fuses without explicit production authorization.

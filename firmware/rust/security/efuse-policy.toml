@@ -1,0 +1,9 @@
+# Safety interlock for ESP32 secure-version eFuse provisioning.
+# Keep physical burns disabled during development, emulator tests and CI.
+# Changing this value alone is insufficient: a dedicated feature and explicit
+# acknowledgement are also required by build.rs.
+[physical]
+burns_enabled = false
+
+[emulator]
+model_enabled = true
