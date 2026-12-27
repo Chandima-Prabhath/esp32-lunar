@@ -31,6 +31,8 @@ func main() {
 		err = config(os.Args[2:])
 	case "release-v2":
 		err = releaseV2(os.Args[2:])
+	case "release-rust-v2":
+		err = releaseRustV2(os.Args[2:])
 	default:
 		err = errors.New("unknown command " + os.Args[1])
 	}
