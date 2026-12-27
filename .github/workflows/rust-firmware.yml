@@ -64,7 +64,7 @@ jobs:
           import re
           from pathlib import Path
           go = Path("ota/pubkey.go").read_text()
-          rust = Path("firmware/rust/crates/lunar-core/src/ota/crypto.rs").read_text()
+          rust = Path("firmware/rust/crates/lunar-core/src/crypto.rs").read_text()
           go_body = go.split("publicKey =", 1)[1].split("}", 1)[0]
           rust_body = rust.split("RELEASE_PUBLIC_KEY:", 1)[1].split("];", 1)[0]
           parse = lambda body: bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body))
