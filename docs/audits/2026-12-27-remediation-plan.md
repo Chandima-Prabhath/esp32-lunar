@@ -65,6 +65,8 @@ Evaluate in this order:
 
 The selected engine sits behind a small project-owned interface. Its payload has a project-owned schema version and migration path. Library format upgrades must never silently invalidate customer configuration.
 
+Implementation review follow-up (2026-12-27): the adapter now rejects unsupported lamp scene values and non-canonical credential records (invalid UTF-8, out-of-range lengths, or nonzero unused credential bytes). A damaged or unreadable committed map fails closed rather than silently loading the pre-migration journal, which may be stale. Host interruption tests now cover both lamp updates and credential replacement; the credential test proves that a reset exposes either the complete old pair or the complete new pair. CI run 52119412429 passed the host tests, classic ESP32 build, real-HAL emulator storage exercise, OTA rollback checks and development flashing-package publication. This remains software evidence only; physical brownout and endurance qualification are outstanding.
+
 #### 2.3 Persistence policy
 
 Immediate wear mitigation is implemented in the control server: one-second quiet-window debounce, skip when the final state equals the last durable snapshot, and retry failed saves after five seconds. The accept future remains alive while the timer runs. This reduces write frequency but does not replace the wear-levelled map.

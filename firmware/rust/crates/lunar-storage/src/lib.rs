@@ -337,8 +337,16 @@ fn decode_wifi(record: &[u8; WIFI_RECORD_LEN], config: &mut DeviceConfig) -> Res
 }
 
 fn validate_config(config: &DeviceConfig) -> Result<(), ()> {
-    if config.brightness > 100 || config.scene > 2 { return Err(()); }
-    if config.ssid_len == 0 && config.password_len == 0 {
+    let ssid_len = config.ssid_len as usize;
+    let password_len = config.password_len as usize;
+    if config.brightness > 100 || config.scene > 2
+        || ssid_len > config.ssid.len()
+        || password_len > config.password.len()
+    {
+        return Err(());
+    }
+
+    if ssid_len == 0 && password_len == 0 {
         if config.ssid.iter().any(|byte| *byte != 0)
             || config.password.iter().any(|byte| *byte != 0)
         {
@@ -346,7 +354,16 @@ fn validate_config(config: &DeviceConfig) -> Result<(), ()> {
         }
         return Ok(());
     }
-    if config.has_wifi() { Ok(()) } else { Err(()) }
+
+    if ssid_len == 0 || !(8..=63).contains(&password_len)
+        || config.ssid[ssid_len..].iter().any(|byte| *byte != 0)
+        || config.password[password_len..].iter().any(|byte| *byte != 0)
+        || core::str::from_utf8(&config.ssid[..ssid_len]).is_err()
+        || core::str::from_utf8(&config.password[..password_len]).is_err()
+    {
+        return Err(());
+    }
+    Ok(())
 }
 
 fn lamp_equal(a: &DeviceConfig, b: &DeviceConfig) -> bool {
@@ -580,6 +597,33 @@ mod tests {
         let mut map = SettingsMap::new(flash).unwrap();
         assert!(matches!(
             block_on(map.save(&config)),
+            Err(StorageError::InvalidRecord)
+        ));
+    }
+
+    #[test]
+    fn rejects_noncanonical_or_invalid_credentials() {
+        let flash = FakeFlash::erased();
+        let mut map = SettingsMap::new(flash).unwrap();
+
+        let mut invalid_utf8 = sample_config();
+        invalid_utf8.ssid[0] = 0xff;
+        assert!(matches!(
+            block_on(map.save(&invalid_utf8)),
+            Err(StorageError::InvalidRecord)
+        ));
+
+        let mut nonzero_tail = sample_config();
+        nonzero_tail.password[62] = 0x5a;
+        assert!(matches!(
+            block_on(map.save(&nonzero_tail)),
+            Err(StorageError::InvalidRecord)
+        ));
+
+        let mut oversized_length = sample_config();
+        oversized_length.ssid_len = 33;
+        assert!(matches!(
+            block_on(map.save(&oversized_length)),
             Err(StorageError::InvalidRecord)
         ));
     }
