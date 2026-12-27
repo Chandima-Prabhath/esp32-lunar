@@ -125,9 +125,9 @@ fn run() -> Result<(), String> {
         bootloader_abi: profile.number("bootloader_abi")? as u16,
         minimum_flash_bytes: profile.number("flash_bytes")?,
         image_size,
-        product_id: fixed_id(profile.string("product_id")?)?,
-        board_id: fixed_id(profile.string("board_id")?)?,
-        layout_id: fixed_id(profile.string("flash_layout_id")?)?,
+        product_id: profile.identity_id("product_id")?,
+        board_id: profile.identity_id("board_id")?,
+        layout_id: profile.identity_id("flash_layout_id")?,
         image_sha256: sha256(&image),
         key_id: UpdateManifest::key_id_for(&public_key),
     };
@@ -188,17 +188,6 @@ fn parse_u32(value: &str, label: &str) -> Result<u32, String> {
     }
 }
 
-fn fixed_id<const N: usize>(value: &str) -> Result<[u8; N], String> {
-    if value.is_empty() || value.len() > N
-        || !value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    {
-        return Err(format!("invalid fixed-width identifier: {value}"));
-    }
-    let mut output = [0u8; N];
-    output[..value.len()].copy_from_slice(value.as_bytes());
-    Ok(output)
-}
-
 fn parse_hex_32(value: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 {
         return Err("LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX must be exactly 64 hexadecimal characters".into());
@@ -252,9 +241,9 @@ mod tests {
             bootloader_abi: 2,
             minimum_flash_bytes: 4 * 1024 * 1024,
             image_size: 4096,
-            product_id: fixed_id("moonlamp").unwrap(),
-            board_id: fixed_id("esp32-prototype").unwrap(),
-            layout_id: fixed_id("lunar-esp32-idf-").unwrap(),
+            product_id: test_id(b"moonlamp"),
+            board_id: test_id(b"esp32-prototype"),
+            layout_id: test_id(b"lunar-esp32-idf-v1"),
             image_sha256: [0x5a; 32],
             key_id: [0; 8],
         };
@@ -268,13 +257,21 @@ mod tests {
         assert!(!parsed.verify(&[0x43; 32]));
     }
 
+    fn test_id(value: &[u8]) -> [u8; 16] {
+        let digest = sha256(value);
+        let mut id = [0u8; 16];
+        id[0] = 1;
+        id[1..].copy_from_slice(&digest[..15]);
+        id
+    }
+
     #[test]
-    fn fixed_ids_are_bounded_and_zero_padded() {
-        let id: [u8; 16] = fixed_id("moonlamp").unwrap();
-        assert_eq!(&id[..8], b"moonlamp");
-        assert!(id[8..].iter().all(|byte| *byte == 0));
-        assert!(fixed_id::<4>("toolong").is_err());
-        assert!(fixed_id::<8>("Bad_ID").is_err());
+    fn binary_ids_are_versioned_deterministic_and_value_specific() {
+        let id = test_id(b"moonlamp");
+        assert_eq!(id[0], 1);
+        assert_eq!(id, test_id(b"moonlamp"));
+        assert_ne!(id, test_id(b"another-product"));
+        assert!(id[1..].iter().any(|byte| *byte != 0));
     }
 
     #[test]

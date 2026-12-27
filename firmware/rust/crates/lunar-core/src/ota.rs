@@ -301,7 +301,7 @@ fn ota_state_crc32(bytes: &[u8]) -> u32 {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeviceIdentity {
     pub product_id: [u8; 16],
-    pub board_id: [u8; 24],
+    pub board_id: [u8; 16],
     pub layout_id: [u8; 16],
     pub hardware_revision: u16,
     pub mcu_family: u8,
@@ -810,8 +810,10 @@ mod tests {
         hashes.finish(state)
     }
     fn id<const N: usize>(value: &[u8]) -> [u8; N] {
+        let digest = crate::crypto::sha256(value);
         let mut out = [0; N];
-        out[..value.len()].copy_from_slice(value);
+        out[0] = 1;
+        out[1..].copy_from_slice(&digest[..N - 1]);
         out
     }
     fn signed(bytes: &[u8]) -> SignedUpdateManifest {

@@ -39,20 +39,10 @@ pub fn prototype_identity(
     };
     let flash_bytes = u32::try_from(runtime.flash_bytes)
         .map_err(|_| crate::platform::board::RuntimeIdentityError::FlashCapacityNotRepresentable)?;
-    const fn fixed<const N: usize>(source: &[u8]) -> [u8; N] {
-        assert!(source.len() <= N, "board profile identifier exceeds OTA manifest field width");
-        let mut output = [0u8; N];
-        let mut index = 0;
-        while index < source.len() && index < N {
-            output[index] = source[index];
-            index += 1;
-        }
-        output
-    }
     Ok(lunar_core::ota::DeviceIdentity {
-        product_id: fixed(crate::platform::board::PRODUCT_ID.as_bytes()),
-        board_id: fixed(crate::platform::board::BOARD_ID.as_bytes()),
-        layout_id: fixed(crate::platform::board::FLASH_LAYOUT_ID.as_bytes()),
+        product_id: crate::platform::board::PRODUCT_ID_BYTES,
+        board_id: crate::platform::board::BOARD_ID_BYTES,
+        layout_id: crate::platform::board::FLASH_LAYOUT_ID_BYTES,
         hardware_revision,
         mcu_family: crate::platform::board::MCU_FAMILY_ID,
         mcu_variant: runtime.variant_id,

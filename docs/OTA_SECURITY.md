@@ -6,7 +6,7 @@ The device trusts firmware because release metadata is signed by our Ed25519
 release key, not because a server presents a certificate issued by a public
 certificate authority.
 
-The canonical Rust OTA v3 manifest binds the product, board, flash layout,
+The canonical Rust OTA manifest schema v2 binds versioned 128-bit binary product, board and layout identifiers,
 MCU family and variant, supported hardware and silicon revisions, bootloader
 ABI, release channel, firmware and security versions, image size, and SHA-256
 image digest. The device verifies the signature and all compatibility
@@ -24,23 +24,24 @@ in firmware.
 
 The OTA endpoint carries only public signed metadata and firmware bytes. The
 device does not send Wi-Fi credentials, customer data or authentication secrets
-to it. The device uses plain HTTP over TCP port 80, with a fixed hostname and
-fixed channel-specific paths. It rejects redirects and unexpected response
-framing. There is no TLS dependency, certificate store, certificate-expiry
-logic, or trusted-clock bootstrap in the firmware.
+to it. The device uses TLS over TCP port 443 to GitHub Releases and explicitly
+allowlisted asset hosts. The current client is constructed in unverified mode:
+traffic is encrypted, but server certificates and hostnames are not
+authenticated. The client rejects unexpected redirect targets and response
+framing. A verified TLS path and trusted-clock bootstrap remain required
+before production.
 
-An attacker able to intercept HTTP may observe, block, replay or corrupt
-traffic. They cannot create a newly accepted firmware image without the
+An attacker able to intercept the connection may block, replay or corrupt
+traffic and can impersonate the unverified TLS endpoint. They cannot create a newly accepted firmware image without the
 release-signing key. The device rejects invalid signatures, incompatible
 hardware, non-increasing firmware versions, incorrect image sizes and digest
 mismatches. Persistent anti-rollback state is required so an old valid signed
 release cannot be installed after a newer one.
 
-This choice is valid only while the OTA endpoint serves public objects and
-does not require secrets. If the hosting provider forces HTTPS or redirects
-HTTP requests, the device must fail closed. Do not add an unverified-TLS mode,
-a silent HTTPS-to-HTTP fallback, or redirect following as a workaround.
-Hosting compatibility must be proven before enabling updates.
+The current unverified-TLS mode is a temporary development tradeoff,
+not a production security posture. Do not send secrets over OTA. Do not add a
+silent HTTPS-to-HTTP fallback or broaden the redirect allowlist. Implement
+certificate and hostname verification with a trusted clock before production.
 
 ## Activation and recovery
 
@@ -51,7 +52,7 @@ Production anti-rollback must use a monotonic hardware-backed security version
 (e.g. the supported ESP32 eFuse secure-version mechanism), not an ordinary
 rewritable settings journal.
 
-OTA remains unscheduled until plain-HTTP hosting, transport failure injection,
+OTA remains unscheduled until verified TLS, transport failure injection,
 interrupted-update recovery, physical hardware identity and rollback tests are
 complete. Physical eFuse burns remain disabled and require separate explicit
 authorization.

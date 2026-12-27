@@ -20,6 +20,16 @@ required for device OTA.
 
 Ordinary pushes and CI runs do not create OTA releases.
 
+## Manifest identity migration
+
+The new manifest schema uses versioned 128-bit binary identifiers derived from
+the full product, board and flash-layout names in the canonical board profile.
+It no longer stores or compares truncated human-readable strings. This is a
+clean protocol break: firmware already installed on prototype devices cannot
+parse the new manifest. Each existing device needs one USB firmware update
+before it can use the new OTA protocol. No legacy compatibility parser is
+retained.
+
 ## Signing key setup
 
 Generate a fresh development keypair without installing Rust. Install Python 3

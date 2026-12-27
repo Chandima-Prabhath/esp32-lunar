@@ -9,14 +9,14 @@ use crate::crypto::{RELEASE_PUBLIC_KEY, sha256, verify_ed25519};
 pub const MANIFEST_BODY_SIZE: usize = 152;
 pub const SIGNATURE_SIZE: usize = 64;
 pub const SIGNED_MANIFEST_SIZE: usize = MANIFEST_BODY_SIZE + SIGNATURE_SIZE;
-pub const SIGNATURE_DOMAIN: &[u8] = b"MOONLAMP-UPDATE-MANIFEST-V1\0";
+pub const SIGNATURE_DOMAIN: &[u8] = b"MOONLAMP-UPDATE-MANIFEST-V2\0";
 pub const SIGNING_PAYLOAD_SIZE: usize = SIGNATURE_DOMAIN.len() + MANIFEST_BODY_SIZE;
 pub const MIN_IMAGE_SIZE: u32 = 152;
 pub const MAX_IMAGE_SIZE: u32 = 0x3E0000;
 
-const MAGIC: &[u8; 8] = b"LUNARUP1";
-const FORMAT_VERSION: u16 = 1;
-const RESERVED_START: usize = 140;
+const MAGIC: &[u8; 8] = b"LUNARUP2";
+const FORMAT_VERSION: u16 = 2;
+const RESERVED_START: usize = 132;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -47,7 +47,7 @@ pub struct UpdateManifest {
     pub minimum_flash_bytes: u32,
     pub image_size: u32,
     pub product_id: [u8; 16],
-    pub board_id: [u8; 24],
+    pub board_id: [u8; 16],
     pub layout_id: [u8; 16],
     pub image_sha256: [u8; 32],
     pub key_id: [u8; 8],
@@ -59,18 +59,10 @@ fn read_u16(raw: &[u8], offset: usize) -> u16 {
 fn read_u32(raw: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([raw[offset], raw[offset + 1], raw[offset + 2], raw[offset + 3]])
 }
-fn valid_id(bytes: &[u8]) -> bool {
-    let mut ended = false;
-    let mut any = false;
-    for byte in bytes {
-        if *byte == 0 { ended = true; continue; }
-        if ended || !((*byte >= b'a' && *byte <= b'z')
-            || (*byte >= b'0' && *byte <= b'9') || *byte == b'-') {
-            return false;
-        }
-        any = true;
-    }
-    any
+fn valid_id(bytes: &[u8; 16]) -> bool {
+    // The first byte identifies the binary ID encoding; the remaining 120
+    // bits are a domain-separated SHA-256 digest, never text or a truncated name.
+    bytes[0] == 1 && bytes[1..].iter().any(|byte| *byte != 0)
 }
 
 impl UpdateManifest {
@@ -115,10 +107,10 @@ impl UpdateManifest {
         out[36..40].copy_from_slice(&self.minimum_flash_bytes.to_le_bytes());
         out[40..44].copy_from_slice(&self.image_size.to_le_bytes());
         out[44..60].copy_from_slice(&self.product_id);
-        out[60..84].copy_from_slice(&self.board_id);
-        out[84..100].copy_from_slice(&self.layout_id);
-        out[100..132].copy_from_slice(&self.image_sha256);
-        out[132..140].copy_from_slice(&self.key_id);
+        out[60..76].copy_from_slice(&self.board_id);
+        out[76..92].copy_from_slice(&self.layout_id);
+        out[92..124].copy_from_slice(&self.image_sha256);
+        out[124..132].copy_from_slice(&self.key_id);
         Ok(out)
     }
 
@@ -139,15 +131,15 @@ impl UpdateManifest {
             _ => return Err(ManifestError::InvalidIdentity),
         };
         let mut product_id = [0; 16];
-        let mut board_id = [0; 24];
+        let mut board_id = [0; 16];
         let mut layout_id = [0; 16];
         let mut image_sha256 = [0; 32];
         let mut key_id = [0; 8];
         product_id.copy_from_slice(&raw[44..60]);
-        board_id.copy_from_slice(&raw[60..84]);
-        layout_id.copy_from_slice(&raw[84..100]);
-        image_sha256.copy_from_slice(&raw[100..132]);
-        key_id.copy_from_slice(&raw[132..140]);
+        board_id.copy_from_slice(&raw[60..76]);
+        layout_id.copy_from_slice(&raw[76..92]);
+        image_sha256.copy_from_slice(&raw[92..124]);
+        key_id.copy_from_slice(&raw[124..132]);
         let manifest = Self {
             firmware_version: read_u32(raw, 12),
             security_version: read_u32(raw, 16),
@@ -226,11 +218,11 @@ mod tests {
     use super::*;
 
     fn sample() -> UpdateManifest {
-        let mut product_id = [0u8; 16];
-        product_id[..8].copy_from_slice(b"moonlamp");
-        let mut board_id = [0u8; 24];
-        board_id[..15].copy_from_slice(b"esp32-prototype");
-        let layout_id = *b"lunar-esp32-idf-";
+        let product_id = [1u8; 16];
+        let mut board_id = [1u8; 16];
+        board_id[1] = 2;
+        let mut layout_id = [1u8; 16];
+        layout_id[1] = 3;
         UpdateManifest {
             firmware_version: 42,
             security_version: 1,
@@ -260,7 +252,7 @@ mod tests {
         assert_eq!(UpdateManifest::parse(&encoded), Ok(manifest));
         assert_eq!(&encoded[..8], MAGIC);
         assert_eq!(&encoded[34..36], &[0, 0]);
-        assert_eq!(&encoded[RESERVED_START..], &[0; 12]);
+        assert_eq!(&encoded[RESERVED_START..], &[0; 20]);
     }
 
     #[test]
@@ -272,7 +264,7 @@ mod tests {
         encoded[0] ^= 1;
         encoded[8] = 9;
         assert_eq!(UpdateManifest::parse(&encoded), Err(ManifestError::UnsupportedVersion));
-        encoded[8] = 1;
+        encoded[8] = 2;
         encoded[34] = 1;
         assert_eq!(UpdateManifest::parse(&encoded), Err(ManifestError::NonzeroReservedBytes));
     }
@@ -284,7 +276,7 @@ mod tests {
         manifest.hardware_revision_max = 2;
         assert_eq!(manifest.validate(), Err(ManifestError::InvalidFields));
         let mut manifest = sample();
-        manifest.board_id[0] = b'B';
+        manifest.board_id[0] = 9;
         assert_eq!(manifest.validate(), Err(ManifestError::InvalidFields));
         let mut manifest = sample();
         manifest.image_size = MAX_IMAGE_SIZE + 1;

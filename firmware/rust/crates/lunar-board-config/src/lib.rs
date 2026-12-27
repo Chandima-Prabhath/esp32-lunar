@@ -102,24 +102,38 @@ impl BoardProfile {
         &self.partitions
     }
 
+    /// Derive a versioned fixed-size binary ID from a full human-readable
+    /// profile name. The key is part of the hash domain to prevent substitution.
+    pub fn identity_id(&self, key: &str) -> Result<[u8; 16], String> {
+        let value = self.string(key)?;
+        let mut canonical = Vec::with_capacity(32 + key.len() + value.len());
+        canonical.extend_from_slice(b"MOONLAMP-DEVICE-ID-V1\0");
+        canonical.extend_from_slice(key.as_bytes());
+        canonical.push(0);
+        canonical.extend_from_slice(value.as_bytes());
+        let digest = lunar_core::crypto::sha256(&canonical);
+        let mut identifier = [0u8; 16];
+        identifier[0] = 1;
+        identifier[1..].copy_from_slice(&digest[..15]);
+        Ok(identifier)
+    }
+
     fn validate_profile_geometry(&self) -> Result<(), String> {
         for key in ["id", "chip", "product_id", "board_id", "flash_layout_id",
             "config_partition", "legacy_partition", "nvs_partition", "partition_table", "release_channel"] {
             self.string(key)?;
         }
 
-        // These three profile values are serialized into fixed-width fields in
-        // the signed OTA v3 manifest. Reject incompatible profiles at parse/build
-        // time, rather than discovering the mismatch during release packaging.
-        for (key, width) in [("product_id", 16usize), ("board_id", 24), ("flash_layout_id", 16)] {
+        // Full names remain readable in the profile; only versioned 128-bit
+        // hashes are serialized into signed manifests.
+        for key in ["product_id", "board_id", "flash_layout_id"] {
             let value = self.string(key)?;
-            if value.is_empty()
-                || value.len() > width
+            if value.is_empty() || value.len() > 64
                 || !value.bytes().all(|byte| byte.is_ascii_lowercase()
                     || byte.is_ascii_digit() || byte == b'-')
             {
                 return Err(format!(
-                    "board profile field '{key}' must be 1..={width} lowercase ASCII letters, digits, or hyphens (got {} bytes)",
+                    "board profile field '{key}' must be 1..=64 lowercase ASCII letters, digits, or hyphens (got {} bytes)",
                     value.len()
                 ));
             }
@@ -256,13 +270,19 @@ chip_id = 0
         assert_eq!(profile.partitions().len(), 6);
     }
     #[test]
-    fn rejects_manifest_identifiers_outside_fixed_width_contracts() {
-        let long_layout = PROFILE.replace("layout-a", "layout-identifier-too-long");
-        assert!(BoardProfile::parse(&long_layout, CSV)
-            .unwrap_err().contains("flash_layout_id"));
+    fn derives_stable_versioned_ids_without_truncating_profile_names() {
+        let long_layout = PROFILE.replace("layout-a", "layout-identifier-longer-than-sixteen");
+        let profile = BoardProfile::parse(&long_layout, CSV).unwrap();
+        let first = profile.identity_id("flash_layout_id").unwrap();
+        assert_eq!(first, profile.identity_id("flash_layout_id").unwrap());
+        assert_eq!(first[0], 1);
+        assert_ne!(first, profile.identity_id("board_id").unwrap());
+        let changed = BoardProfile::parse(
+            &long_layout.replace("layout-identifier-longer-than-sixteen", "another-layout-id"), CSV
+        ).unwrap();
+        assert_ne!(first, changed.identity_id("flash_layout_id").unwrap());
         let invalid_board = PROFILE.replace("board-a", "Board_A");
-        assert!(BoardProfile::parse(&invalid_board, CSV)
-            .unwrap_err().contains("board_id"));
+        assert!(BoardProfile::parse(&invalid_board, CSV).unwrap_err().contains("board_id"));
     }
 
     #[test]
@@ -276,9 +296,8 @@ chip_id = 0
             let parsed = BoardProfile::parse(profile, PARTITIONS)
                 .unwrap_or_else(|error| panic!("{name} profile is not release-manifest compatible: {error}"));
             if *name == "classic ESP32" {
-                // Preserve the 16 bytes that the already-flashed prototype
-                // firmware derives from the original overlong identifier.
-                assert_eq!(parsed.string("flash_layout_id"), Ok("lunar-esp32-idf-"));
+                assert_eq!(parsed.string("flash_layout_id"), Ok("lunar-esp32-idf-v1"));
+                assert_eq!(parsed.identity_id("flash_layout_id").unwrap()[0], 1);
             }
         }
     }

@@ -80,9 +80,9 @@ Reuse the product's existing Wi-Fi station connection; do not keep a separate ra
 
 ## 8. Tests and release status
 
-CI tests portable manifest/release logic, Worker v3 routes, classic ESP32 build, rollback-enabled bootloader and emulator rollback/confirmation. Remaining tests include transport framing/fuzzing, full flash transaction fault injection, live HTTP-origin verification and physical-device qualification after explicit approval.
+CI tests portable manifest/release logic, classic ESP32 build, rollback-enabled bootloader and emulator flash/rollback/confirmation. Remaining tests include transport framing/fuzzing, full flash transaction fault injection, live HTTP-origin verification and physical-device qualification after explicit approval.
 
-The Worker source is updated but not deployed. No OTA release assets have been published. Development publishing is a manual workflow dispatch on `experimental`; stable publishing remains disabled.
+The legacy Worker source is not deployed or used by the device. Development release assets may exist on GitHub Releases; development publishing is a manual workflow dispatch on `experimental`. Stable publishing remains disabled.
 
 ## 9. Retirement status for OTA v2
 

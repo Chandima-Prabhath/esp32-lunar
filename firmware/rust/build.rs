@@ -40,7 +40,7 @@ fn generate_board_profile(profile_source: &str, profile_path: &Path, chip: &str)
     let model = BoardProfile::parse(profile_source, &csv)
         .unwrap_or_else(|error| panic!("Invalid board profile/partition table: {error}"));
     let (id, config_offset, config_size, legacy_offset, legacy_record_offset,
-        product, board, layout, hardware_min, hardware_max, hardware_verified,
+        product, board, layout, product_id_bytes, board_id_bytes, layout_id_bytes, hardware_min, hardware_max, hardware_verified,
         family, variant, revision_min, revision_max, flash, bootloader, channel,
         chip_id, app_size, partitions) = (
         model.string("id").unwrap().to_owned(),
@@ -51,6 +51,9 @@ fn generate_board_profile(profile_source: &str, profile_path: &Path, chip: &str)
         model.string("product_id").unwrap().to_owned(),
         model.string("board_id").unwrap().to_owned(),
         model.string("flash_layout_id").unwrap().to_owned(),
+        model.identity_id("product_id").unwrap(),
+        model.identity_id("board_id").unwrap(),
+        model.identity_id("flash_layout_id").unwrap(),
         model.number("hardware_revision_min").unwrap() as u16,
         model.number("hardware_revision_max").unwrap() as u16,
         model.boolean_or_false("hardware_revision_verified").unwrap(),
@@ -80,6 +83,9 @@ fn generate_board_profile(profile_source: &str, profile_path: &Path, chip: &str)
          pub const PRODUCT_ID: &str = {product:?};\n\
          pub const BOARD_ID: &str = {board:?};\n\
          pub const FLASH_LAYOUT_ID: &str = {layout:?};\n\
+         pub const PRODUCT_ID_BYTES: [u8; 16] = {product_id_bytes:?};\n\
+         pub const BOARD_ID_BYTES: [u8; 16] = {board_id_bytes:?};\n\
+         pub const FLASH_LAYOUT_ID_BYTES: [u8; 16] = {layout_id_bytes:?};\n\
          pub const HARDWARE_REVISION_MIN: u16 = {hardware_min};\n\
          pub const HARDWARE_REVISION_MAX: u16 = {hardware_max};\n\
          pub const HARDWARE_REVISION_VERIFIED: bool = {hardware_verified};\n\

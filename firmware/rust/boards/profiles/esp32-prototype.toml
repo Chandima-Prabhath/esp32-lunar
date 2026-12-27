@@ -29,9 +29,8 @@ nvs_bytes = 65536
 config_partition_bytes = 65536
 app_partition_bytes = 1179648
 ota_app_slots = 2
-# Preserve the exact 16-byte identity embedded by the first prototype USB image.
-# Changing this requires an explicit OTA identity migration.
-flash_layout_id = "lunar-esp32-idf-"
+# Full human-readable layout name; firmware derives a versioned binary ID from it.
+flash_layout_id = "lunar-esp32-idf-v1"
 bootloader_abi = 2
 release_channel = "development"
 chip_id = 0

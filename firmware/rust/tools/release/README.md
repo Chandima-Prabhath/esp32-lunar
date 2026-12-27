@@ -1,9 +1,8 @@
 # Rust OTA release tool
 
 The `lunar-release` host tool packages one ESP-IDF application image into the
-Rust-native signed update format. It reads the canonical board TOML profile,
-computes the image SHA-256, signs the canonical 152-byte manifest body and
-writes:
+Rust-native signed update format (manifest schema v2). It reads the canonical board TOML profile,
+computes the image SHA-256, derives versioned 128-bit binary product/board/layout IDs from the full human-readable profile names, signs the canonical 152-byte manifest body and writes:
 
 - `manifest.bin` — 152-byte manifest body plus 64-byte Ed25519 signature (216 bytes total).
 - `firmware.bin` — the single application image.
@@ -24,8 +23,7 @@ Ed25519 development signing seed encoded as 64 hexadecimal characters. Stable
 package generation is deliberately disabled until production key separation
 and qualification are complete. The tool refuses
 to package if the derived public key does not match the trust anchor embedded
-in firmware. Never commit the seed, print it, pass it as a command-line
-argument, or expose it to CI.
+in firmware. Existing prototype firmware uses the previous text-ID manifest schema and must be updated once over USB before it can accept this new manifest format; no legacy OTA compatibility path is retained. Never commit the seed, print it, pass it as a command-line argument, or expose it to CI.
 
 This tool does not publish or deploy an update endpoint. It does not create
 separate A/B payload copies. The device selects the inactive slot itself.
