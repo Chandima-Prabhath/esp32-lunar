@@ -1,4 +1,4 @@
-name: rust-firmware
+name: Rust firmware CI
 
 on:
   push:
@@ -8,80 +8,116 @@ on:
       - ".github/workflows/rust-firmware.yml"
       - "tools/ota/**"
       - "ota/**"
-      - "relay/worker.js"
+      - "relay/**"
+      - "go.mod"
+      - ".gitignore"
   pull_request:
     paths:
       - "firmware/rust/**"
       - ".github/workflows/rust-firmware.yml"
       - "tools/ota/**"
       - "ota/**"
-      - "relay/worker.js"
+      - "relay/**"
+      - "go.mod"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: rust-firmware-${{ github.ref }}
-  cancel-in-progress: false
+  group: rust-firmware-\${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test-go-ota-tooling:
-    name: Test Go OTA release tooling
+  firmware:
+    name: Test, build and validate classic ESP32
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+
+      - name: Set up Go for host-side OTA release tooling
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-      - name: Test shared OTA v2 protocol and release tooling
+
+      - name: Test shared OTA v2 protocol and host release tooling
         run: |
-          if [ -n "$(gofmt -l tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go)" ]; then
-            gofmt -d tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go
+          set -euo pipefail
+          go_files="$(find ota/v2 tools/ota -type f -name '*.go' -print)"
+          if [ -n "$(gofmt -l $go_files)" ]; then
+            gofmt -d $go_files
             exit 1
           fi
           go test ./ota/v2 ./tools/ota
 
-  build-classic-esp32:
-    needs: test-go-ota-tooling
-    name: Build and package classic ESP32 firmware
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      - name: Test Cloudflare OTA delivery worker
+        working-directory: relay
+        run: node --test worker.test.js
 
-      - name: Install Espressif Xtensa Rust toolchain
-        uses: esp-rs/xtensa-toolchain@v1.5
-        env:
-          # espup queries the GitHub Releases API to resolve the Xtensa
-          # compiler version. Authenticate that request to avoid anonymous
-          # API rate limits on hosted runners.
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          default: true
-          ldproxy: true
-          buildtargets: esp32
-
-      # Cache downloaded crates only. The workspace does not yet commit a
-      # Cargo.lock, so compiled target outputs are deliberately not cached:
-      # registry caches are safe to reuse while Cargo resolves dependencies.
-      - name: Cache Cargo registry and Git sources
+      # Cache the Espressif compiler and Rust toolchain separately from Cargo
+      # outputs. A cache hit skips espup and avoids downloading the toolchain.
+      # Bump this key deliberately when upgrading esp-rs/xtensa-toolchain.
+      - name: Restore Xtensa toolchain
+        id: xtensa-cache
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/src
-            ~/.cargo/git/db
-          key: ${{ runner.os }}-cargo-sources-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
+            ~/.rustup/toolchains/esp
+            ~/.rustup/update-hashes
+            ~/.espup
+            ~/exports
+            ~/.cargo/bin/ldproxy
+          key: \${{ runner.os }}-xtensa-esp-rust-1.100.0-espup-v1.5-esp32-esp32s3
+
+      - name: Install Xtensa Rust toolchain
+        if: steps.xtensa-cache.outputs.cache-hit != 'true'
+        uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+        with:
+          default: true
+          ldproxy: true
+          buildtargets: esp32,esp32s3
+
+      - name: Activate cached Xtensa Rust toolchain
+        if: steps.xtensa-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$HOME/exports"
+          source "$HOME/exports"
+          rustup default esp
+          echo "$PATH" >> "$GITHUB_PATH"
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
+          command -v xtensa-esp32-elf-gcc
+          command -v xtensa-esp32s3-elf-gcc
+
+      # Keep compiled crates, core/alloc and firmware objects between runs.
+      # Cargo fingerprints decide which cached objects really need rebuilding.
+      - name: Restore Rust build cache
+        uses: actions/cache@v4
+        with:
+          path: firmware/rust/target
+          key: \${{ runner.os }}-rust-target-xtensa-1.100.0-\${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-sources-
+            \${{ runner.os }}-rust-target-xtensa-1.100.0-
 
-      - name: Build release firmware
+      - name: Resolve Rust workspace dependencies
         working-directory: firmware/rust
-        run: cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf
+        run: |
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
 
-      - name: Report ELF size
+      - name: Test portable firmware domain logic
+        working-directory: firmware/rust
+        run: cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu
+
+      - name: Build classic ESP32 release firmware
+        working-directory: firmware/rust
+        run: cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf
+
+      - name: Report classic ESP32 ELF size
         working-directory: firmware/rust
         run: xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
 
@@ -92,199 +128,36 @@ jobs:
           ref: c1fb39939c1b5880b2aec7f43063f19689d5b00a
           path: espflash-bootloader-builder
 
+      # This also caches the ESP-IDF toolchain and incremental CMake/Ninja build.
+      - name: Restore ESP-IDF bootloader build cache
+        uses: actions/cache@v4
+        with:
+          path: espflash-bootloader-builder/target
+          key: \${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-rollback-v1
+          restore-keys: |
+            \${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-
+
       - name: Build rollback-enabled ESP-IDF second-stage bootloader
         working-directory: espflash-bootloader-builder
         shell: bash
         run: |
           set -euo pipefail
-
-          # The pinned espflash builder generates its bootloader from ESP-IDF
-          # release/v6.1. Enable app rollback explicitly; IDF defaults it off.
           python3 - <<'PY'
           from pathlib import Path
-
           manifest = Path("espflash/resources/bootloaders/manifest.yaml")
           content = manifest.read_text()
           marker = "    - '# CONFIG_BOOTLOADER_COMPILE_TIME_DATE is not set'\n"
           if content.count(marker) != 1:
               raise SystemExit("Unexpected pinned espflash bootloader manifest")
-          content = content.replace(
-              marker,
-              marker + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n",
-              1,
-          )
-          manifest.write_text(content)
+          manifest.write_text(content.replace(
+              marker, marker + "    - CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n", 1
+          ))
           PY
-
           cargo run -p xtask -- build-bootloaders --install-tools --only esp32 --keep-build-dirs
           grep -Fxq 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' target/bootloader-build/esp32/sdkconfig
           cp espflash/resources/bootloaders/esp32-bootloader.bin "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin"
 
-      - name: Assemble portable Linux flashing package
-        shell: bash
-        run: |
-          set -euo pipefail
-          package="dist/lunar-rust-esp32"
-          mkdir -p "$package/tools"
-
-          cp firmware/rust/target/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$package/lunar-rust-esp32.elf"
-          cp firmware/rust/boards/partitions/esp32-4mb.csv "$package/partitions.csv"
-          cp firmware/rust/flash-linux.sh "$package/flash-linux.sh"
-          chmod +x "$package/flash-linux.sh"
-
-          # Use the CI-built ESP-IDF bootloader with app rollback enabled.
-          cp "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" "$package/bootloader.bin"
-          cat > "$package/espflash.toml" <<'EOF'
-          [idf]
-          bootloader = "bootloader.bin"
-          partition_table = "partitions.csv"
-          EOF
-
-          # Bundle a prebuilt flasher: the user does not need Rust, Cargo,
-          # Python, esptool, or a package manager to flash this artifact.
-          curl --fail --location --retry 3 \
-            https://github.com/esp-rs/espflash/releases/download/v4.6.0/espflash-x86_64-unknown-linux-gnu.zip \
-            --output /tmp/espflash.zip
-          echo "c4fcfa32ddc3155608f003a230e6f3c184eff9641ec9cfa8eb54f1b515d403e7  /tmp/espflash.zip" | sha256sum --check
-          unzip -j /tmp/espflash.zip espflash -d "$package/tools"
-          chmod +x "$package/tools/espflash"
-
-          (
-            cd "$package"
-            sha256sum lunar-rust-esp32.elf bootloader.bin espflash.toml partitions.csv tools/espflash > SHA256SUMS
-          )
-
-          cat > "$package/README.txt" <<'EOF'
-          ESP32 Lunar Rust firmware — classic ESP32
-
-          Requirements:
-            - Linux x86_64
-            - USB data cable connected to the classic ESP32 board
-            - Access to the serial device (usually /dev/ttyUSB0 or /dev/ttyACM0)
-
-          Flash:
-            1. Extract this package.
-            2. Open a terminal in the extracted directory.
-            3. Run: ./flash-linux.sh
-               Or specify the port: ./flash-linux.sh /dev/ttyUSB0
-
-          The package includes a prebuilt espflash executable and an ESP-IDF
-          second-stage bootloader built with application rollback enabled and
-          configured for the prototype's confirmed 40 MHz crystal. The
-          firmware confirms pending images after startup checks. You do not need Rust, Cargo, Python, esptool, or an
-          internet connection to flash.
-
-          This is a development validation image, not a production release.
-          On first boot it prompts for Wi-Fi credentials over the interactive serial monitor and saves them in the reserved configuration sector; subsequent boots reconnect automatically. Credentials are stored in plain flash on this development prototype, are never logged, and are not exposed through HTTP. A power interruption during a settings save preserves the last committed settings; an incomplete new save is ignored.
-          It then
-          connects in station mode, obtains IPv4 configuration through DHCP,
-          and serves the local Moon Lamp browser control application over HTTP.
-          The app supports power, brightness, and steady/breathing/pulse scenes;
-          output is simulated because the LED driver is not finalized. Credentials
-          are not embedded in the firmware image. OTA download/activation and
-          physical LED control are not implemented. Classic ESP32 only.
-
-          Verify the package with:
-            sha256sum --check SHA256SUMS
-          EOF
-
-      # Actions artifacts are private to the workflow/API even when the
-      # repository is public. Publish immutable build files on a dedicated
-      # public branch so the one-command installer can fetch them anonymously.
-      - name: Publish public firmware package
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          package="$RUNNER_TEMP/lunar-rust-esp32"
-          mkdir -p "$package"
-          cp -a dist/lunar-rust-esp32/. "$package/"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan rust-esp32-artifacts
-          git rm -rf . >/dev/null 2>&1 || true
-          mkdir -p "builds/$GITHUB_SHA"
-          cp -a "$package/." "builds/$GITHUB_SHA/"
-          git add "builds/$GITHUB_SHA"
-          git commit -m "Publish ESP32 Rust firmware $GITHUB_SHA"
-          git push --force origin HEAD:rust-esp32-artifacts
-
-      - name: Upload firmware and flashing package
-        uses: actions/upload-artifact@v4
-        with:
-          name: lunar-rust-esp32-${{ github.sha }}
-          path: dist/lunar-rust-esp32/
-          if-no-files-found: error
-          retention-days: 30
-
-  portability-emulator:
-    name: Build and emulate ${{ matrix.chip }}
-    needs: build-classic-esp32
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - chip: esp32
-            feature: chip-esp32
-            target: xtensa-esp32-none-elf
-          - chip: esp32s3
-            feature: chip-esp32s3
-            target: xtensa-esp32s3-none-elf
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download classic ESP32 package with rollback bootloader
-        if: matrix.chip == 'esp32'
-        uses: actions/download-artifact@v4
-        with:
-          name: lunar-rust-esp32-${{ github.sha }}
-          path: ${{ runner.temp }}/lunar-rust-esp32-package
-
-      - name: Install Xtensa Rust toolchain for both chips
-        uses: esp-rs/xtensa-toolchain@v1.5
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          default: true
-          ldproxy: true
-          buildtargets: esp32,esp32s3
-
-      # Share downloaded crate sources across the chip matrix. Build outputs
-      # stay isolated per target until the workspace has a committed lockfile.
-      - name: Cache Cargo registry and Git sources
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/src
-            ~/.cargo/git/db
-          key: ${{ runner.os }}-cargo-sources-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-sources-
-
-      - name: Run portable domain tests
-        if: matrix.chip == 'esp32'
-        working-directory: firmware/rust
-        run: cargo test -p lunar-core --target x86_64-unknown-linux-gnu
-
-      - name: Build firmware for selected chip
-        working-directory: firmware/rust
-        env:
-          CHIP_FEATURE: ${{ matrix.feature }}
-          CHIP_NAME: ${{ matrix.chip }}
-          TARGET_TRIPLE: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          export CARGO_TARGET_DIR="target/$CHIP_NAME"
-          cargo -Z build-std=core,alloc build --release --target "$TARGET_TRIPLE" --no-default-features --features "$CHIP_FEATURE"
-          "xtensa-$CHIP_NAME-elf-size" "$CARGO_TARGET_DIR/$TARGET_TRIPLE/release/lunar-rust-esp32"
-
-      - name: Install pinned image builder
+      - name: Install pinned espflash image builder
         shell: bash
         run: |
           set -euo pipefail
@@ -297,214 +170,229 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/espflash"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - name: Create merged flash image for emulator
-        working-directory: firmware/rust
-        env:
-          CHIP_NAME: ${{ matrix.chip }}
-          TARGET_TRIPLE: ${{ matrix.target }}
+      - name: Assemble portable Linux flashing package
+        shell: bash
         run: |
           set -euo pipefail
-          ELF="target/$CHIP_NAME/$TARGET_TRIPLE/release/lunar-rust-esp32"
-          if [[ "$CHIP_NAME" == "esp32" ]]; then
-            espflash save-image --chip "$CHIP_NAME" --merge \
-              --partition-table boards/partitions/esp32-4mb.csv \
-              "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
-          else
-            espflash save-image --chip "$CHIP_NAME" --merge \
-              "$ELF" "target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
-          fi
+          package="dist/lunar-rust-esp32"
+          mkdir -p "$package/tools"
+          cp firmware/rust/target/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$package/lunar-rust-esp32.elf"
+          cp firmware/rust/boards/partitions/esp32-4mb.csv "$package/partitions.csv"
+          cp firmware/rust/flash-linux.sh "$package/flash-linux.sh"
+          chmod +x "$package/flash-linux.sh"
+          cp "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" "$package/bootloader.bin"
+          cat > "$package/espflash.toml" <<'EOF'
+          [idf]
+          bootloader = "bootloader.bin"
+          partition_table = "partitions.csv"
+          EOF
+          unzip -j "$RUNNER_TEMP/espflash.zip" espflash -d "$package/tools"
+          chmod +x "$package/tools/espflash"
+          (cd "$package" && sha256sum lunar-rust-esp32.elf bootloader.bin espflash.toml partitions.csv tools/espflash > SHA256SUMS)
+          cat > "$package/README.txt" <<'EOF'
+          ESP32 Lunar Rust firmware — classic ESP32
+
+          Requirements: Linux x86_64, USB data cable and serial-device access.
+
+          Flash with ./flash-linux.sh, or specify a port:
+            ./flash-linux.sh /dev/ttyUSB0
+
+          This package includes prebuilt espflash and an ESP-IDF second-stage
+          bootloader with application rollback enabled. No Rust, Cargo, Python,
+          esptool, package manager or internet connection is required to flash.
+
+          Development validation image only; not a production/client release.
+          First boot prompts for Wi-Fi credentials over serial. Credentials are
+          stored in plain flash on this development prototype, never logged and
+          not exposed through HTTP. The device then connects in station mode and
+          serves the local control app. Power, brightness and steady/breathing/
+          pulse scenes are supported; LED output is simulated until the physical
+          driver is finalized. OTA download/activation is not implemented.
+
+          Verify integrity with: sha256sum --check SHA256SUMS
+          EOF
+
+      - name: Upload development flashing package
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunar-rust-esp32-\${{ github.sha }}
+          path: dist/lunar-rust-esp32/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload generated Cargo.lock for repository pinning
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-cargo-lock-\${{ github.sha }}
+          path: firmware/rust/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Install pinned Espressif emulator
         shell: bash
         run: |
           set -euo pipefail
-
-          # Download the immutable 1.6.0 Linux release asset directly. Avoid
-          # the mutable raw.githubusercontent.com installer endpoint, which
-          # has intermittently returned HTTP 503. The digest is published in
-          # the GitHub release metadata and is pinned here independently.
           archive="$RUNNER_TEMP/esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz"
           expected_sha256="702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec"
           url="https://github.com/espressif/esp-emulator/releases/download/v1.6.0/esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz"
-
-          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
-            "$url" --output "$archive"
-
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 120 "$url" --output "$archive"
           echo "$expected_sha256  $archive" | sha256sum --check
-
-          extract_dir="$RUNNER_TEMP/esp-emu-extract"
-          mkdir -p "$extract_dir" "$RUNNER_TEMP/bin"
-          tar -xzf "$archive" -C "$extract_dir"
-          emulator="$(find "$extract_dir" -type f -name esp-emu -print -quit)"
+          mkdir -p "$RUNNER_TEMP/esp-emu-extract" "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/esp-emu-extract"
+          emulator="$(find "$RUNNER_TEMP/esp-emu-extract" -type f -name esp-emu -print -quit)"
           test -n "$emulator"
           install -m 0755 "$emulator" "$RUNNER_TEMP/bin/esp-emu"
+          "$RUNNER_TEMP/bin/esp-emu" --version | grep -F '1.6.0'
 
-          version="$("$RUNNER_TEMP/bin/esp-emu" --version)"
-          printf '%s\n' "$version"
-          grep -Fq '1.6.0' <<< "$version"
-
-      - name: Boot firmware in emulator
+      - name: Create and boot classic ESP32 emulator image
         working-directory: firmware/rust
-        env:
-          CHIP_NAME: ${{ matrix.chip }}
         run: |
           set -euo pipefail
-          IMAGE="target/$CHIP_NAME/lunar-$CHIP_NAME-merged.bin"
-          LOG="target/$CHIP_NAME/emulator.log"
-          "$RUNNER_TEMP/bin/esp-emu" --chip "$CHIP_NAME" --firmware "$IMAGE" \
-            --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$LOG"
-          grep -F "No valid saved configuration" "$LOG"
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/lunar-esp32-merged.bin
+          log="target/esp32-emulator.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/lunar-esp32-merged.bin \
+            --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
+          grep -F "No valid saved configuration" "$log"
 
-      - name: Build factory and candidate images for rollback test
-        if: matrix.chip == 'esp32'
+      - name: Build factory and OTA candidate images
         working-directory: firmware/rust
         shell: bash
         run: |
           set -euo pipefail
-
-          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-rollback-test-factory \
             --target-dir target/ota-rollback-factory
-          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-rollback-test-candidate \
             --target-dir target/ota-rollback-candidate
-          cargo -Z build-std=core,alloc build --release --target xtensa-esp32-none-elf \
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-confirm-test-candidate \
             --target-dir target/ota-confirm-candidate
-
-          PACKAGE="${{ runner.temp }}/lunar-rust-esp32-package"
-          FACTORY_ELF="target/ota-rollback-factory/xtensa-esp32-none-elf/release/lunar-rust-esp32"
-          CANDIDATE_ELF="target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32"
-          CONFIRM_ELF="target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32"
-
-          # Both app images are assembled against the exact bootloader and
-          # partition table that the user flashing package contains.
-          espflash save-image --chip esp32 --merge \
-            --bootloader "$PACKAGE/bootloader.bin" \
-            --partition-table "$PACKAGE/partitions.csv" \
-            --target-app-partition factory \
-            "$FACTORY_ELF" "$RUNNER_TEMP/ota-rollback-factory.bin"
-          espflash save-image --chip esp32 --merge \
-            --bootloader "$PACKAGE/bootloader.bin" \
-            --partition-table "$PACKAGE/partitions.csv" \
-            --target-app-partition ota_0 \
-            "$CANDIDATE_ELF" "$RUNNER_TEMP/ota-rollback-candidate.bin"
-          espflash save-image --chip esp32 --merge \
-            --bootloader "$PACKAGE/bootloader.bin" \
-            --partition-table "$PACKAGE/partitions.csv" \
-            --target-app-partition ota_0 \
-            "$CONFIRM_ELF" "$RUNNER_TEMP/ota-confirm-candidate.bin"
-
+          espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv --target-app-partition factory \
+            target/ota-rollback-factory/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-rollback-factory.bin"
+          espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
+            target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-rollback-candidate.bin"
+          espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
+            target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-confirm-candidate.bin"
           python3 - <<'PY'
           from pathlib import Path
-          import os
-          import struct
-          import zlib
-
+          import os, struct, zlib
           temp = Path(os.environ["RUNNER_TEMP"])
-          flash_size = 0x400000
-          ota0_offset = 0x140000
-          otadata_offset = 0xF000
+          flash_size, ota0, otadata = 0x400000, 0x140000, 0xF000
           factory = (temp / "ota-rollback-factory.bin").read_bytes()
-          rollback_candidate = (temp / "ota-rollback-candidate.bin").read_bytes()
-          confirm_candidate = (temp / "ota-confirm-candidate.bin").read_bytes()
-          if len(factory) <= 0x20000:
-              raise SystemExit("Factory image is unexpectedly short")
-
+          rollback = (temp / "ota-rollback-candidate.bin").read_bytes()
+          confirm = (temp / "ota-confirm-candidate.bin").read_bytes()
+          if len(factory) <= 0x20000: raise SystemExit("Factory image is unexpectedly short")
           seq = struct.pack("<I", 1)
-          ota_crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
-          if ota_crc != 0x4743989A:
-              raise SystemExit(f"Unexpected ESP-ROM OTA sequence CRC: 0x{ota_crc:08x}")
-          entry = seq + b"\xff" * 20 + struct.pack("<I", 0)
-          entry += struct.pack("<I", ota_crc)
-
+          crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
+          if crc != 0x4743989A: raise SystemExit(f"Unexpected OTA sequence CRC: {crc:#x}")
+          entry = seq + b"\\xff" * 20 + struct.pack("<I", 0) + struct.pack("<I", crc)
           def make_flash(candidate, output):
-              if len(candidate) <= ota0_offset:
-                  raise SystemExit(f"{candidate.name} does not contain the ota_0 offset")
-              flash = bytearray(b"\xff" * flash_size)
+              if len(candidate) <= ota0: raise SystemExit(f"{candidate.name} lacks ota_0")
+              flash = bytearray(b"\\xff" * flash_size)
               flash[:len(factory)] = factory
-              candidate_app = candidate[ota0_offset:]
-              if not candidate_app or candidate_app[:1] == b"\xff":
-                  raise SystemExit(f"{candidate.name} app image is empty")
-              if ota0_offset + len(candidate_app) > flash_size:
-                  raise SystemExit(f"{candidate.name} exceeds the 4 MiB flash")
-              flash[ota0_offset:ota0_offset + len(candidate_app)] = candidate_app
-              flash[otadata_offset:otadata_offset + len(entry)] = entry
+              app = candidate[ota0:]
+              if not app or app[:1] == b"\\xff" or ota0 + len(app) > flash_size:
+                  raise SystemExit(f"{candidate.name} has invalid OTA app image")
+              flash[ota0:ota0 + len(app)] = app
+              flash[otadata:otadata + len(entry)] = entry
               (temp / output).write_bytes(flash)
-
-          make_flash(rollback_candidate, "ota-rollback-flash.bin")
-          make_flash(confirm_candidate, "ota-confirm-flash.bin")
+          make_flash(rollback, "ota-rollback-flash.bin")
+          make_flash(confirm, "ota-confirm-flash.bin")
           PY
 
-      - name: Verify unconfirmed OTA image rolls back to factory
-        if: matrix.chip == 'esp32'
+      - name: Verify unconfirmed OTA candidate rolls back
         shell: bash
         run: |
           set -euo pipefail
-          IMAGE="$RUNNER_TEMP/ota-rollback-flash.bin"
-          FIRST_LOG="$RUNNER_TEMP/ota-rollback-first-boot.log"
-          SECOND_LOG="$RUNNER_TEMP/ota-rollback-second-boot.log"
+          image="$RUNNER_TEMP/ota-rollback-flash.bin"
+          first="$RUNNER_TEMP/ota-rollback-first-boot.log"
+          second="$RUNNER_TEMP/ota-rollback-second-boot.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_ROLLBACK_TEST: CANDIDATE" --save-state 2>&1 | tee "$first"
+          grep -F "OTA_ROLLBACK_TEST: CANDIDATE" "$first"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_ROLLBACK_TEST: FACTORY" 2>&1 | tee "$second"
+          grep -F "OTA_ROLLBACK_TEST: FACTORY" "$second"
+          ! grep -Fq "OTA_ROLLBACK_TEST: CANDIDATE" "$second"
 
-          # First boot must execute ota_0. Save flash state on exit so the
-          # bootloader's PENDING_VERIFY transition survives the emulator restart.
-          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
-            --timeout 30s --exit-on "OTA_ROLLBACK_TEST: CANDIDATE" --save-state \
-            2>&1 | tee "$FIRST_LOG"
-          grep -F "OTA_ROLLBACK_TEST: CANDIDATE" "$FIRST_LOG"
-
-          # The candidate deliberately never confirms itself. On the next
-          # reset, the bootloader must reject it and start the factory image.
-          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
-            --timeout 30s --exit-on "OTA_ROLLBACK_TEST: FACTORY" \
-            2>&1 | tee "$SECOND_LOG"
-          grep -F "OTA_ROLLBACK_TEST: FACTORY" "$SECOND_LOG"
-          if grep -Fq "OTA_ROLLBACK_TEST: CANDIDATE" "$SECOND_LOG"; then
-            echo "Unconfirmed OTA candidate booted again instead of rolling back" >&2
-            exit 1
-          fi
-
-      - name: Verify healthy OTA image is confirmed and remains selected
-        if: matrix.chip == 'esp32'
+      - name: Verify healthy OTA candidate remains confirmed
         shell: bash
         run: |
           set -euo pipefail
-          IMAGE="$RUNNER_TEMP/ota-confirm-flash.bin"
-          FIRST_LOG="$RUNNER_TEMP/ota-confirm-first-boot.log"
-          SECOND_LOG="$RUNNER_TEMP/ota-confirm-second-boot.log"
+          image="$RUNNER_TEMP/ota-confirm-flash.bin"
+          first="$RUNNER_TEMP/ota-confirm-first-boot.log"
+          second="$RUNNER_TEMP/ota-confirm-second-boot.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_CONFIRM_TEST: CONFIRMED" --save-state 2>&1 | tee "$first"
+          grep -F "OTA_CONFIRM_TEST: CONFIRMED" "$first"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_CONFIRM_TEST: PERSISTED" 2>&1 | tee "$second"
+          grep -F "OTA_CONFIRM_TEST: PERSISTED" "$second"
+          ! grep -Fq "OTA_CONFIRM_TEST: CONFIRMED" "$second"
 
-          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
-            --timeout 30s --exit-on "OTA_CONFIRM_TEST: CONFIRMED" --save-state \
-            2>&1 | tee "$FIRST_LOG"
-          grep -F "OTA_CONFIRM_TEST: CONFIRMED" "$FIRST_LOG"
+      # ESP32-S3 is a compile/emulator portability target, not approved hardware.
+      - name: Build ESP32-S3 portability target
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: firmware/rust
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR=target/esp32s3 cargo -Z build-std=core,alloc build --locked --release \
+            --target xtensa-esp32s3-none-elf --no-default-features --features chip-esp32s3
+          espflash save-image --chip esp32s3 --merge \
+            target/esp32s3/xtensa-esp32s3-none-elf/release/lunar-rust-esp32 \
+            target/esp32s3/lunar-esp32s3-merged.bin
 
-          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$IMAGE" \
-            --timeout 30s --exit-on "OTA_CONFIRM_TEST: PERSISTED" \
-            2>&1 | tee "$SECOND_LOG"
-          grep -F "OTA_CONFIRM_TEST: PERSISTED" "$SECOND_LOG"
-          if grep -Fq "OTA_CONFIRM_TEST: CONFIRMED" "$SECOND_LOG"; then
-            echo "OTA image unexpectedly required confirmation again" >&2
-            exit 1
-          fi
+      - name: Boot ESP32-S3 portability target in emulator
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: firmware/rust
+        run: |
+          set -euo pipefail
+          log="target/esp32s3/emulator.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32s3 \
+            --firmware target/esp32s3/lunar-esp32s3-merged.bin \
+            --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
+          grep -F "No valid saved configuration" "$log"
 
-      - name: Upload OTA rollback emulator logs
-        if: always() && matrix.chip == 'esp32'
+      - name: Upload emulator and OTA rollback evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rust-esp32-ota-rollback-${{ github.sha }}
+          name: rust-esp32-validation-\${{ github.sha }}
           path: |
-            ${{ runner.temp }}/ota-rollback-first-boot.log
-            ${{ runner.temp }}/ota-rollback-second-boot.log
-            ${{ runner.temp }}/ota-confirm-first-boot.log
-            ${{ runner.temp }}/ota-confirm-second-boot.log
+            firmware/rust/target/esp32-emulator.log
+            firmware/rust/target/esp32s3/emulator.log
+            \${{ runner.temp }}/ota-rollback-first-boot.log
+            \${{ runner.temp }}/ota-rollback-second-boot.log
+            \${{ runner.temp }}/ota-confirm-first-boot.log
+            \${{ runner.temp }}/ota-confirm-second-boot.log
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload emulator evidence
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-${{ matrix.chip }}-emulator-${{ github.sha }}
-          path: |
-            firmware/rust/target/${{ matrix.chip }}/lunar-${{ matrix.chip }}-merged.bin
-            firmware/rust/target/${{ matrix.chip }}/emulator.log
-          if-no-files-found: error
-          retention-days: 14
+      # Publish only after all tests pass. This is not a signed OTA/client release.
+      - name: Publish public development flashing package
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/lunar-rust-esp32"
+          mkdir -p "$package"
+          cp -a dist/lunar-rust-esp32/. "$package/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan rust-esp32-artifacts
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p "builds/$GITHUB_SHA"
+          cp -a "$package/." "builds/$GITHUB_SHA/"
+          git add "builds/$GITHUB_SHA"
+          git commit -m "Publish ESP32 Rust development package $GITHUB_SHA"
+          git push --force origin HEAD:rust-esp32-artifacts

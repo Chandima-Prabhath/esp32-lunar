@@ -1,11 +1,8 @@
 /target/
 **/target/
 dist/
-build/
+node_modules/
 config.bin
 ota_private_key.txt
-node_modules/
-bun.lock
-package.json
 *.elf
 *.bin

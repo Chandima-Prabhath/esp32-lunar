@@ -1,21 +1,21 @@
 # ESP32 Lunar
 
-ESP32 Lunar is the firmware platform for the Moon Lamp product. **Rust is the sole device-firmware implementation.** The repository's active firmware workspace is `firmware/rust/`; new device features, hardware support, tests and architecture work belong there.
+ESP32 Lunar is the firmware platform for the Moon Lamp product. **Rust is the sole device-firmware implementation.** The active firmware workspace is `firmware/rust/`; new device features, hardware support, tests and architecture work belong there.
 
-## Firmware architecture
+## Repository layout
 
-- `firmware/rust/crates/lunar-core`: portable, `no_std` product and OTA domain logic.
+- `firmware/rust/`: `no_std` ESP32 firmware and Cargo workspace.
+- `firmware/rust/crates/lunar-core`: portable product and OTA domain logic.
 - `firmware/rust/src/platform`: ESP-HAL, Embassy, chip and board adapters.
 - `firmware/rust/boards`: partition layouts and explicit hardware profiles.
-- `firmware/rust/src/control.rs`: bounded local control API and dashboard.
 - `ota/v2`: shared, versioned OTA descriptor, compatibility and image protocol.
-- `tools/ota`: host-side Rust OTA release packager and signing-key utility.
+- `tools/ota` and `ota/v2`: Go host-side signing, release packaging and protocol validation. This tooling does not run on the device.
 - `relay`: Cloudflare delivery Worker for the Rust OTA v2 namespace.
-- `.github/workflows/rust-firmware.yml`: Rust build, package, emulator and OTA rollback validation.
+- `.github/workflows/rust-firmware.yml`: firmware build, package, emulator and OTA rollback CI.
 
-TinyGo application code, the custom C bootloader, Go device adapters, and their build/emulator scripts have been removed from this branch. The historical `main` and `dev` branches are intentionally untouched and remain the recovery/reference path until a separately approved migration.
+The Rust branch contains no legacy device runtime or TinyGo build system. The historical `main` and `dev` branches are intentionally preserved as the recovery/reference path until a separately approved migration.
 
-## Current firmware foundations
+## Firmware foundations
 
 - `no_std` Rust firmware using ESP-HAL and Embassy.
 - Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and local HTTP control application.
@@ -38,12 +38,14 @@ This branch is the Rust development line, not a client production release. Befor
 
 Never weaken TLS certificate date validation or trust an unauthenticated network clock. The HTTP Date parser does not authenticate time.
 
-## Build and development workflow
+## Build and CI
 
-GitHub Actions builds the firmware and creates a Linux flashing package; a local Rust toolchain is not required for the normal development flash workflow. The workflow publishes development artifacts to the dedicated `rust-esp32-artifacts` branch for the one-command flasher. These are not signed OTA releases or client releases.
+GitHub Actions builds the firmware and creates a Linux flashing package; a local Rust toolchain is not required for the normal development flash workflow. CI caches the Xtensa toolchain, Cargo build outputs and ESP-IDF bootloader builder outputs. Routine pushes run classic ESP32 tests and OTA rollback emulation; ESP32-S3 portability validation is available through manual workflow dispatch. See [docs/CI.md](docs/CI.md).
 
-The active working branch remains `experiment/rust-esp32` for now. CI success does not authorize physical flashing, deployment or production release. `main` and `dev` are not changed by this cleanup.
+The workflow publishes development flashing artifacts to the dedicated `rust-esp32-artifacts` branch for the one-command flasher. These are not signed OTA releases or client releases.
+
+The active working branch remains `experiment/rust-esp32`. CI success does not authorize physical flashing, deployment or production release. `main` and `dev` are not changed by this development branch.
 
 ## OTA delivery
 
-The Rust host packager signs the shared OTA v2 format using the external `OTA_PRIVATE_KEY`; the matching public key is committed in `ota/pubkey.go`. The Cloudflare Worker currently provides the `/rust-v2/` delivery namespace. Keep this relay until direct authenticated HTTPS delivery from GitHub is implemented and verified end to end.
+The Go host-side release tool signs the shared OTA v2 format using the external `OTA_PRIVATE_KEY`; the matching public key is committed in `ota/pubkey.go`. The Cloudflare Worker currently provides the `/rust-v2/` delivery namespace. Keep this relay until the device has a fully validated direct HTTPS downloader end to end.

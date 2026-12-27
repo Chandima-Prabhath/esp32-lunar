@@ -6,7 +6,7 @@ Rust is the only active device-firmware language. The Cargo workspace under `fir
 
 ## Host-side OTA tooling
 
-The Go code retained under `tools/ota` is host tooling only. It builds signed Rust OTA v2 release envelopes and manages the signing key. It is not linked into device firmware. The protocol implementation under `ota/v2` is shared with Rust compatibility tests and must remain format-stable.
+The Go code retained under `tools/ota` and `ota/v2` runs on development/release machines and in CI only. It creates signed Rust OTA v2 release envelopes, manages the signing key and validates the shared wire format. It is not linked into device firmware. Keep the protocol format stable with the Rust compatibility tests.
 
 ## Delivery
 
@@ -14,4 +14,4 @@ The Cloudflare Worker serves only the Rust OTA v2 asset namespace on this branch
 
 ## Branch safety
 
-This cleanup is limited to `experiment/rust-esp32`. The legacy production/reference branches `main` and `dev` are intentionally preserved. Do not merge this development branch into either without an explicit migration/release decision.
+This cleanup is limited to `experiment/rust-esp32`. The historical `main` and `dev` branches are intentionally preserved. Do not merge this development branch into either without an explicit migration/release decision.
