@@ -215,7 +215,8 @@ pub fn install_signed_update<S: lunar_core::ota::ImageSource>(
     current_version: u32,
     channel: lunar_core::ota::protocol::Channel,
 ) -> Result<(), lunar_core::ota::TransactionError<S::Error, ()>> {
-    use lunar_core::ota::{Ed25519ReleaseAuthenticator, install as install_transaction};
+    use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
+    use lunar_core::ota::install as install_transaction;
 
     let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
         .map_err(lunar_core::ota::TransactionError::Flash)?;
