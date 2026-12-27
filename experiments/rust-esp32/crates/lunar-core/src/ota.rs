@@ -10,7 +10,6 @@ pub mod crypto;
 pub mod esp_image;
 pub mod protocol;
 
-use crate::ChipFamily;
 use protocol::{Channel, ReleaseDescriptor, SignedMetadata, SIGNING_PAYLOAD_SIZE};
 
 pub const OTA_CHUNK_SIZE: usize = 1024;
@@ -920,7 +919,7 @@ pub mod http {
         #[test]
         fn parses_authenticated_http_date_and_checks_weekday() {
             let (head, _) = parse_response_head(
-                b"HTTP/1.1 200 OK\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\n\\r\\n"
+                b"HTTP/1.1 200 OK\r\nDate: Sun, 27 Dec 2026 09:00:00 GMT\r\n\r\n"
             ).unwrap();
             assert_eq!(head.date_unix_seconds(), Some(1_798_362_000));
         }
@@ -937,7 +936,7 @@ pub mod http {
                 assert_eq!(parse_http_date(date), Err(ParseError::InvalidDate));
             }
             assert_eq!(
-                parse_response_head(b"HTTP/1.1 200 OK\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\n\\r\\n"),
+                parse_response_head(b"HTTP/1.1 200 OK\r\nDate: Sun, 27 Dec 2026 09:00:00 GMT\r\nDate: Sun, 27 Dec 2026 09:00:00 GMT\r\n\r\n"),
                 Err(ParseError::DuplicateDate)
             );
         }
