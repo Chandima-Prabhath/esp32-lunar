@@ -1,5 +1,7 @@
 # Production readiness checklist
 
+Project-wide rules and approval boundaries are defined in [POLICIES.md](../POLICIES.md). This checklist tracks implementation status and does not override those policies.
+
 Rust is the sole firmware implementation, but this branch is still an engineering prototype and is not a client production release.
 
 ## OTA security and recovery

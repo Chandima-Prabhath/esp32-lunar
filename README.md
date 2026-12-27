@@ -25,6 +25,10 @@ The Rust branch contains no legacy device runtime or TinyGo build system. The hi
 - Signed OTA v2 parsing and verification, Ed25519, SHA-256, ESP image validation, inactive-slot operations and readback checks.
 - Rollback-enabled ESP-IDF bootloader packaging plus emulator coverage for rollback and first-boot confirmation.
 
+## Project policies
+
+Repository-wide safety, security, release and manufacturing rules are defined in [POLICIES.md](POLICIES.md). This is the authoritative policy document; changes to it trigger CI.
+
 ## Production readiness
 
 This branch is the Rust development line, not a client production release. Before production OTA or manufacturing, finish and validate:

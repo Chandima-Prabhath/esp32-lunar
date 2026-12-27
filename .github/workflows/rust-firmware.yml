@@ -11,6 +11,7 @@ on:
       - "relay/**"
       - "go.mod"
       - ".gitignore"
+      - "POLICIES.md"
   pull_request:
     paths:
       - "firmware/rust/**"
