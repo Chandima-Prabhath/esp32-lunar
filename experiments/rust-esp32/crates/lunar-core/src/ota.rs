@@ -512,6 +512,8 @@ pub mod http {
         UnsupportedTransferEncoding,
         UnsupportedContentEncoding,
         DuplicateLocation,
+        DuplicateDate,
+        InvalidDate,
         LocationTooLong,
         InvalidLocation,
         UnsupportedRedirect,
@@ -523,11 +525,17 @@ pub mod http {
         pub content_length: Option<u32>,
         location: [u8; MAX_LOCATION_BYTES],
         location_len: usize,
+        date_unix_seconds: Option<u64>,
     }
 
     impl ResponseHead {
         pub fn location(&self) -> Option<&[u8]> {
             (self.location_len != 0).then_some(&self.location[..self.location_len])
+        }
+
+        /// Authenticated HTTP Date value, parsed as Unix seconds.
+        pub const fn date_unix_seconds(&self) -> Option<u64> {
+            self.date_unix_seconds
         }
     }
 
@@ -569,6 +577,7 @@ pub mod http {
             content_length: None,
             location: [0; MAX_LOCATION_BYTES],
             location_len: 0,
+            date_unix_seconds: None,
         };
 
         let mut cursor = if status_end == header.len() {
@@ -623,6 +632,11 @@ pub mod http {
                 if !value.eq_ignore_ascii_case(b"identity") {
                     return Err(ParseError::UnsupportedContentEncoding);
                 }
+            } else if name.eq_ignore_ascii_case(b"date") {
+                if result.date_unix_seconds.is_some() {
+                    return Err(ParseError::DuplicateDate);
+                }
+                result.date_unix_seconds = Some(parse_http_date(value)?);
             } else if name.eq_ignore_ascii_case(b"location") {
                 if result.location_len != 0 {
                     return Err(ParseError::DuplicateLocation);
@@ -682,6 +696,74 @@ pub mod http {
                 .ok_or(ParseError::InvalidContentLength)?;
         }
         Ok(result)
+    }
+
+    /// Parse the strict IMF-fixdate form used by HTTP Date headers.
+    /// The accepted range is deliberately limited to the product clock policy.
+    fn parse_http_date(value: &[u8]) -> Result<u64, ParseError> {
+        if value.len() != 29
+            || value.get(3..5) != Some(&b", "[..])
+            || value[7] != b' '
+            || value[11] != b' '
+            || value[16] != b' '
+            || value[19] != b':'
+            || value[22] != b':'
+            || value.get(25..) != Some(&b" GMT"[..])
+        {
+            return Err(ParseError::InvalidDate);
+        }
+
+        const WEEKDAYS: [&[u8; 3]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
+        const MONTHS: [&[u8; 3]; 12] = [
+            b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun",
+            b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
+        ];
+        let weekday = WEEKDAYS.iter().position(|name| value[..3] == name[..]).ok_or(ParseError::InvalidDate)?;
+        let month = MONTHS.iter().position(|name| value[8..11] == name[..]).ok_or(ParseError::InvalidDate)? as u32 + 1;
+        let day = parse_fixed_decimal(&value[5..7]).ok_or(ParseError::InvalidDate)?;
+        let year = parse_fixed_decimal(&value[12..16]).ok_or(ParseError::InvalidDate)?;
+        let hour = parse_fixed_decimal(&value[17..19]).ok_or(ParseError::InvalidDate)?;
+        let minute = parse_fixed_decimal(&value[20..22]).ok_or(ParseError::InvalidDate)?;
+        let second = parse_fixed_decimal(&value[23..25]).ok_or(ParseError::InvalidDate)?;
+
+        if !(2024..=2100).contains(&year) || hour > 23 || minute > 59 || second > 59 {
+            return Err(ParseError::InvalidDate);
+        }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let month_days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        if day == 0 || day > month_days[(month - 1) as usize] {
+            return Err(ParseError::InvalidDate);
+        }
+
+        let mut days = 0u64;
+        for y in 1970..year {
+            days += if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 366 } else { 365 };
+        }
+        for m in 1..month {
+            days += days_in_month(year, m) as u64;
+        }
+        days += (day - 1) as u64;
+        if (days + 4) % 7 != weekday as u64 {
+            return Err(ParseError::InvalidDate);
+        }
+        Ok(days * 86_400 + (hour * 3_600 + minute * 60 + second) as u64)
+    }
+
+    fn days_in_month(year: u32, month: u32) -> u32 {
+        match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+            2 => 28,
+            _ => 0,
+        }
+    }
+
+    fn parse_fixed_decimal(value: &[u8]) -> Option<u32> {
+        if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        value.iter().try_fold(0u32, |n, byte| n.checked_mul(10)?.checked_add((*byte - b'0') as u32))
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -833,6 +915,34 @@ pub mod http {
                 b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
             ).unwrap();
             assert_eq!(redirect_target(&success), Err(ParseError::InvalidStatusLine));
+        }
+
+        #[test]
+        fn parses_authenticated_http_date_and_checks_weekday() {
+            let (head, _) = parse_response_head(
+                b"HTTP/1.1 200 OK\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\n\\r\\n"
+            ).unwrap();
+            assert_eq!(head.date_unix_seconds(), Some(1_798_362_000));
+        }
+
+        #[test]
+        fn rejects_invalid_or_duplicate_http_dates() {
+            for date in [
+                b"Sun, 27 Dec 2026 25:00:00 GMT".as_slice(),
+                b"Mon, 27 Dec 2026 09:00:00 GMT".as_slice(),
+                b"Sun, 29 Feb 2027 09:00:00 GMT".as_slice(),
+                b"Sun, 27 Dec 2026 09:00:00 PST".as_slice(),
+                b"Sun, 27 Dec 2026 09:00:60 GMT".as_slice(),
+            ] {
+                let mut response = std::vec::Vec::from(&b"HTTP/1.1 200 OK\\r\\nDate: "[..]);
+                response.extend_from_slice(date);
+                response.extend_from_slice(b"\\r\\n\\r\\n");
+                assert_eq!(parse_response_head(&response), Err(ParseError::InvalidDate));
+            }
+            assert_eq!(
+                parse_response_head(b"HTTP/1.1 200 OK\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\n\\r\\n"),
+                Err(ParseError::DuplicateDate)
+            );
         }
 
         #[test]
