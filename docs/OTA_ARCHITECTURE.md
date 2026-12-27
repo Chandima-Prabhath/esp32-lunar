@@ -190,7 +190,7 @@ ordinary CI.
 
 ## 9. Retirement plan for provisional OTA v2
 
-1. Implement the new shared Rust manifest/parser and host release CLI.
+1. [x] Implement the new shared Rust manifest/parser and host release CLI.
 2. Implement the plain-HTTP client and signed update transaction.
 3. Add end-to-end host/fault-injection/emulator tests and validate the release
    package independently.

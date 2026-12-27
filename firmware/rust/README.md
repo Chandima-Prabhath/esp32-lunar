@@ -9,18 +9,27 @@ This is the sole device-firmware implementation for the Moon Lamp product. The w
 - Power, brightness, steady/breathing/pulse scenes and HTML control panel. LED output is simulated until the physical interface is selected.
 - Versioned settings records with redundant journal slots, readback and power-loss-safe commits.
 - Explicit chip-family build features and board-specific profiles.
-- OTA v2 parsing, compatibility checks, domain-separated Ed25519 verification, streaming SHA-256, ESP image validation and bounded OTA transaction state machine.
+- Rust-native single-image update manifest parsing, domain-separated Ed25519 verification, key identifiers and a host release package tool. The old OTA v2 protocol remains only as temporary migration scaffolding.
 - ESP-IDF partition-backed inactive-slot operations, readback verification, rollback-enabled bootloader packaging and emulator tests.
 
 ## OTA integration boundary
 
-The portable OTA transaction and flash adapter exist, but the network-to-flash updater is not complete. Production OTA still requires bounded HTTP transport, signed metadata preflight before erase, streaming image download and activation, hardware-backed anti-rollback state, signing-key lifecycle controls, and first-boot health confirmation. Firmware authenticity is based on the embedded Ed25519 release-verification key, not public CA certificates.
+The Rust-native single-image manifest and host package tool are implemented, but the device network-to-flash updater is not complete. Remaining work includes bounded plain-HTTP transport, signed metadata preflight before erase, streaming image download, partition-derived inactive-slot selection, persistent anti-rollback, activation, recovery and first-boot health integration. The current Go v2 and Worker paths are provisional and will be retired after the replacement passes end-to-end tests.
 
-The OTA transport carries no credentials. HTTP interception can cause denial of service or corrupt bytes, but the signed metadata and image digest prevent unauthorised firmware installation. TLS may be added as optional defence in depth, not as the firmware trust anchor.
+The device transport will use plain HTTP for public firmware bytes. It carries no credentials or customer secrets. Network interception can cause denial of service or corrupt bytes; the signed manifest and image digest prevent unauthorised firmware installation. No certificate store, certificate-expiry check or trusted network clock is required.
 
 ## Host release tooling
 
-`go run ./tools/ota release-rust-v2` packages a standard ESP-IDF image into both OTA slots and signs the shared OTA v2 metadata envelope. This is host-side release tooling; device firmware is Rust. The Worker serves `/rust-v2/latest/metadata.bin` and `/rust-v2/vN/app-a.bin` / `app-b.bin`. Keep the private signing key outside the repository and firmware.
+The Rust host tool packages one ESP-IDF image and signs one canonical manifest. From `firmware/rust`, run:
+
+```sh
+cargo run --locked -p lunar-release -- package \
+  path/to/lunar-rust-esp32.bin \
+  boards/profiles/esp32-prototype.toml \
+  43 1 development out/update-43
+```
+
+Set `LUNAR_OTA_SIGNING_KEY_HEX` to the 32-byte Ed25519 seed as 64 hex characters. The tool refuses to sign if its derived public key does not match the firmware trust anchor. Never commit the private key or expose it to ordinary CI. The Go v2 packager and Worker are temporary and will be removed after replacement validation.
 
 ## Hardware boundary
 

@@ -2,9 +2,36 @@ use std::{env, fs, path::Path, process};
 
 use ed25519_dalek::{Signer, SigningKey};
 use lunar_core::{
-    crypto::{RELEASE_PUBLIC_KEY, sha256},
+    crypto::{RELEASE_PUBLIC_KEY, Sha256State, sha256},
+    ota::{Sha256Engine, esp_image::{ImageReader, validate as validate_esp_image}},
     update::{SignedUpdateManifest, UpdateChannel, UpdateManifest},
 };
+
+struct SliceReader<'a> {
+    image: &'a [u8],
+}
+
+impl ImageReader for SliceReader<'_> {
+    type Error = ();
+
+    fn read_exact_at(&mut self, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+        let start = usize::try_from(offset).map_err(|_| ())?;
+        let end = start.checked_add(output.len()).ok_or(())?;
+        let source = self.image.get(start..end).ok_or(())?;
+        output.copy_from_slice(source);
+        Ok(())
+    }
+}
+
+struct HostSha256;
+
+impl Sha256Engine for HostSha256 {
+    type State = Sha256State;
+
+    fn start(&self) -> Self::State { Sha256State::new() }
+    fn update(&self, state: &mut Self::State, bytes: &[u8]) { state.update(bytes); }
+    fn finish(&self, state: Self::State) -> [u8; 32] { state.finalize() }
+}
 
 fn main() {
     if let Err(error) = run() {
@@ -66,7 +93,18 @@ fn run() -> Result<(), String> {
         );
     }
 
-    let mut manifest = UpdateManifest {
+    let chip_id = profile_number(&profile, "chip_id")? as u16;
+    let silicon_revision = profile_number(&profile, "mcu_revision_min")? as u16;
+    let mut image_reader = SliceReader { image: &image };
+    validate_esp_image(
+        &mut image_reader,
+        &HostSha256,
+        image_size,
+        chip_id,
+        silicon_revision,
+    ).map_err(|error| format!("firmware is not a valid image for this board profile: {error:?}"))?;
+
+    let manifest = UpdateManifest {
         firmware_version,
         security_version,
         channel,
@@ -203,6 +241,39 @@ fn to_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_manifest_signing_round_trips_and_rejects_wrong_key() {
+        let signing_key = SigningKey::from_bytes(&[0x42; 32]);
+        let public_key = signing_key.verifying_key().to_bytes();
+        let mut manifest = UpdateManifest {
+            firmware_version: 7,
+            security_version: 1,
+            channel: UpdateChannel::Development,
+            mcu_family: 1,
+            mcu_variant: 1,
+            hardware_revision_min: 0,
+            hardware_revision_max: 0,
+            silicon_revision_min: 301,
+            silicon_revision_max: 301,
+            bootloader_abi: 2,
+            minimum_flash_bytes: 4 * 1024 * 1024,
+            image_size: 4096,
+            product_id: fixed_id("moonlamp").unwrap(),
+            board_id: fixed_id("esp32-prototype").unwrap(),
+            layout_id: fixed_id("lunar-esp32-ab").unwrap(),
+            image_sha256: [0x5a; 32],
+            key_id: [0; 8],
+        };
+        manifest.key_id = UpdateManifest::key_id_for(&public_key);
+        let payload = manifest.signing_payload().unwrap();
+        let signature = signing_key.sign(&payload).to_bytes();
+        let signed = SignedUpdateManifest { manifest, signature };
+        let encoded = signed.encode().unwrap();
+        let parsed = SignedUpdateManifest::parse(&encoded).unwrap();
+        assert!(parsed.verify(&public_key));
+        assert!(!parsed.verify(&[0x43; 32]));
+    }
 
     #[test]
     fn profile_parser_handles_strings_and_hex_numbers() {
