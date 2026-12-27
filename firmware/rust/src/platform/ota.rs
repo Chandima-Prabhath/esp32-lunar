@@ -83,19 +83,19 @@ impl<'a> FlashOtaAdapter<'a> {
         let (booted_slot, subtype, capacity) = flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
-            crate::storage::validate_runtime_partition_layout(flash, table_buffer)?;
+            crate::storage::validate_runtime_partition_layout(flash, table_buffer).map_err(|_| { println!("OTA flash failure: runtime partition-layout validation"); () })?;
             let booted_slot = {
-                let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
-                let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
+                let table = read_partition_table(flash, table_buffer).map_err(|_| { println!("OTA flash failure: reading partition table"); () })?;
+                let booted = table.booted_partition().map_err(|_| { println!("OTA flash failure: identifying booted partition"); () })?.ok_or_else(|| { println!("OTA flash failure: booted partition unavailable"); () })?;
                 match booted.partition_type() {
                     PartitionType::App(AppPartitionSubType::Factory) => None,
                     PartitionType::App(AppPartitionSubType::Ota0) => Some(OtaSlot::A),
                     PartitionType::App(AppPartitionSubType::Ota1) => Some(OtaSlot::B),
-                    _ => return Err(()),
+                    _ => { println!("OTA flash failure: unsupported booted app partition"); return Err(()); }
                 }
             };
-            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
-            let (region, subtype) = updater.next_partition().map_err(|_| ())?;
+            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| { println!("OTA flash failure: initializing OTA updater"); () })?;
+            let (region, subtype) = updater.next_partition().map_err(|_| { println!("OTA flash failure: selecting next OTA partition"); () })?;
             let capacity = region.capacity() as u32;
             drop(region);
             drop(updater);
@@ -104,7 +104,7 @@ impl<'a> FlashOtaAdapter<'a> {
         let slot = match subtype {
             AppPartitionSubType::Ota0 => OtaSlot::A,
             AppPartitionSubType::Ota1 => OtaSlot::B,
-            _ => return Err(()),
+            _ => { println!("OTA flash failure: updater selected a non-OTA target"); return Err(()); }
         };
         Ok(Self { flash, table_buffer, slot, subtype, capacity, booted_slot })
     }
@@ -123,9 +123,9 @@ impl<'a> FlashOtaAdapter<'a> {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
             let entry = {
-                let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
+                let table = read_partition_table(flash, table_buffer).map_err(|_| { println!("OTA flash failure: rereading partition table"); () })?;
                 table.find_partition(PartitionType::App(self.subtype))
-                    .map_err(|_| ())?.ok_or(())?
+                    .map_err(|_| { println!("OTA flash failure: searching target app partition"); () })?.ok_or_else(|| { println!("OTA flash failure: target app partition missing"); () })?
             };
             let mut region = entry.as_auto_flash_region(flash);
             operation(&mut region)
@@ -139,19 +139,19 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         if slot != self.slot { return Err(()); }
         let erase_length = image_length.checked_add(4095).ok_or(())? & !4095;
         if erase_length > self.capacity { return Err(()); }
-        self.with_region(|region| region.erase(0, erase_length).map_err(|_| ()))
+        self.with_region(|region| region.erase(0, erase_length).map_err(|_| { println!("OTA flash failure: erasing inactive slot ({} bytes)", erase_length); () }))
     }
     fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
         if slot != self.slot || offset % 16 != 0 || bytes.len() % 16 != 0 { return Err(()); }
         let end = offset.checked_add(bytes.len() as u32).ok_or(())?;
         if end > self.capacity { return Err(()); }
-        self.with_region(|region| region.write(offset, bytes).map_err(|_| ()))
+        self.with_region(|region| region.write(offset, bytes).map_err(|_| { println!("OTA flash failure: writing inactive slot at {:#x} ({} bytes)", offset, bytes.len()); () }))
     }
     fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         let end = offset.checked_add(output.len() as u32).ok_or(())?;
         if end > self.capacity { return Err(()); }
-        self.with_region(|region| region.read(offset, output).map_err(|_| ()))
+        self.with_region(|region| region.read(offset, output).map_err(|_| { println!("OTA flash failure: reading inactive slot at {:#x} ({} bytes)", offset, output.len()); () }))
     }
     fn before_activate(
         &mut self,
@@ -160,8 +160,9 @@ impl OtaFlash for FlashOtaAdapter<'_> {
     ) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         FlashConfigStore::new(self.flash, self.table_buffer)
-            .map_err(|_| ())?
+            .map_err(|_| { println!("OTA flash failure: opening persistent config store before activation"); () })?
             .stage_pending_ota(manifest, slot)
+            .map_err(|_| { println!("OTA flash failure: persisting pending OTA candidate"); () })
     }
 
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
@@ -171,11 +172,11 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
-            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
-            let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
+            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| { println!("OTA flash failure: initializing updater for activation"); () })?;
+            let (region, next_subtype) = updater.next_partition().map_err(|_| { println!("OTA flash failure: reselecting target before activation"); () })?;
             drop(region);
-            if next_subtype != self.subtype { return Err(()); }
-            updater.activate_next_partition().map_err(|_| ())
+            if next_subtype != self.subtype { println!("OTA flash failure: OTA target changed between write and activation"); return Err(()); }
+            updater.activate_next_partition().map_err(|_| { println!("OTA flash failure: bootloader rejected OTA partition activation"); () })
         })
     }
 }
