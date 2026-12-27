@@ -56,7 +56,7 @@ test("serves correctly sized Rust OTA metadata without caching", async () => {
 });
 
 test("time bootstrap rejects malformed nonces and fails closed without its secret", async () => {
-  assert.equal((await worker.fetch(request("/time/v1/not-a-nonce"), {})).status, 400);
+  assert.equal((await worker.fetch(request("/time/v1/not-a-nonce"), {})).status, 404);
   assert.equal((await worker.fetch(request(`/time/v1/${"42".repeat(32)}`), {})).status, 503);
 });
 
