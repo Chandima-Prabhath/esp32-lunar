@@ -577,6 +577,7 @@ jobs:
           CARGO_TARGET_DIR=target/esp32s3 cargo -Z build-std=core,alloc build --locked --release \
             --target xtensa-esp32s3-none-elf --no-default-features --features chip-esp32s3
           espflash save-image --chip esp32s3 --merge \
+            --partition-table boards/partitions/esp32-4mb.csv \
             target/esp32s3/xtensa-esp32s3-none-elf/release/lunar-rust-esp32 \
             target/esp32s3/lunar-esp32s3-merged.bin
 
