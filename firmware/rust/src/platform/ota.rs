@@ -67,6 +67,8 @@ impl<'a> FlashOtaAdapter<'a> {
         table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
     ) -> Result<Self, ()> {
         let (booted_slot, subtype, capacity) = flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let flash = &mut *flash;
             let booted_slot = {
                 let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
                 let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
@@ -113,6 +115,8 @@ impl<'a> FlashOtaAdapter<'a> {
         let flash = self.flash;
         let table_buffer = &mut *self.table_buffer;
         flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let flash = &mut *flash;
             let entry = {
                 let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
                 table.find_partition(PartitionType::App(self.subtype))
@@ -156,6 +160,8 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         let flash = self.flash;
         let table_buffer = &mut *self.table_buffer;
         flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let flash = &mut *flash;
             let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
             let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
             drop(region);

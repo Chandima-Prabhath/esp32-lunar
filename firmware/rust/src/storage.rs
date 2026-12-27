@@ -1,4 +1,5 @@
 //! Shared ESP flash adapter for configuration persistence and OTA.
+use core::cell::RefCell;
 use embassy_sync::blocking_mutex::{raw::CriticalSectionRawMutex, Mutex};
 use esp_hal::{Blocking, flash::Flash};
 use esp_bootloader_esp_idf::{
@@ -15,7 +16,7 @@ use lunar_core::{
 pub use lunar_core::DeviceConfig as Settings;
 
 /// A single short-held lock serializes configuration and OTA flash operations.
-pub type SharedFlash = Mutex<CriticalSectionRawMutex, Flash<'static, Blocking>>;
+pub type SharedFlash = Mutex<CriticalSectionRawMutex, RefCell<Flash<'static, Blocking>>>;
 
 /// Start of the dedicated lunar_cfg data partition in the selected board map.
 pub const CONFIG_OFFSET: u32 = crate::platform::board::CONFIG_PARTITION_OFFSET;
@@ -50,6 +51,8 @@ impl FlashConfigStore {
     /// Confirm the running OTA image only after startup health checks complete.
     pub fn confirm_pending_ota(&mut self) -> Result<bool, ()> {
         self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let flash = &mut *flash;
             let table_bytes = PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN]);
             let (booted_partition, ota_partition) = {
                 let table = read_partition_table(flash, table_bytes).map_err(|_| ())?;
@@ -184,10 +187,16 @@ impl ConfigStore for FlashConfigStoreInner<'_> {
 
 impl ConfigStore for FlashConfigStore {
     fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
-        self.flash.lock(|flash| FlashConfigStoreInner { flash }.load())
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            FlashConfigStoreInner { flash: &mut *flash }.load()
+        })
     }
 
     fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
-        self.flash.lock(|flash| FlashConfigStoreInner { flash }.save(config))
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            FlashConfigStoreInner { flash: &mut *flash }.save(config)
+        })
     }
 }

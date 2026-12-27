@@ -2,7 +2,7 @@
 #![feature(asm_experimental_arch)]
 #![no_main]
 
-use core::str;
+use core::{cell::RefCell, str};
 
 use embassy_executor::Spawner;
 use lunar_core::ConfigStore;
@@ -150,10 +150,10 @@ async fn main(spawner: Spawner) -> ! {
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
-    let flash = FLASH.init(embassy_sync::blocking_mutex::Mutex::new(
+    let flash = FLASH.init(embassy_sync::blocking_mutex::Mutex::new(RefCell::new(
         Flash::new(peripherals.FLASH, FlashConfig::default())
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
-    ));
+    )));
     let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash));
     let mut settings = match store.load() {
         Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
