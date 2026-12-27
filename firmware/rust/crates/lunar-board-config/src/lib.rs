@@ -175,14 +175,14 @@ product_id = "moonlamp"
 board_id = "board-a"
 flash_layout_id = "layout-a"
 config_partition = "config"
-config_offset = 0x300000
+config_offset = 0x320000
 config_partition_bytes = 0x10000
 legacy_partition = "legacy"
 legacy_partition_offset = 0x9000
 legacy_partition_bytes = 0x6000
 legacy_config_offset = 0xA000
 nvs_partition = "nvs"
-nvs_offset = 0x310000
+nvs_offset = 0x330000
 nvs_bytes = 0x10000
 partition_table = "partitions.csv"
 release_channel = "development"
@@ -198,7 +198,7 @@ ota_app_slots = 2
 bootloader_abi = 2
 chip_id = 0
 "#;
-    const CSV: &str = "name,type,subtype,offset,size,flags\nlegacy,data,undefined,0x9000,0x6000,\nfactory,app,factory,0x20000,0x100000,\nota_0,app,ota_0,0x120000,0x100000,\nota_1,app,ota_1,0x220000,0x100000,\nconfig,data,undefined,0x300000,0x10000,\nnvs,data,nvs,0x310000,0x10000,\n";
+    const CSV: &str = "name,type,subtype,offset,size,flags\nlegacy,data,undefined,0x9000,0x6000,\nfactory,app,factory,0x20000,0x100000,\nota_0,app,ota_0,0x120000,0x100000,\nota_1,app,ota_1,0x220000,0x100000,\nconfig,data,undefined,0x320000,0x10000,\nnvs,data,nvs,0x330000,0x10000,\n";
 
     #[test]
     fn parses_complete_profile() {
@@ -216,9 +216,9 @@ chip_id = 0
     }
     #[test]
     fn rejects_profile_csv_drift_and_flash_overflow() {
-        let drift = CSV.replace("0x300000,0x10000", "0x2F0000,0x10000");
+        let drift = CSV.replace("0x320000,0x10000", "0x310000,0x10000");
         assert!(BoardProfile::parse(PROFILE, &drift).is_err());
-        let overflow = CSV.replace("0x310000,0x10000", "0x3F0000,0x20000");
+        let overflow = CSV.replace("0x330000,0x10000", "0x3F0000,0x20000");
         assert!(BoardProfile::parse(PROFILE, &overflow).is_err());
     }
 }
