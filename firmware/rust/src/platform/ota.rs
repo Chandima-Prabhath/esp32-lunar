@@ -40,6 +40,7 @@ pub fn prototype_identity(
     let flash_bytes = u32::try_from(runtime.flash_bytes)
         .map_err(|_| crate::platform::board::RuntimeIdentityError::FlashCapacityNotRepresentable)?;
     const fn fixed<const N: usize>(source: &[u8]) -> [u8; N] {
+        assert!(source.len() <= N, "board profile identifier exceeds OTA manifest field width");
         let mut output = [0u8; N];
         let mut index = 0;
         while index < source.len() && index < N {

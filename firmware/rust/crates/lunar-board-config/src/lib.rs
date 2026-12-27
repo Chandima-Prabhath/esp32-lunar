@@ -132,6 +132,32 @@ impl BoardProfile {
             self.number(key)?;
         }
 
+        // The firmware build script and release packager serialize these
+        // profile values into narrower integer fields. Reject overflow before
+        // either consumer can silently truncate a board identity.
+        for (key, maximum) in [
+            ("mcu_family_id", u8::MAX as u32),
+            ("mcu_variant_id", u16::MAX as u32),
+            ("hardware_revision_min", u16::MAX as u32),
+            ("hardware_revision_max", u16::MAX as u32),
+            ("mcu_revision_min", u16::MAX as u32),
+            ("mcu_revision_max", u16::MAX as u32),
+            ("bootloader_abi", u16::MAX as u32),
+            ("chip_id", u16::MAX as u32),
+        ] {
+            let value = self.number(key)?;
+            if value > maximum {
+                return Err(format!("board profile field '{key}' exceeds its encoded integer width"));
+            }
+        }
+        if self.number("mcu_family_id")? == 0 || self.number("bootloader_abi")? == 0 {
+            return Err("board profile MCU family and bootloader ABI must be nonzero".into());
+        }
+        if self.number("hardware_revision_max")? < self.number("hardware_revision_min")?
+            || self.number("mcu_revision_max")? < self.number("mcu_revision_min")? {
+            return Err("board profile hardware/silicon revision range is inverted".into());
+        }
+
         let config = self.find_named(self.string("config_partition")?)?;
         let legacy = self.find_named(self.string("legacy_partition")?)?;
         let nvs = self.find_named(self.string("nvs_partition")?)?;
@@ -247,9 +273,22 @@ chip_id = 0
             ("ESP32-S3 emulator", include_str!("../../../boards/profiles/esp32s3-emulator.toml")),
         ];
         for (name, profile) in PROFILES {
-            BoardProfile::parse(profile, PARTITIONS)
+            let parsed = BoardProfile::parse(profile, PARTITIONS)
                 .unwrap_or_else(|error| panic!("{name} profile is not release-manifest compatible: {error}"));
+            if *name == "classic ESP32" {
+                // Preserve the 16 bytes that the already-flashed prototype
+                // firmware derives from the original overlong identifier.
+                assert_eq!(parsed.string("flash_layout_id"), Ok("lunar-esp32-idf-"));
+            }
         }
+    }
+
+    #[test]
+    fn rejects_profile_integer_overflow_and_inverted_revision_ranges() {
+        let overflow = PROFILE.replace("mcu_variant_id = 1", "mcu_variant_id = 65536");
+        assert!(BoardProfile::parse(&overflow, CSV).unwrap_err().contains("mcu_variant_id"));
+        let inverted = PROFILE.replace("mcu_revision_min = 300", "mcu_revision_min = 302");
+        assert!(BoardProfile::parse(&inverted, CSV).unwrap_err().contains("range is inverted"));
     }
 
     #[test]

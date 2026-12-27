@@ -230,8 +230,7 @@ mod tests {
         product_id[..8].copy_from_slice(b"moonlamp");
         let mut board_id = [0u8; 24];
         board_id[..15].copy_from_slice(b"esp32-prototype");
-        let mut layout_id = [0u8; 16];
-        layout_id[..14].copy_from_slice(b"lunar-esp32-ab");
+        let layout_id = *b"lunar-esp32-idf-";
         UpdateManifest {
             firmware_version: 42,
             security_version: 1,

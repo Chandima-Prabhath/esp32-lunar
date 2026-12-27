@@ -830,7 +830,7 @@ mod tests {
             image_size: bytes.len() as u32,
             product_id: id(b"moonlamp"),
             board_id: id(b"esp32-prototype"),
-            layout_id: id(b"lunar-esp32-ab"),
+            layout_id: id(b"lunar-esp32-idf-"),
             image_sha256: test_digest(bytes),
             key_id: [1; 8],
         };
@@ -840,7 +840,7 @@ mod tests {
         DeviceIdentity {
             product_id: id(b"moonlamp"),
             board_id: id(b"esp32-prototype"),
-            layout_id: id(b"lunar-esp32-ab"),
+            layout_id: id(b"lunar-esp32-idf-"),
             hardware_revision: 0,
             mcu_family: 1,
             mcu_variant: 1,

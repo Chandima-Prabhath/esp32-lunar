@@ -254,7 +254,7 @@ mod tests {
             image_size: 4096,
             product_id: fixed_id("moonlamp").unwrap(),
             board_id: fixed_id("esp32-prototype").unwrap(),
-            layout_id: fixed_id("lunar-esp32-ab").unwrap(),
+            layout_id: fixed_id("lunar-esp32-idf-").unwrap(),
             image_sha256: [0x5a; 32],
             key_id: [0; 8],
         };
