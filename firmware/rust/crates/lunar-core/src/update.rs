@@ -3,7 +3,6 @@
 //! The manifest is independent of OTA slot topology. It authenticates one
 //! application image; the device chooses its own inactive slot.
 
-pub mod http;
 
 use crate::crypto::{RELEASE_PUBLIC_KEY, sha256, verify_ed25519};
 
