@@ -4,7 +4,6 @@
 //! firmware compatibility rules. No ESP-HAL, radio, flash or GPIO dependency.
 
 pub mod ota;
-pub mod trusted_time;
 
 pub const CONFIG_RECORD_SIZE: usize = 128;
 const CONFIG_CRC_OFFSET: usize = 105;

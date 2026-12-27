@@ -14,9 +14,9 @@ This is the sole device-firmware implementation for the Moon Lamp product. The w
 
 ## OTA integration boundary
 
-The portable OTA transaction and flash adapter exist, but the network-to-flash updater is not complete. Production OTA still requires authenticated replay-resistant time, a complete certificate and hostname trust policy, bounded HTTPS transport, metadata and hardware/channel/version checks before erase, image download and activation, persistent anti-rollback state, and first-boot health confirmation.
+The portable OTA transaction and flash adapter exist, but the network-to-flash updater is not complete. Production OTA still requires bounded HTTP transport, signed metadata preflight before erase, streaming image download and activation, hardware-backed anti-rollback state, signing-key lifecycle controls, and first-boot health confirmation. Firmware authenticity is based on the embedded Ed25519 release-verification key, not public CA certificates.
 
-A plain HTTP Date header or unauthenticated NTP response is not trusted time. Do not weaken certificate date checks or use a network-provided date without an independent signature bound to a fresh device challenge.
+The OTA transport carries no credentials. HTTP interception can cause denial of service or corrupt bytes, but the signed metadata and image digest prevent unauthorised firmware installation. TLS may be added as optional defence in depth, not as the firmware trust anchor.
 
 ## Host release tooling
 

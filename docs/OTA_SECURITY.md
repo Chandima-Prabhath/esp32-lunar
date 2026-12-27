@@ -1,43 +1,53 @@
-# OTA transport security
+# OTA security model
 
-## Authenticated time bootstrap
+## Release authenticity is the trust boundary
 
-The device sends a fresh 32-byte hardware-RNG nonce to the Worker at
-`/time/v1/<lowercase-hex-nonce>`. The Worker returns a fixed 116-byte
-statement containing the protocol magic/version, Unix time, echoed nonce, and
-an Ed25519 signature over a domain-separated 52-byte statement.
+The device trusts firmware because the release metadata is signed by our
+Ed25519 release key, not because a server presents a certificate issued by a
+public certificate authority.
 
-The device checks exact framing, supported time range, nonce equality, and the
-signature against a dedicated public key before publishing the value to the TLS
-clock. The bootstrap TLS connection may use encryption without certificate
-verification because it carries no credentials and the signed nonce-bound
-response independently authenticates both the server and time. It must never
-accept HTTP Date, ordinary NTP, or an unsigned response as a clock source.
+The signed OTA v2 descriptor binds the product, board, flash layout, MCU
+family and variant, supported hardware and silicon revisions, bootloader ABI,
+release channel, firmware version, image size, and SHA-256 image digest. The
+device verifies the signature and all compatibility constraints before
+erasing or writing the inactive slot. It streams the image through fixed-size
+buffers, checks the digest, reads the written image back, validates the ESP
+image structure, and only then changes the boot selection.
 
-The Worker requires the out-of-band Cloudflare secret
-`TIME_SIGNING_KEY_PKCS8`, containing base64-encoded Ed25519 PKCS#8 DER. The
-private key is not stored in this repository. Configure it with Wrangler or the
-Cloudflare dashboard before deploying the Worker. Missing or invalid key
-material fails closed with HTTP 503.
+The private release-signing key must remain outside the firmware, repository,
+public Worker and ordinary CI logs. Release signing needs controlled custody,
+offline or hardware-backed key storage, rotation/revocation procedures, and
+explicit approval for stable releases. The public verification key is embedded
+in firmware.
 
-## Validated OTA TLS
+## Transport is deliberately not a trust anchor
 
-The initial trust anchor is the self-signed Google Trust Services GTS Root R4
-certificate (DER), SHA-256 fingerprint:
+The OTA endpoint carries only public signed metadata and firmware bytes. The
+device does not send Wi-Fi credentials, customer data or authentication secrets
+to it. The transport can therefore be a simple bounded HTTP stream.
 
-`34:9D:FA:40:58:C5:E2:63:12:3B:39:8A:E7:95:57:3C:4E:13:13:C8:3F:E6:8F:93:55:6C:D5:E8:03:1B:3C:7D`
+An attacker able to intercept HTTP may block updates, replay an old response,
+or corrupt bytes. They cannot create a new accepted firmware image without
+the release-signing key. The device rejects invalid signatures, incompatible
+hardware, non-increasing firmware versions, incorrect image sizes and digest
+mismatches. Persistent anti-rollback state is still required so an old valid
+signed release cannot be installed after a newer one.
 
-The TLS verifier validates the certificate chain, exact hostname, certificate
-validity dates using authenticated time, and TLS handshake signatures. The
-Cloudflare edge may change certificate authorities; this single initial root
-is not a complete Cloudflare CA bundle. Before enabling OTA, inspect the live
-chain for the exact account-specific Worker hostname and expand the trust policy
-to the approved roots it actually uses. Unknown roots must fail closed.
+TLS may be added later as defence in depth for transport privacy and resistance
+to network interference, but public CA certificates, certificate expiry and
+network time are not prerequisites for firmware authenticity or OTA operation.
+A certificate validation failure must never become a reason to weaken release
+signature verification.
 
-## OTA activation gate
+## Activation and recovery
 
-No update is enabled merely because the parser, signer, or flash transaction
-exists. Production OTA remains disabled until authenticated-time networking,
-validated TLS, bounded HTTP streaming, signed metadata verification, image
-download, flash readback, hardware-backed anti-rollback, and first-boot health
-confirmation are connected and exercised together.
+The bootloader's A/B rollback mechanism remains responsible for trying the new
+image and reverting if it fails health confirmation. The application must
+confirm a pending image only after its essential startup checks succeed.
+Production anti-rollback must use a monotonic hardware-backed security version
+(e.g. the supported ESP32 eFuse secure-version mechanism), not an ordinary
+rewritable settings journal.
+
+OTA remains disabled for production until the network downloader, persistent
+anti-rollback, release-key lifecycle, interrupted-update recovery and real
+hardware rollback tests are complete.

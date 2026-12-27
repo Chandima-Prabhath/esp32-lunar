@@ -4,11 +4,10 @@ Rust is the sole firmware implementation, but this branch is still an engineerin
 
 ## OTA security and recovery
 
-- [x] Define a nonce-bound Ed25519 time-response protocol and Worker endpoint. The Worker requires the out-of-band `TIME_SIGNING_KEY_PKCS8` secret; device-side network transport is still pending. Never trust HTTP Date, ordinary NTP, or an unauthenticated clock to establish certificate validity.
-- [ ] Verify the exact account-specific Worker hostname's live chain against the initial GTS Root R4 anchor, and validate hostname, chain, validity dates, and TLS handshake signatures.
-- [ ] Implement bounded DNS/TCP/TLS transport with strict HTTP framing, redirect policy, timeouts, retry/backoff, and connection-loss handling.
-- [ ] Wire signed metadata and image downloading into the ESP32 flash transaction. The portable OTA transaction and partition flash adapter exist, but no network update task currently invokes them.
-- [ ] Persist a monotonic firmware security version using a hardware-backed anti-rollback mechanism; a normal flash journal alone is not a secure anti-rollback boundary.
+- [x] Establish release authenticity using the Ed25519-signed OTA v2 descriptor. Public CA certificates and network time are not part of the firmware trust model.
+- [ ] Implement bounded DNS/TCP/HTTP transport with strict response framing, fixed timeouts, retry/backoff, connection-loss handling, and no credentials in OTA requests.
+- [ ] Wire signed metadata preflight and streaming image download into the ESP32 flash transaction. Reject incompatible hardware and non-increasing versions before erasing the inactive slot.
+- [ ] Implement and test hardware-backed anti-rollback using the supported ESP32 eFuse secure-version mechanism; a normal flash journal alone is not a secure anti-rollback boundary.
 - [ ] Exercise interrupted downloads, power loss during erase/write, failed readback, bad signatures, incompatible devices, rollback, and first-boot health confirmation on real hardware.
 - [ ] Establish signing-key custody, rotation/revocation, release approval, and a repeatable signed-release process.
 

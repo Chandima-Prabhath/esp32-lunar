@@ -2,5 +2,3 @@ name = "esp32-lunar"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-# Configure this out-of-band with: wrangler secret put TIME_SIGNING_KEY_PKCS8
-# The secret is base64-encoded Ed25519 PKCS#8 DER. Never commit the private key.

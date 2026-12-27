@@ -10,7 +10,7 @@ The Go code retained under `tools/ota` and `ota/v2` runs on development/release 
 
 ## Delivery
 
-The Cloudflare Worker serves only the Rust OTA v2 asset namespace on this branch. It does not hold the signing key and is not an OTA trust authority. Keep it until the device has a fully validated direct HTTPS downloader.
+The Cloudflare Worker serves only the Rust OTA v2 asset namespace on this branch. It does not hold the signing key and is not an OTA trust authority. Keep it as a stateless byte-delivery adapter until a simpler direct release endpoint is validated. It holds no signing key and does not determine firmware authenticity; the device trusts only the signed OTA v2 metadata.
 
 ## Branch safety
 
