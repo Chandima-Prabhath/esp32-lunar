@@ -14,7 +14,7 @@ use crate::ChipFamily;
 use protocol::{Channel, ReleaseDescriptor, SignedMetadata, SIGNING_PAYLOAD_SIZE};
 
 pub const OTA_CHUNK_SIZE: usize = 1024;
-pub const FLASH_WRITE_ALIGNMENT: usize = 4;
+pub const FLASH_WRITE_ALIGNMENT: usize = 16;
 pub const FLASH_ERASE_SIZE: u32 = 4096;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -93,7 +93,7 @@ pub trait OtaFlash {
     type Error;
     /// Erase every 4 KiB sector intersecting image_length bytes in this slot.
     fn erase(&mut self, slot: OtaSlot, image_length: u32) -> Result<(), Self::Error>;
-    /// offset and bytes.len() must both be multiples of four.
+    /// offset and bytes.len() must both be multiples of 16, which also satisfies unencrypted flash.
     fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error>;
     fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error>;
     /// Change the boot selection only after all validation has succeeded.
@@ -312,7 +312,7 @@ mod tests {
             Ok(())
         }
         fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
-            self.writes_aligned &= offset % 4 == 0 && bytes.len() % 4 == 0;
+            self.writes_aligned &= offset % FLASH_WRITE_ALIGNMENT as u32 == 0 && bytes.len() % FLASH_WRITE_ALIGNMENT == 0;
             let start = offset as usize;
             self.slots[Self::index(slot)][start..start + bytes.len()].copy_from_slice(bytes);
             Ok(())

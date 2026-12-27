@@ -1,0 +1,120 @@
+//! ESP-IDF partition-backed OTA flash adapter.
+//!
+//! All operations are bounded to the inactive OTA partition selected by
+//! esp-bootloader-esp-idf. AutoFlashRegion preserves flash-encryption behavior
+//! and prevents writes to the currently running application.
+
+use esp_bootloader_esp_idf::{
+    ota::OtaImageState,
+    ota_updater::OtaUpdater,
+    partitions::{
+        read_partition_table, AppPartitionSubType, AutoFlashRegion, PartitionType,
+        PARTITION_TABLE_MAX_LEN,
+    },
+};
+use esp_hal::{Blocking, flash::Flash};
+use lunar_core::ota::{OtaFlash, OtaSlot};
+
+pub struct FlashOtaAdapter<'a> {
+    flash: &'a mut Flash<'static, Blocking>,
+    table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
+    slot: OtaSlot,
+    subtype: AppPartitionSubType,
+    capacity: u32,
+    booted_slot: Option<OtaSlot>,
+}
+
+impl<'a> FlashOtaAdapter<'a> {
+    /// Select the next safe OTA slot using the bootloader crate's own
+    /// selection logic. The returned booted_slot is None when factory runs.
+    pub fn new(
+        flash: &'a mut Flash<'static, Blocking>,
+        table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
+    ) -> Result<Self, ()> {
+        let booted_slot = {
+            let table = read_partition_table(flash, &mut **table_buffer).map_err(|_| ())?;
+            let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
+            match booted.partition_type() {
+                PartitionType::App(AppPartitionSubType::Factory) => None,
+                PartitionType::App(AppPartitionSubType::Ota0) => Some(OtaSlot::A),
+                PartitionType::App(AppPartitionSubType::Ota1) => Some(OtaSlot::B),
+                _ => return Err(()),
+            }
+        };
+
+        let mut updater = OtaUpdater::new(flash, &mut **table_buffer).map_err(|_| ())?;
+        let (region, subtype) = updater.next_partition().map_err(|_| ())?;
+        let capacity = region.capacity() as u32;
+        drop(region);
+        drop(updater);
+
+        let slot = match subtype {
+            AppPartitionSubType::Ota0 => OtaSlot::A,
+            AppPartitionSubType::Ota1 => OtaSlot::B,
+            _ => return Err(()),
+        };
+
+        Ok(Self {
+            flash,
+            table_buffer,
+            slot,
+            subtype,
+            capacity,
+            booted_slot,
+        })
+    }
+
+    pub const fn target_slot(&self) -> OtaSlot { self.slot }
+    pub const fn booted_slot(&self) -> Option<OtaSlot> { self.booted_slot }
+    pub const fn slot_capacity(&self) -> u32 { self.capacity }
+
+    fn with_region<R>(
+        &mut self,
+        operation: impl FnOnce(&mut AutoFlashRegion<'_, '_>) -> Result<R, ()>,
+    ) -> Result<R, ()> {
+        let entry = {
+            let table = read_partition_table(self.flash, &mut **self.table_buffer).map_err(|_| ())?;
+            table.find_partition(PartitionType::App(self.subtype))
+                .map_err(|_| ())?
+                .ok_or(())?
+        };
+        let mut region = entry.as_auto_flash_region(self.flash);
+        operation(&mut region)
+    }
+}
+
+impl OtaFlash for FlashOtaAdapter<'_> {
+    type Error = ();
+
+    fn erase(&mut self, slot: OtaSlot, image_length: u32) -> Result<(), Self::Error> {
+        if slot != self.slot { return Err(()); }
+        let erase_length = image_length.checked_add(4095).ok_or(())? & !4095;
+        if erase_length > self.capacity { return Err(()); }
+        self.with_region(|region| region.erase(0, erase_length).map_err(|_| ()))
+    }
+
+    fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+        if slot != self.slot || offset % 16 != 0 || bytes.len() % 16 != 0 {
+            return Err(());
+        }
+        let end = offset.checked_add(bytes.len() as u32).ok_or(())?;
+        if end > self.capacity { return Err(()); }
+        self.with_region(|region| region.write(offset, bytes).map_err(|_| ()))
+    }
+
+    fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+        if slot != self.slot { return Err(()); }
+        let end = offset.checked_add(output.len() as u32).ok_or(())?;
+        if end > self.capacity { return Err(()); }
+        self.with_region(|region| region.read(offset, output).map_err(|_| ()))
+    }
+
+    fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
+        if slot != self.slot { return Err(()); }
+        let mut updater = OtaUpdater::new(self.flash, &mut **self.table_buffer).map_err(|_| ())?;
+        let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
+        drop(region);
+        if next_subtype != self.subtype { return Err(()); }
+        updater.activate_next_partition(OtaImageState::New).map_err(|_| ())
+    }
+}
