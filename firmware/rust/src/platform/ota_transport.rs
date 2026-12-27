@@ -10,8 +10,8 @@ use lunar_core::ota::{
 };
 use lunar_core::update::{ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE};
 use nanofish::{
-    BodySink, Error as HttpError, HttpClientRequest, HttpMethod, HttpResponse,
-    HttpTlsClient, StatusCode, StreamedResponse,
+    client::{BodySink, StreamedResponse},
+    Error as HttpError, HttpClientRequest, HttpMethod, HttpResponse, HttpTlsClient, StatusCode,
 };
 use rand_core::{CryptoRng, RngCore};
 use core::convert::Infallible;
@@ -145,7 +145,7 @@ pub async fn fetch_manifest(
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, &mut rx, &mut tx).await?;
     let mut client = OtaTlsClient::unverified(WifiEntropyRng(Rng::new()));
-    let mut response_buffer = [0u8; 512];
+    let mut response_buffer = [0u8; 2048];
     let (response, _) = client.request(
         socket, OTA_HOST, request_for(channel, true), &mut response_buffer
     ).await.map_err(|_| OtaTransportError::HttpTransport)?;
@@ -229,7 +229,7 @@ where
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, &mut rx, &mut tx).await?;
     let mut client = OtaTlsClient::unverified(WifiEntropyRng(Rng::new()));
-    let mut response_buffer = [0u8; OTA_CHUNK_SIZE];
+    let mut response_buffer = [0u8; 2048];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
     let streamed: StreamedResponse = match client.request_streaming(
