@@ -44,7 +44,8 @@ permissions:
 
 concurrency:
   group: rust-firmware-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not cancel an in-flight validation run when a manual run is queued.
+  cancel-in-progress: false
 
 jobs:
   # Dependency changes are opt-in: commit with [refresh-lockfile].
@@ -570,7 +571,7 @@ jobs:
 
       # ESP32-S3 is a compile/emulator portability target, not approved hardware.
       - name: Build ESP32-S3 portability target
-        if: github.event_name == 'workflow_dispatch'
+        # Run on every trigger so push CI covers the same S3 portability checks.
         working-directory: firmware/rust
         run: |
           set -euo pipefail
@@ -582,7 +583,7 @@ jobs:
             target/esp32s3/lunar-esp32s3-merged.bin
 
       - name: Boot ESP32-S3 portability target in emulator
-        if: github.event_name == 'workflow_dispatch'
+        # Run on every trigger so push CI covers the same S3 portability checks.
         working-directory: firmware/rust
         run: |
           set -euo pipefail

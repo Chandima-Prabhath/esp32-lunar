@@ -29,45 +29,42 @@ fn generate_board_profile(profile_source: &str, profile_path: &Path, chip: &str)
         "Selected chip feature does not match board profile"
     );
 
+    // Every chip profile is validated against its declared partition CSV. Keeping
+    // this path shared prevents emulator targets from silently generating an
+    // empty expected-partition list and bypassing profile/flash-layout checks.
+    let table_path = PathBuf::from(parsed.get("partition_table")
+        .and_then(toml::Value::as_str).expect("profile missing partition_table"));
+    println!("cargo:rerun-if-changed={}", table_path.display());
+    let csv = fs::read_to_string(&table_path)
+        .unwrap_or_else(|error| panic!("Cannot read board partition table {}: {error}", table_path.display()));
+    let model = BoardProfile::parse(profile_source, &csv)
+        .unwrap_or_else(|error| panic!("Invalid board profile/partition table: {error}"));
     let (id, config_offset, config_size, legacy_offset, legacy_record_offset,
         product, board, layout, hardware_min, hardware_max, hardware_verified,
         family, variant, revision_min, revision_max, flash, bootloader, channel,
-        chip_id, app_size, partitions) = if chip == "esp32" {
-        let table_path = PathBuf::from(parsed.get("partition_table")
-            .and_then(toml::Value::as_str).expect("profile missing partition_table"));
-        println!("cargo:rerun-if-changed={}", table_path.display());
-        let csv = fs::read_to_string(&table_path)
-            .unwrap_or_else(|error| panic!("Cannot read board partition table {}: {error}", table_path.display()));
-        let model = BoardProfile::parse(profile_source, &csv)
-            .unwrap_or_else(|error| panic!("Invalid board profile/partition table: {error}"));
-        (
-            model.string("id").unwrap().to_owned(),
-            model.number("config_offset").unwrap(),
-            model.number("config_partition_bytes").unwrap(),
-            model.number("legacy_partition_offset").unwrap(),
-            model.number("legacy_config_offset").unwrap(),
-            model.string("product_id").unwrap().to_owned(),
-            model.string("board_id").unwrap().to_owned(),
-            model.string("flash_layout_id").unwrap().to_owned(),
-            model.number("hardware_revision_min").unwrap() as u16,
-            model.number("hardware_revision_max").unwrap() as u16,
-            model.boolean_or_false("hardware_revision_verified").unwrap(),
-            model.number("mcu_family_id").unwrap() as u8,
-            model.number("mcu_variant_id").unwrap() as u16,
-            model.number("mcu_revision_min").unwrap() as u16,
-            model.number("mcu_revision_max").unwrap() as u16,
-            model.number("flash_bytes").unwrap(),
-            model.number("bootloader_abi").unwrap() as u16,
-            model.string("release_channel").unwrap().to_owned(),
-            model.number("chip_id").unwrap() as u16,
-            model.number("app_partition_bytes").unwrap(),
-            model.partitions().to_vec(),
-        )
-    } else {
-        ("esp32s3-emulator".to_owned(), 0x380000, 0x10000, 0, 0, String::new(),
-            "esp32s3-emulator".to_owned(), String::new(), 0, 0, false, 0, 0, 0, 0,
-            0, 0, "development".to_owned(), 0, 0, Vec::new())
-    };
+        chip_id, app_size, partitions) = (
+        model.string("id").unwrap().to_owned(),
+        model.number("config_offset").unwrap(),
+        model.number("config_partition_bytes").unwrap(),
+        model.number("legacy_partition_offset").unwrap(),
+        model.number("legacy_config_offset").unwrap(),
+        model.string("product_id").unwrap().to_owned(),
+        model.string("board_id").unwrap().to_owned(),
+        model.string("flash_layout_id").unwrap().to_owned(),
+        model.number("hardware_revision_min").unwrap() as u16,
+        model.number("hardware_revision_max").unwrap() as u16,
+        model.boolean_or_false("hardware_revision_verified").unwrap(),
+        model.number("mcu_family_id").unwrap() as u8,
+        model.number("mcu_variant_id").unwrap() as u16,
+        model.number("mcu_revision_min").unwrap() as u16,
+        model.number("mcu_revision_max").unwrap() as u16,
+        model.number("flash_bytes").unwrap(),
+        model.number("bootloader_abi").unwrap() as u16,
+        model.string("release_channel").unwrap().to_owned(),
+        model.number("chip_id").unwrap() as u16,
+        model.number("app_partition_bytes").unwrap(),
+        model.partitions().to_vec(),
+    );
 
     let partition_constants = partitions.iter().map(|partition| format!(
         "    ExpectedPartition {{ label: {:?}, raw_type: {}, raw_subtype: {}, offset: {}, size: {} }},\n",
