@@ -27,7 +27,7 @@ impl BoardProfile {
 
         let flash_bytes = value_u32(&values, "flash_bytes")?;
         let mut reader = csv::ReaderBuilder::new()
-            .has_headers(true)
+            .has_headers(false)
             .comment(Some(b'#'))
             .trim(csv::Trim::All)
             .flexible(false)
@@ -36,7 +36,12 @@ impl BoardProfile {
         let mut names = BTreeSet::new();
 
         for (index, record) in reader.records().enumerate() {
-            let record = record.map_err(|error| format!("invalid partition CSV record {}: {error}", index + 2))?;
+            let record = record.map_err(|error| format!("invalid partition CSV record {}: {error}", index + 1))?;
+            // ESP-IDF partition CSVs commonly comment out their header row;
+            // accept an ordinary uncommented header too.
+            if record.get(0).is_some_and(|field| field.eq_ignore_ascii_case("name")) {
+                continue;
+            }
             if record.len() != 6 {
                 return Err(format!("partition CSV record {} must have six columns", index + 2));
             }
