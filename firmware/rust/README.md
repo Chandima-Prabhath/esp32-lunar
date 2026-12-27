@@ -86,22 +86,34 @@ scripts directly into a shell.
 
 ### Generate or rotate the development signing key
 
-From `firmware/rust`, run:
+This step does not require Rust. Install Python 3 and OpenSSL, then from
+`firmware/rust` run:
 
 ```sh
-cargo run --locked -p lunar-release -- keygen
+python3 tools/generate-ota-key.py
 ```
 
-The tool obtains 32 random bytes from the operating-system CSPRNG, derives the Ed25519 public key, updates `crates/lunar-core/src/crypto.rs`, and saves the private seed to `.ota-development-signing-seed.hex` with owner-only permissions. It refuses to overwrite an existing seed file. The seed file is ignored by Git and must never be committed or shared. The command prints the `gh secret set` command but never prints the private key.
+The standalone script uses OpenSSL's operating-system-backed random generator
+and Ed25519 implementation. It updates
+`crates/lunar-core/src/crypto.rs` with the new public trust anchor and writes
+the 32-byte private seed as exactly 64 hexadecimal characters (no newline) to
+`.ota-development-signing-seed.hex`, with owner-only permissions. It refuses
+to overwrite an existing seed. The private key is never printed.
 
-After key generation, commit the public trust-anchor change and rebuild/reflash the device over USB. Existing firmware contains the old public key and will reject signatures from the new key. Then set the repository Actions secret:
+After key generation, commit the public-key change and rebuild/reflash the
+device over USB. Existing firmware contains the old public key and will reject
+signatures from the new key. Then, still from `firmware/rust`, set the
+repository Actions secret:
 
 ```sh
 gh secret set LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX < .ota-development-signing-seed.hex
 ```
 
-This requires the GitHub CLI to be authenticated with permission to manage repository Actions secrets. If you do not use `gh`, add the file contents as the repository Actions secret manually. Keep the private seed in secure local storage and back it up securely; losing it means another deliberate trust-anchor rotation and device reflash.
-
+This requires the GitHub CLI authenticated with permission to manage repository
+Actions secrets. Alternatively, paste the file's contents into the repository
+Actions secret manually. Keep the private seed in secure local storage and
+back it up securely; losing it requires another deliberate trust-anchor
+rotation and device reflash.
 
 The Rust host tool packages one ESP application image and signs one canonical
 manifest. From `firmware/rust`, run:
