@@ -3,14 +3,18 @@
 ## Routine checks
 
 The Rust firmware workflow runs on pushes to `experimental` and pull requests
-targeting `dev`. It runs Cloudflare Worker v3 tests, portable Rust domain and
-release-tool tests, the classic ESP32 release build, eFuse fail-closed checks,
-the rollback-enabled ESP-IDF bootloader build, and emulator tests for OTA
-rollback and first-boot confirmation.
+targeting `dev`. It runs:
+- legacy Cloudflare Worker regression tests (the Worker is not in the active device OTA path);
+- portable Rust domain, manifest and release-tool tests;
+- the classic ESP32 release build and eFuse fail-closed checks;
+- the rollback-enabled ESP-IDF bootloader build;
+- emulator tests for factory-boot flash-adapter erase/write/readback, settings-map
+  persistence, OTA rollback, first-boot confirmation and version-floor handling;
+- the ESP32-S3 portability build and emulator target.
 
-ESP32-S3 remains a portability/emulator target rather than approved hardware.
-Its extra build is available through **Actions → Rust firmware CI → Run
-workflow** so routine classic ESP32 changes do not pay for a second target.
+The emulator suite validates software integration and simulated flash behavior.
+It does not qualify RF performance, power/thermal behavior, real TLS identity,
+physical flash electrical characteristics or board identity.
 
 ## Persistent caches
 
@@ -37,11 +41,12 @@ not silently resolve dependencies during ordinary builds.
 ## Artifacts and releases
 
 A successful push to `experimental` publishes the development flashing
-package to the dedicated `rust-esp32-artifacts` branch. This is not an OTA
-release or a client production release.
+package to the dedicated `rust-esp32-artifacts` branch. This is a build
+artifact for the flashing workflow, not an OTA release or a client production
+release.
 
 OTA release publishing is a separate manual workflow dispatch on
 `experimental`. It requires `publish_ota=true`, a firmware version and the
 development-only Actions secret `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`.
-Ordinary pushes and pull requests never publish OTA assets. The workflow does
+Ordinary pushes and pull requests do not publish OTA assets. The workflow does
 not deploy the Cloudflare Worker, flash hardware or program eFuses.

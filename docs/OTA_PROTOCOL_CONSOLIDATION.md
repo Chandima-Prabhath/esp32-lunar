@@ -41,8 +41,10 @@ Development release assets are published only by a manual workflow dispatch on `
 
 ## Remaining qualification
 
-- Prove the free delivery origin serves the fixed objects over unredirected plain HTTP; fail closed if the provider forces HTTPS.
+- Implement TLS certificate and hostname verification with a trusted-time strategy; the current unverified TLS mode is development-only.
+- Replace the unauthenticated TCP port 80 control API's state-changing GET routes with authenticated requests and per-device credential provisioning/rotation.
+- Measure always-on Wi-Fi current and temperature on the actual board. The pinned esp-radio default is `PowerSaveMode::None`; available modem-sleep modes use an unstable API and change receive latency.
 - Add end-to-end transport/flash fault injection, including malformed responses, truncation, connection loss, wrong signatures, incompatible hardware, digest/readback failures, and power loss at every journal/activation boundary.
 - Qualify physical chip/flash identity and the partition/bootloader combination on the prototype before any field test.
 - Establish offline signing-key custody, recovery and hardware-backed anti-rollback before stable releases.
-- Keep OTA scheduling disabled until the complete path has passed the emulator suite and a separately authorized hardware qualification.
+- Keep OTA scheduling disabled until the complete path has passed emulator tests and separately authorized hardware qualification.

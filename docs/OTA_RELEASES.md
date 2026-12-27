@@ -67,9 +67,9 @@ The workflow uploads the image first and the manifest last. If an update is
 interrupted during that sequence, the previous manifest will not match the
 replacement image; the device rejects the mismatch rather than installing it.
 
-After a successful device-side download and activation, power-cycle the lamp
-to boot the candidate. The bootloader rollback path and firmware confirmation
-journal determine whether the candidate is retained.
+After successful activation, the firmware reboots into the candidate slot.
+The bootloader rollback path and firmware confirmation journal determine
+whether the candidate is retained.
 
 ## Prototype identity limitation
 

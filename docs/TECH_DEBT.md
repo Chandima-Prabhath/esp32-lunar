@@ -1,62 +1,72 @@
 # Technical Debt Register
 
-Last reviewed: 2026-12-27
-Active engineering branch: experimental
+Last reviewed: 2026-12-28  
+Active engineering branch: `experimental`
 
-The three-pass engineering audit is complete. The consolidated, dependency-ordered remediation architecture is documented in [the remediation plan](audits/2026-12-27-remediation-plan.md). The plan groups the 32 audit findings by root cause and defines implementation phases, safety gates and measurable acceptance criteria.
-
-This is a living register. "Resolved" means the repository no longer contains the identified design flaw; it does not imply physical qualification. No physical ESP32 flashing, OTA deployment or eFuse programming has been done as part of this audit.
+The three-pass audit and subsequent remediation work have been consolidated. The historical audit reports remain immutable evidence; this register reflects the current repository state. “Resolved” means the identified code/design flaw is no longer present. It does not imply physical qualification.
 
 ## Critical / release-blocking
 
-| ID | Finding | Status | Required outcome |
+| ID | Finding | Current status | Remaining acceptance criteria |
 |---|---|---|---|
-| TD-001 | OTA network client was disconnected from the signed flash transaction. | Partially resolved | A network client, signed-manifest fetch, streaming sink and check_and_install exist, but active transport is plain HTTP and not the approved direct GitHub verified-HTTPS design. Keep scheduling disabled until the new transport and recovery path qualify. |
-| TD-002 | Duplicate Go OTA v2 tooling. | Resolved | Rust lunar-core and lunar-release are canonical. |
-| TD-003 | Device identity is partly derived from compile-time constants. | Open | Use immutable runtime silicon/flash identity plus provisioned physical board identity; never substitute profile minima. |
-| TD-004 | OTA version floor and journal recovery. | Open | Seed from running image; distinguish erased/corrupt/torn states; bind pending state to actual running image; exhaustive reset-point tests. |
-| TD-005 | Development and production signing trust are not separated in firmware. | Open / release blocker | Production keyring, rotation/recovery and offline custody. |
-| TD-006 | Legacy Worker OTA path is not the approved long-term transport. | Open | Direct GitHub Releases verified HTTPS; retain Worker source until new transport is proven. No deployment without approval. |
-| TD-007 | Full device-side OTA has not been exercised on physical hardware. | Open | Controlled physical qualification only after explicit approval. |
+| TD-001 | OTA network client was disconnected from the signed flash transaction. | Partially resolved | Direct GitHub Releases HTTPS, signed manifest verification, bounded streaming and stage-specific flash errors are implemented. TLS certificate/hostname verification is still disabled, the physical `FlashFailure` stage has not been established on hardware, and OTA remains unscheduled. |
+| TD-002 | Duplicate Go OTA v2 tooling. | Resolved | Rust `lunar-core` and the Rust release tool are canonical. |
+| TD-003 | Device identity is partly derived from compile-time constants. | Partially resolved | Runtime silicon variant/revision and flash JEDEC identity are checked; binary product/board/layout IDs are generated from the canonical profile. A real physical board-revision source is still unavailable, so stable/production OTA remains blocked. |
+| TD-004 | OTA version floor and journal recovery. | Partially resolved | Two-slot journal, pending-image reconciliation, rollback/confirmation and version-floor emulator tests exist. Full power-loss injection at every write/activation boundary and hardware-backed anti-rollback remain open. |
+| TD-005 | Development and production signing trust are not separated in firmware. | Open / release blocker | Production keyring, offline custody, rotation, revocation and recovery must be designed and qualified. |
+| TD-006 | Legacy Worker OTA path is not the approved device transport. | Partially resolved | Current firmware uses direct GitHub Releases HTTPS; Worker code is legacy and not active. TLS verification and final transport qualification remain open. |
+| TD-007 | Full device-side OTA has not been exercised on physical hardware. | Open | One USB migration flash to manifest schema v2, followed by controlled physical OTA qualification, is still required. No hardware was flashed during this work. |
 
 ## High priority
 
-| ID | Finding | Status | Required outcome |
+| ID | Finding | Current status | Remaining acceptance criteria |
 |---|---|---|---|
-| TD-008 | Runtime partition/flash layout validation is incomplete. | Open | Verify actual partition table, flash geometry and region ownership before writes. |
-| TD-009 | Startup health confirmation is not full product-health proof. | Open | Require real network/control/LED readiness and product-level diagnostics. |
-| TD-010 | Local control API has no authentication and uses mutating GET routes. | Open | Authenticated, authorized methods, safe pairing, origin/replay protection and correct HTTP semantics. |
-| TD-011 | Wi-Fi credentials are plaintext in flash and coupled to general settings. | Open | Separate credential lifecycle and protected storage; transactional provisioning and erasure. |
-| TD-012 | OTA transport RAM/stack and TLS memory need measurement. | Open | Measure peak memory under TLS, OTA and concurrent control traffic on each target. |
-| TD-013 | OTA power-loss coverage is incomplete. | Open | Exhaustive reset-point and flash-operation fault injection. |
-| TD-014 | Development release publishing is not production qualification. | Open | Keep manual development-only flow; validate immutable assets and signing separately. |
-| TD-015 | Stable release profile and production channel are intentionally absent. | Open / release blocker | Only after board, key custody, transport and product qualification. |
+| TD-008 | Runtime partition/flash layout validation was incomplete. | Partially resolved | Runtime partition validation and factory-boot flash-adapter emulator coverage exist. Physical flash geometry and endurance still require BOM and board qualification. |
+| TD-009 | Startup health confirmation is not full product-health proof. | Partially resolved | Required firmware startup milestones and rollback confirmation exist. Real LED-driver, customer-control and long-duration product health criteria remain to be defined. |
+| TD-010 | Local control API has no authentication and uses mutating GET routes. | Open / release blocker | Replace state-changing GET routes with authenticated requests; define per-device credential provisioning/rotation, authorization and request/rate limits. Do not expose TCP port 80 beyond the trusted LAN. |
+| TD-011 | Wi-Fi credentials are plaintext in flash and coupled to general settings. | Open | Define protected credential storage, provisioning lifecycle, transactional replacement and erasure. |
+| TD-012 | OTA transport RAM/stack and TLS memory need measurement. | Open | Measure peak memory under HTTPS/OTA and concurrent control traffic on each qualified target. |
+| TD-013 | OTA power-loss coverage is incomplete. | Partially resolved | Emulator tests cover factory boot, flash adapter, settings map, rollback, confirmation and version floor. Exhaustive reset-point and flash-operation fault injection remains. |
+| TD-014 | Development release publishing is not production qualification. | Open | Keep development signing and manual OTA release publishing separate from stable/client release. Validate immutable assets and signing independently. |
+| TD-015 | Stable release profile and production channel are intentionally absent. | Open / release blocker | Enable only after board, key custody, verified transport and product qualification. |
 
 ## Medium priority
 
-| ID | Finding | Status | Required outcome |
+| ID | Finding | Current status | Remaining acceptance criteria |
 |---|---|---|---|
-| TD-016 | Customer Wi-Fi onboarding is not implemented. | Open | Credential-only onboarding, bounded portal lifetime and recovery. |
-| TD-017 | Physical LED driver is not selected or implemented. | Open | Finalize warm-white strip/driver electrical interface and implement fault-aware abstraction. |
-| TD-018 | 24/7 power, heat and Wi-Fi duty-cycle behavior is unqualified. | Open | Measure radio policy, power, temperature, brownouts and long-duration behavior. |
-| TD-019 | Manufacturing provisioning/recovery process is incomplete. | Open | Board identity, provisioning, fixture tests and safe recovery. |
+| TD-016 | Customer Wi-Fi onboarding is not implemented. | Open | Credential-only onboarding, bounded portal lifetime, recovery and credential replacement. |
+| TD-017 | Physical LED driver is not selected or implemented. | Open | Finalize warm-white strip/driver electrical interface and implement a fault-aware abstraction. |
+| TD-018 | 24/7 power, heat and Wi-Fi duty-cycle behavior is unqualified. | Open | The pinned esp-radio default is `PowerSaveMode::None`; measure current/temperature and qualify a modem-sleep policy against control latency and OTA reliability. |
+| TD-019 | Manufacturing provisioning/recovery process is incomplete. | Open | Board identity, provisioning fixtures, factory tests and safe recovery. |
 | TD-020 | Key rotation and compromised-key recovery are not implemented. | Open | Trust-anchor overlap, revocation and recovery. |
 | TD-021 | Branch protection and merge controls need repository-level verification. | Open | Verify repository rulesets and required checks; do not assume workflow filters enforce policy. |
 
-## Additional audit findings
+## Current implementation facts
 
-The full evidence and exact finding IDs remain in the three immutable audit reports:
+- Manifest schema v2 uses versioned 128-bit binary IDs derived from full profile names. Existing prototype firmware needs one USB update; no legacy parser is retained.
+- Firmware diagnostics use the allocation-free structured UART logger; the only direct `println!` uses are its backend and the panic fallback.
+- Flash adapter errors retain the failing stage instead of collapsing every flash operation into one generic `FlashFailure`.
+- CI passes the portable tests, classic ESP32 build, factory-boot flash adapter, settings-map emulator, rollback/confirmation/version-floor tests and ESP32-S3 portability build/emulator.
+- The current transport is direct GitHub Releases HTTPS with TLS certificate verification disabled. Signed metadata authenticates firmware; the transport itself is not authenticated.
+- The local control API remains unauthenticated and uses state-changing GET routes.
+- The Wi-Fi modem power-save mode is not enabled; current default is `None`.
+
+## Historical audit evidence
+
+The original evidence and detailed finding IDs remain in the immutable reports:
 - [Pass 1 — implementation review](audits/2026-12-27-pass-1-implementation-review.md)
 - [Pass 2 — architecture and security](audits/2026-12-27-pass-2-architecture-security.md)
 - [Pass 3 — independent challenge](audits/2026-12-27-pass-3-independent-challenge.md)
+- [Dependency-ordered remediation plan](audits/2026-12-27-remediation-plan.md)
 
-The remediation plan is authoritative for dependency order and acceptance criteria. Do not resolve individual rows with isolated patches that bypass those criteria.
+Do not resolve individual rows with isolated patches that bypass their acceptance criteria.
 
 ## Current boundaries
 
-- OTA transport remains unscheduled and unqualified.
-- Cloudflare Worker source is not deployed.
-- No OTA release assets have been published as part of this work.
+- OTA transport remains unscheduled and not physically qualified.
+- The legacy Cloudflare Worker is not deployed or used by the current firmware.
+- Stable OTA publishing remains disabled; the signed development OTA release job was not run by the CI builds.
+- The CI development flashing package is a build artifact on `rust-esp32-artifacts`, not a client release.
 - No production signing key is present in CI.
 - Physical eFuse programming remains disabled.
-- No physical flash, eFuse operation, OTA deployment or production release has occurred.
+- No physical flash, eFuse operation, OTA deployment or production release occurred during this work.
