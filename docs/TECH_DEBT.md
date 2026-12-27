@@ -3,6 +3,8 @@
 Last reviewed: 2026-12-27
 Active engineering branch: `experimental`
 
+The three-pass engineering audit is in progress. The first implementation review is recorded in [Pass 1](audits/2026-12-27-pass-1-implementation-review.md); later passes will add independent findings before remediation is prioritized.
+
 This is a living register. "Resolved" means the repository no longer contains
 the identified design flaw; it does not imply physical qualification. No
 physical ESP32 flashing, OTA deployment or eFuse programming has been done as
