@@ -25,7 +25,7 @@ Firmware authenticity comes from the Ed25519 signature over the canonical manife
 5. Preflight product, board, MCU, silicon, hardware revision, flash capacity, layout, bootloader ABI, release channel and firmware/security version before requesting the image.
 6. Fetch the exact signed image length. The HTTP client streams body fragments through a bounded buffer; the OTA sink validates the response head before `OtaTransaction::start` can erase the inactive slot.
 7. Push body fragments into the flash transaction. Verify exact length, source digest, flash readback and ESP image structure.
-8. Persist the pending candidate journal before boot selection changes. Leave ESP-IDF rollback armed until mandatory startup health milestones pass; commit the confirmed software version floor only after bootloader confirmation and startup health.
+8. Persist the pending candidate journal before boot selection changes, then software-reset into the selected candidate. Leave ESP-IDF rollback armed until mandatory startup health milestones pass; commit the confirmed software version floor only after bootloader confirmation and startup health.
 
 The network entry point is implemented but deliberately not scheduled. The two-slot version journal survives ordinary settings writes and power loss, but is not resistant to a full flash rewrite. Production still requires a hardware-backed anti-rollback mechanism.
 

@@ -14,11 +14,15 @@ Embassy, network, flash, board and control adapters.
 - Versioned settings records with redundant journal slots, readback and
   power-loss-safe commits.
 - Explicit chip-family build features and canonical TOML board profiles.
-- Rust-native signed single-image update manifest and host release package tool.
+- Rust-native signed single-image update manifest schema v2, versioned binary
+  profile identities and host release package tool.
 - Nanofish no_std HTTPS client using TLS 1.3 with server-certificate
   verification deliberately disabled; TLS keys use the ESP32 hardware RNG.
 - ESP-IDF partition-backed inactive-slot operations, readback verification,
-  rollback-enabled bootloader packaging and emulator tests.
+  stage-specific flash errors, rollback-enabled bootloader packaging and
+  emulator tests.
+- Allocation-free structured UART logging with levels, module tags, uptime and
+  deterministic event IDs.
 
 ## OTA integration boundary
 
@@ -35,8 +39,10 @@ Development OTA is manually triggered on the classic ESP32 by holding the
 board's BOOT button (GPIO0) for three seconds after Wi-Fi connects. The device
 downloads `manifest.bin` and `firmware.bin` directly from the public
 `dev-latest` GitHub Release; no Cloudflare Worker or paid hosting is required.
-After the signed image is staged and selected, power-cycle the device to boot
-the candidate. Ordinary CI runs do not publish OTA releases.
+After the signed image is staged and selected, the firmware waits for BOOT/GPIO0
+to be released, allows the UART log to drain, and then software-resets into the
+candidate automatically.
+Ordinary CI runs do not publish OTA releases.
 
 The current prototype has no qualified physical board-revision reader.
 Development OTA therefore uses revision 0 only as an explicit unknown-revision

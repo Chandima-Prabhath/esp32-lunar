@@ -53,7 +53,8 @@ The legacy Cloudflare Worker code is not in the active device delivery path. Dev
 7. Verify received length and digest, read the image back from flash, and validate the ESP image descriptor/chip/revision.
 8. Persist the pending candidate journal before changing boot selection.
 9. Activate the inactive slot while ESP-IDF rollback remains armed.
-10. Confirm the image only after mandatory startup health milestones pass, then commit the confirmed software version floor.
+10. Wait for BOOT/GPIO0 to be released, allow the success log to drain, then software-reset into the candidate slot.
+11. Confirm the image only after mandatory startup health milestones pass, then commit the confirmed software version floor.
 
 Failures before activation leave the active slot selected. Partial writes can affect only the inactive slot. The adapter now propagates stage-specific errors for partition discovery, updater setup, target selection, erase, write, read, pending-state persistence and boot activation. The structured logger reports the stage and transaction context.
 

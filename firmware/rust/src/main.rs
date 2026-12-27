@@ -77,7 +77,17 @@ async fn ota_button_task(
                     table_buffer,
                     UpdateChannel::Development,
                 ).await {
-                    Ok(()) => crate::log_info_auto!("main", "OTA image staged and selected. Power-cycle the lamp to boot the candidate."),
+                    Ok(()) => {
+                        crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
+                        // GPIO0 must be high at reset or the ROM enters download mode.
+                        while button.is_low() {
+                            Timer::after(Duration::from_millis(100)).await;
+                        }
+                        crate::log_info_auto!("main", "Rebooting into the candidate slot.");
+                        // Let the UART record drain before the software reset.
+                        Timer::after(Duration::from_millis(250)).await;
+                        esp_hal::system::software_reset();
+                    }
                     Err(error) => crate::log_error_auto!("main", "OTA check/install failed: {error:?}"),
                 }
                 // Require a release before another attempt so one long press
