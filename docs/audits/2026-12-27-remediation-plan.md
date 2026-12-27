@@ -21,6 +21,21 @@ No product deployment, physical flashing, eFuse programming, OTA scheduling, rel
 5. Qualification evidence: current CI proves selected software paths, not physical flash endurance, power integrity, RF, LED output, thermal behavior or long-term service.
 6. Toolchain and provenance consistency: duplicated parsers, mutable CI action references, stale flasher references and inconsistent image-size assumptions create drift.
 
+
+### Consolidated storage qualification review (2026-12-27)
+
+The final software-hardening batch adds three safeguards beyond the initial map integration:
+
+- Legacy migration distinguishes an entirely erased legacy record from non-erased but undecodable data. A torn/corrupt journal is an error, not an invitation to initialize defaults. A valid old journal slot remains recoverable when its peer is torn.
+- Lamp record readback compares power, brightness and scene, not only the generation counter. Persisted credential decoding validates lengths, UTF-8 and zero-filled unused bytes as well as the record generation.
+- Firmware map access is guarded across complete load/save transactions so separately constructed FlashConfigStore instances cannot mutate the same sequential-storage map concurrently. Settings save latency is measured and logged, including a session maximum, on actual hardware.
+
+The storage pool occupies 12 of the 16 sectors in lunar_cfg (48 KiB), after two legacy journal sectors and two OTA-state sectors. The existing 3,000-update test exercises every map page and asserts that erase counts remain within two cycles of one another; the GC interruption test cuts each modeled erase/program mutation and checks recovery. These tests validate the software model and adapter path, not a particular flash part's rated endurance or real brownout behavior.
+
+**Endurance is intentionally not certified yet.** The firmware records the JEDEC ID and capacity, but neither identifies the exact flash part nor proves its endurance rating. A JEDEC manufacturer/device ID is not enough to infer a module BOM, retention rating or temperature derating. The lifetime model must use the actual module/flash part number and datasheet, measured erase amplification from the final build, the target write workload and temperature derating. Until the manufacturing BOM is fixed, the requested ten-year/1,000-updates-per-day target remains an acceptance requirement, not a demonstrated result.
+
+**Hardware qualification still required:** verify the flash part and datasheet; measure worst-case save/GC latency, heap/stack high-water marks and temperature; power-cut real hardware through erase/program/commit/migration; validate the module's flash multiwrite behavior; and migrate a real device containing the oldest supported journal format. The 48 KiB map remains on experimental; do not promote it to production until these gates are signed off.
+
 ## 3. Dependency-ordered remediation
 
 ### Phase 0 — Preserve evidence and establish invariants

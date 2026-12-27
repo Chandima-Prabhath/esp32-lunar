@@ -122,7 +122,7 @@ impl<F: MultiwriteNorFlash> SettingsMap<F> {
         let lamp_readback = fetch_value::<F, LAMP_RECORD_LEN>(
             &mut self.map, &mut self.buffer, KEY_LAMP_A,
         ).await?.ok_or(StorageError::InvalidRecord)?;
-        if decode_lamp(&lamp_readback).map(|value| value.0) != Some(0) {
+        if !lamp_record_matches(&lamp_readback, config) {
             return Err(StorageError::InvalidRecord);
         }
         let lamp_commit = encode_commit(0);
@@ -192,7 +192,7 @@ impl<F: MultiwriteNorFlash> SettingsMap<F> {
             let readback = fetch_value::<F, LAMP_RECORD_LEN>(
                 &mut self.map, &mut self.buffer, key,
             ).await?.ok_or(StorageError::InvalidRecord)?;
-            if decode_lamp(&readback).map(|value| value.0) != Some(generation) {
+            if !lamp_record_matches(&readback, next) {
                 return Err(StorageError::InvalidRecord);
             }
             let new_commit = encode_commit(generation);
@@ -300,6 +300,12 @@ fn decode_lamp(record: &[u8; LAMP_RECORD_LEN]) -> Option<(u32, bool, u8, u8)> {
     Some((generation, record[9] != 0, record[10], record[11]))
 }
 
+fn lamp_record_matches(record: &[u8; LAMP_RECORD_LEN], config: &DeviceConfig) -> bool {
+    decode_lamp(record).is_some_and(|(_, power, brightness, scene)| {
+        power == config.power && brightness == config.brightness && scene == config.scene
+    })
+}
+
 fn encode_wifi(generation: u32, config: &DeviceConfig) -> [u8; WIFI_RECORD_LEN] {
     let mut record = [0u8; WIFI_RECORD_LEN];
     record[0] = SCHEMA_VERSION;
@@ -328,7 +334,12 @@ fn decode_wifi(record: &[u8; WIFI_RECORD_LEN], config: &mut DeviceConfig) -> Res
         }
         config.clear_wifi();
     } else {
-        if ssid_len == 0 || ssid_len > 32 || !(8..=63).contains(&password_len) {
+        if ssid_len == 0 || ssid_len > 32 || !(8..=63).contains(&password_len)
+            || record[10 + ssid_len..42].iter().any(|byte| *byte != 0)
+            || record[43 + password_len..106].iter().any(|byte| *byte != 0)
+            || core::str::from_utf8(&record[10..10 + ssid_len]).is_err()
+            || core::str::from_utf8(&record[43..43 + password_len]).is_err()
+        {
             return Err(());
         }
         config.set_wifi(&record[10..10 + ssid_len], &record[43..43 + password_len])?;
@@ -626,6 +637,26 @@ mod tests {
             block_on(map.save(&oversized_length)),
             Err(StorageError::InvalidRecord)
         ));
+    }
+
+    #[test]
+    fn rejects_noncanonical_persisted_credential_records() {
+        let config = sample_config();
+        let mut record = encode_wifi(7, &config);
+
+        record[10] = 0xff;
+        let mut decoded = DeviceConfig::defaults();
+        assert!(decode_wifi(&record, &mut decoded).is_err());
+
+        record = encode_wifi(7, &config);
+        record[105] = 0x7f;
+        let mut decoded = DeviceConfig::defaults();
+        assert!(decode_wifi(&record, &mut decoded).is_err());
+
+        record = encode_wifi(7, &config);
+        record[42] = 7;
+        let mut decoded = DeviceConfig::defaults();
+        assert!(decode_wifi(&record, &mut decoded).is_err());
     }
 
     #[test]

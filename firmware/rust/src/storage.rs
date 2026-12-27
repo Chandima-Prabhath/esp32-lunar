@@ -1,5 +1,5 @@
 //! Shared ESP flash adapter for configuration persistence and OTA.
-use core::{cell::RefCell, future::Future, task::{Context, Poll, Waker}};
+use core::{cell::RefCell, future::Future, sync::atomic::{AtomicBool, AtomicU32, Ordering}, task::{Context, Poll, Waker}};
 use embassy_sync::blocking_mutex::{raw::CriticalSectionRawMutex, Mutex};
 use esp_hal::{Blocking, flash::Flash};
 use esp_bootloader_esp_idf::{
@@ -124,6 +124,25 @@ const _: () = assert!(OTA_STATE_RECORD_SIZE % 4 == 0);
 const _: () = assert!(OTA_STATE_RECORD_SIZE + 4 <= OTA_STATE_SLOT_SIZE as usize);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE + 4 <= CONFIG_SLOT_SIZE as usize);
+
+static SETTINGS_MAP_BUSY: AtomicBool = AtomicBool::new(false);
+static MAX_SETTINGS_SAVE_MS: AtomicU32 = AtomicU32::new(0);
+
+struct SettingsMapAccessGuard;
+
+impl SettingsMapAccessGuard {
+    fn acquire() -> Result<Self, ()> {
+        SETTINGS_MAP_BUSY.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Self)
+            .map_err(|_| ())
+    }
+}
+
+impl Drop for SettingsMapAccessGuard {
+    fn drop(&mut self) {
+        SETTINGS_MAP_BUSY.store(false, Ordering::Release);
+    }
+}
 
 pub struct FlashConfigStore<'a> {
     flash: &'static SharedFlash,
@@ -399,6 +418,12 @@ impl<'a> FlashConfigStore<'a> {
     }
 }
 
+enum LegacySlotState {
+    Erased,
+    Valid(u32, DeviceConfig),
+    Corrupt,
+}
+
 impl FlashConfigStoreInner<'_> {
     fn read_ota_state_slot(&mut self, offset: u32) -> Result<Option<(u32, OtaVersionState)>, ()> {
         let mut words = [0u32; OTA_STATE_PAYLOAD_WORDS + 1];
@@ -469,19 +494,28 @@ impl FlashConfigStoreInner<'_> {
     }
 
     /// Read and validate a committed journal slot.
-    fn read_slot(&mut self, offset: u32) -> Result<Option<(u32, DeviceConfig)>, ()> {
+    fn read_slot(&mut self, offset: u32) -> Result<LegacySlotState, ()> {
         let mut words = [0u32; JOURNAL_PAYLOAD_WORDS + 1];
         self.flash.read(offset, &mut words).map_err(|_| ())?;
+        if words.iter().all(|word| *word == u32::MAX) {
+            return Ok(LegacySlotState::Erased);
+        }
 
         let mut payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
         for (index, word) in words[..JOURNAL_PAYLOAD_WORDS].iter().enumerate() {
             payload[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
 
-        Ok(decode_journal_slot(&payload, words[JOURNAL_COMMIT_WORD]))
+        Ok(match decode_journal_slot(&payload, words[JOURNAL_COMMIT_WORD]) {
+            Some((generation, config)) => LegacySlotState::Valid(generation, config),
+            None => LegacySlotState::Corrupt,
+        })
     }
 
     /// Read old settings without mutating either legacy journal sector.
+    /// A torn/corrupt journal is not equivalent to a blank device. One valid
+    /// slot is sufficient to recover from an interrupted update; if neither
+    /// slot is valid, every slot must be fully erased before legacy fallback.
     fn load_legacy_read_only(&mut self) -> Result<Option<DeviceConfig>, ()> {
         if let Some((_, config, _)) = self.newest_slot()? {
             return Ok(Some(config));
@@ -490,36 +524,44 @@ impl FlashConfigStoreInner<'_> {
     }
 
     /// Read the pre-journal record used by earlier experimental firmware.
+    /// Only an all-0xFF record is considered genuinely unprovisioned.
     fn read_legacy(&mut self) -> Result<Option<DeviceConfig>, ()> {
         let mut words = [0u32; CONFIG_RECORD_SIZE / 4];
         self.flash.read(LEGACY_CONFIG_OFFSET, &mut words).map_err(|_| ())?;
+        if words.iter().all(|word| *word == u32::MAX) {
+            return Ok(None);
+        }
         let mut record = [0u8; CONFIG_RECORD_SIZE];
         for (index, word) in words.iter().enumerate() {
             record[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
-        Ok(decode_config(&record))
+        decode_config(&record).map(Some).ok_or(())
     }
 
     fn newest_slot(&mut self) -> Result<Option<(u32, DeviceConfig, u32)>, ()> {
         let a = self.read_slot(CONFIG_SLOT_A)?;
         let b = self.read_slot(CONFIG_SLOT_B)?;
-        Ok(match (a, b) {
-            (Some((ga, ca)), Some((gb, cb))) => {
+        match (a, b) {
+            (LegacySlotState::Valid(ga, ca), LegacySlotState::Valid(gb, cb)) => {
                 if sequence_is_newer(gb, ga) {
-                    Some((gb, cb, CONFIG_SLOT_B))
+                    Ok(Some((gb, cb, CONFIG_SLOT_B)))
                 } else {
-                    Some((ga, ca, CONFIG_SLOT_A))
+                    Ok(Some((ga, ca, CONFIG_SLOT_A)))
                 }
             }
-            (Some((generation, config)), None) => Some((generation, config, CONFIG_SLOT_A)),
-            (None, Some((generation, config))) => Some((generation, config, CONFIG_SLOT_B)),
-            (None, None) => None,
-        })
+            (LegacySlotState::Valid(generation, config), _) =>
+                Ok(Some((generation, config, CONFIG_SLOT_A))),
+            (_, LegacySlotState::Valid(generation, config)) =>
+                Ok(Some((generation, config, CONFIG_SLOT_B))),
+            (LegacySlotState::Erased, LegacySlotState::Erased) => Ok(None),
+            _ => Err(()),
+        }
     }
 }
 
 impl ConfigStore for FlashConfigStore<'_> {
     fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
+        let _map_guard = SettingsMapAccessGuard::acquire()?;
         self.validate_partition_layout()?;
         match block_on_storage(self.settings_map.load()) {
             Ok(Some(config)) => Ok(Some(config)),
@@ -551,7 +593,18 @@ impl ConfigStore for FlashConfigStore<'_> {
         if self.settings_map_faulted {
             return Err(());
         }
+        let _map_guard = SettingsMapAccessGuard::acquire()?;
         self.validate_partition_layout()?;
-        block_on_storage(self.settings_map.save(config)).map_err(|_| ())
+        let started = embassy_time::Instant::now();
+        let result = block_on_storage(self.settings_map.save(config)).map_err(|_| ());
+        let elapsed = Instant::now().as_millis().saturating_sub(started.as_millis());
+        let elapsed_ms = elapsed.min(u32::MAX as u64) as u32;
+        let previous_max = MAX_SETTINGS_SAVE_MS.fetch_max(elapsed_ms, Ordering::Relaxed);
+        println!(
+            "Settings persistence latency: {} ms (session max {} ms)",
+            elapsed_ms,
+            previous_max.max(elapsed_ms)
+        );
+        result
     }
 }
