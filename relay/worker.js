@@ -3,8 +3,8 @@
 const REPO = "Chandima-Prabhath/esp32-lunar";
 const MANIFEST_SIZE = 216;
 const MAX_IMAGE_SIZE = 0x120000;
-const MANIFEST_ASSET = "lunar-update-manifest.bin";
-const FIRMWARE_ASSET = "lunar-update-firmware.bin";
+const MANIFEST_ASSET = "manifest.bin";
+const FIRMWARE_ASSET = "firmware.bin";
 
 function releaseUrl(channel, tag, asset) {
   const releasePath = tag === "latest"

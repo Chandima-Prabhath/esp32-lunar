@@ -26,6 +26,21 @@ on:
       - "POLICIES.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      publish_ota:
+        description: "Publish signed development OTA assets (requires the LUNAR_OTA_SIGNING_KEY_HEX Actions secret)"
+        type: boolean
+        required: false
+        default: false
+      firmware_version:
+        description: "Next monotonically increasing firmware version"
+        type: string
+        required: false
+      security_version:
+        description: "Security version floor; keep at 1 until hardware anti-rollback is approved"
+        type: string
+        required: false
+        default: "1"
 
 permissions:
   contents: read
@@ -299,6 +314,25 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/espflash"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Create standalone OTA application image
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_ota == true && github.ref == 'refs/heads/experimental'
+        working-directory: firmware/rust
+        run: |
+          set -euo pipefail
+          espflash save-image --chip esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            "$RUNNER_TEMP/ota-firmware.bin"
+          test -s "$RUNNER_TEMP/ota-firmware.bin"
+
+      - name: Upload standalone OTA application image
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_ota == true && github.ref == 'refs/heads/experimental'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lunar-ota-firmware-${{ github.sha }}
+          path: ${{ runner.temp }}/ota-firmware.bin
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Assemble portable Linux flashing package
         shell: bash
         run: |
@@ -519,7 +553,7 @@ jobs:
 
   publish-development-package:
     name: Publish development flashing package
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && needs.firmware.result == 'success'
     needs: firmware
     runs-on: ubuntu-latest
     permissions:
@@ -549,3 +583,75 @@ jobs:
           git add "builds/$GITHUB_SHA"
           git commit -m "Publish ESP32 Rust development package $GITHUB_SHA"
           git push --force origin HEAD:rust-esp32-artifacts
+
+  publish-development-ota:
+    name: Publish signed development OTA release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_ota == true && github.ref == 'refs/heads/experimental'
+    needs: firmware
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download validated standalone application image
+        uses: actions/download-artifact@v4
+        with:
+          name: lunar-ota-firmware-${{ github.sha }}
+          path: ${{ runner.temp }}/ota-input
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal
+
+      - name: Create signed OTA release package
+        working-directory: firmware/rust
+        env:
+          LUNAR_OTA_SIGNING_KEY_HEX: ${{ secrets.LUNAR_OTA_SIGNING_KEY_HEX }}
+          FIRMWARE_VERSION: ${{ inputs.firmware_version }}
+          SECURITY_VERSION: ${{ inputs.security_version }}
+        run: |
+          set -euo pipefail
+          test -n "${LUNAR_OTA_SIGNING_KEY_HEX:-}" || {
+            echo "::error::Add LUNAR_OTA_SIGNING_KEY_HEX in repository Actions secrets before publishing OTA."
+            exit 1
+          }
+          test -n "${FIRMWARE_VERSION:-}" || {
+            echo "::error::firmware_version is required when publish_ota is true."
+            exit 1
+          }
+          cargo +1.100.0 run --locked -p lunar-release -- package \
+            "$RUNNER_TEMP/ota-input/ota-firmware.bin" \
+            boards/profiles/esp32-prototype.toml \
+            "$FIRMWARE_VERSION" "$SECURITY_VERSION" development \
+            "$RUNNER_TEMP/ota-package"
+          (cd "$RUNNER_TEMP/ota-package" && sha256sum --check SHA256SUMS)
+
+      - name: Publish or update the dev-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIRMWARE_VERSION: ${{ inputs.firmware_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/ota-package"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" >/dev/null 2>&1; then
+            gh release create dev-latest --draft --prerelease \
+              --title "Lunar development OTA v$FIRMWARE_VERSION" \
+              --notes-file "$package/release-info.txt"
+          fi
+
+          # Upload image first and signed manifest last. During replacement,
+          # an old manifest cannot authenticate a new image.
+          gh release upload dev-latest "$package/firmware.bin" --clobber
+          gh release upload dev-latest "$package/manifest.bin" --clobber
+          gh release upload dev-latest "$package/SHA256SUMS" "$package/release-info.txt" --clobber
+
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" --jq .id)"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+            -F draft=false -F prerelease=true \
+            -F name="Lunar development OTA v$FIRMWARE_VERSION" \
+            -F body="$(cat "$package/release-info.txt")" >/dev/null
+
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" --jq '.assets[].name')"
+          printf '%s\\n' "$assets" | grep -Fx manifest.bin
+          printf '%s\\n' "$assets" | grep -Fx firmware.bin

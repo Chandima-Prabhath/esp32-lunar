@@ -5,7 +5,7 @@ Rust-native signed update format. It reads the canonical board TOML profile,
 computes the image SHA-256, signs the canonical 152-byte manifest body and
 writes:
 
-- `manifest.bin` — 152-byte manifest plus 64-byte Ed25519 signature.
+- `manifest.bin` — 152-byte manifest body plus 64-byte Ed25519 signature (216 bytes total).
 - `firmware.bin` — the single application image.
 - `SHA256SUMS` — integrity checks for both package files.
 - `release-info.txt` — human-readable release identity.
@@ -27,3 +27,21 @@ argument, or expose it to CI.
 
 This tool does not publish or deploy an update endpoint. It does not create
 separate A/B payload copies. The device selects the inactive slot itself.
+
+## Publishing development OTA
+
+The repository workflow can publish the two files as GitHub Release assets
+after a manual `workflow_dispatch` on `experimental`. Set
+`publish_ota=true`, provide a monotonically increasing `firmware_version`,
+and keep `security_version=1` until hardware anti-rollback is approved.
+
+Before publishing, configure the repository Actions secret
+`LUNAR_OTA_SIGNING_KEY_HEX` with the 64-character hexadecimal Ed25519 seed
+that corresponds to the public key embedded in firmware. The seed is never
+stored in the repository or passed on a command line. The job validates the
+image/profile/key, uploads `firmware.bin` first and `manifest.bin` last, and
+updates the `dev-latest` release. The Worker serves those exact asset names.
+
+This is a manual publishing workflow, not a deploy. It does not deploy the
+Cloudflare Worker, flash hardware or program eFuses. Stable releases remain
+blocked until a production board profile and production qualification exist.

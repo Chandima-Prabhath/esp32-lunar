@@ -22,7 +22,7 @@ test("stable latest resolves to the latest GitHub release", async () => {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-length"), "216");
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.equal(requested, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/latest/download/lunar-update-manifest.bin");
+    assert.equal(requested, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/latest/download/manifest.bin");
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -35,7 +35,7 @@ test("development latest resolves to the dev-latest release tag", async () => {
   try {
     const response = await worker.fetch(request("/rust-v3/development/latest/manifest.bin"));
     assert.equal(response.status, 200);
-    assert.equal(requested, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/lunar-update-manifest.bin");
+    assert.equal(requested, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/manifest.bin");
   } finally { globalThis.fetch = originalFetch; }
 });
 
