@@ -215,6 +215,8 @@ success is not physical qualification.
   erase/write/read/activate boundary, stream truncation/trailing data,
   alignment, slot bounds and restart; then perform approved hardware tests.
 
+The replacement OTA design is specified in [OTA_ARCHITECTURE.md](OTA_ARCHITECTURE.md). It is a deliberate redesign, not an incremental extension of v2.
+
 ## Resolution order
 
 1. Contain P1 risks: OTA confirmation, unauthenticated control, storage/NVS

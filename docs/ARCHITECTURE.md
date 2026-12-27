@@ -9,9 +9,7 @@ Rust is the only active device-firmware language. The Cargo workspace under `fir
 The existing OTA v2 protocol, Go release tool and Cloudflare Worker are
 provisional engineering artifacts, not a production architecture commitment.
 The active firmware does not invoke the OTA installer from its network path;
-the Rust flash adapter is not an end-to-end OTA client. The replacement will
-be designed around Rust firmware resource, partition, recovery and
-manufacturing constraints. Compatibility with provisional v2 is not required.
+the Rust flash adapter is not an end-to-end OTA client. The replacement is specified in [OTA_ARCHITECTURE.md](OTA_ARCHITECTURE.md) and will be implemented around Rust firmware resource, partition, recovery and manufacturing constraints. Compatibility with provisional v2 is not required.
 
 Do not delete current release/relay components until a replacement can
 generate, deliver, verify, install and recover a signed update in tests. Retire
