@@ -25,6 +25,14 @@ if [[ $# -gt 1 ]]; then
   exit 2
 fi
 
+(
+  cd "$SCRIPT_DIR"
+  if [[ ! -f SHA256SUMS ]]; then
+    echo "Firmware package checksum manifest is missing." >&2
+    exit 1
+  fi
+  sha256sum --check SHA256SUMS
+)
 cd "$SCRIPT_DIR"
 set +e
 if [[ $# -eq 1 ]]; then

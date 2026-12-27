@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="Chandima-Prabhath/esp32-lunar"
 BRANCH="experiment/rust-esp32"
 ARTIFACT_BRANCH="rust-esp32-artifacts"
-WORKFLOW="rust-experiment.yml"
+WORKFLOW="rust-firmware.yml"
 
 if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
   echo "This one-command flasher currently supports Linux x86_64 only." >&2
