@@ -9,9 +9,6 @@ on:
       - "tools/ota/**"
       - "ota/**"
       - "relay/worker.js"
-      - "tools/ota/**"
-      - "ota/**"
-      - "relay/worker.js"
   pull_request:
     paths:
       - "experiments/rust-esp32/**"
@@ -40,7 +37,10 @@ jobs:
           cache: true
       - name: Test shared OTA v2 protocol and release tooling
         run: |
-          gofmt -w tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go
+          if [ -n "$(gofmt -l tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go)" ]; then
+            gofmt -d tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go
+            exit 1
+          fi
           go test ./ota/v2 ./tools/ota
 
   build-classic-esp32:
