@@ -93,6 +93,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test standalone OTA signing-key generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - firmware/rust/tools/generate-ota-key.py <<'PY'
+          import ast
+          import sys
+          from pathlib import Path
+          ast.parse(Path(sys.argv[1]).read_text())
+          PY
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          root="$temp/firmware/rust"
+          mkdir -p "$root/tools" "$root/crates/lunar-core/src"
+          cp firmware/rust/tools/generate-ota-key.py "$root/tools/"
+          cp firmware/rust/crates/lunar-core/src/crypto.rs "$root/crates/lunar-core/src/"
+          (cd "$root" && python3 tools/generate-ota-key.py)
+          seed="$root/.ota-development-signing-seed.hex"
+          test "$(wc -c < "$seed")" -eq 64
+          test "$(stat -c '%a' "$seed")" = 600
+          python3 - "$root/crates/lunar-core/src/crypto.rs" <<'PY'
+          import re, sys
+          from pathlib import Path
+          source = Path(sys.argv[1]).read_text()
+          match = re.search(r"pub const RELEASE_PUBLIC_KEY: \\[u8; 32\\] = \\[(.*?)\\];", source, re.S)
+          if not match:
+              raise SystemExit("Public key constant was not replaced")
+          values = re.findall(r"0x[0-9a-fA-F]{2}", match.group(1))
+          if len(values) != 32:
+              raise SystemExit(f"Expected 32 public-key bytes, got {len(values)}")
+          PY
+          if (cd "$root" && python3 tools/generate-ota-key.py); then
+            echo "Generator unexpectedly overwrote an existing private key" >&2
+            exit 1
+          fi
+          echo "Standalone OTA key generator smoke test passed."
+
       - name: Verify operator flashing workflow reference
         shell: bash
         run: |
