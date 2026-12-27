@@ -183,9 +183,11 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 >/dev/null
 
-      - name: Test portable firmware domain logic
+      - name: Test portable firmware domain logic and Rust release tool
         working-directory: firmware/rust
-        run: cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu
+        run: |
+          cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu
+          cargo test --locked -p lunar-release --target x86_64-unknown-linux-gnu
 
       - name: Build classic ESP32 release firmware
         working-directory: firmware/rust

@@ -24,7 +24,7 @@ success is not physical qualification.
   release metadata, transport, installer, activation, recovery and fault tests.
 
 ### TD-002 — OTA has multiple protocol/tooling sources of truth
-- **Severity:** P1 · **Status:** Open
+- **Severity:** P1 · **Status:** Partially resolved
 - **Evidence:** The protocol exists in Rust
   (`crates/lunar-core/src/ota/protocol.rs`) and Go (`ota/v2`); signing and
   packaging live in `tools/ota`; delivery lives in `relay/worker.js`.
@@ -32,9 +32,11 @@ success is not physical qualification.
   key in `ota/crypto.rs`.
 - **Risk:** Wire formats and trust anchors can drift; key rotation can update
   the host but leave devices trusting an old key.
-- **Resolution:** Replace with one Rust-first release contract/toolchain and a
-  canonical trust-key manifest. Retire Go/Worker only after the replacement
-  passes end-to-end and recovery tests. No v2 compatibility obligation.
+- **Resolution:** Added a canonical single-image Rust manifest, shared Rust
+  trust-anchor/crypto module and Rust host package tool. The tool refuses keys
+  that do not match firmware. The Go v2 implementation and Worker remain
+  temporarily until the new network-to-flash transaction and recovery tests
+  pass; then they will be removed together.
 
 ### TD-003 — Hardware identity is hardcoded, not derived from the board profile
 - **Severity:** P1 · **Status:** Open

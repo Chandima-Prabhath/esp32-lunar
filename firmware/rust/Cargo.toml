@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [workspace]
-members = [".", "crates/lunar-core"]
+members = [".", "crates/lunar-core", "tools/release"]
 resolver = "3"
 
 [features]

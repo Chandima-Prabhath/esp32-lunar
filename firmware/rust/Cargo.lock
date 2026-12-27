@@ -1423,6 +1423,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lunar-release"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "lunar-core",
+]
+
+[[package]]
 name = "lunar-rust-esp32"
 version = "0.1.0"
 dependencies = [
