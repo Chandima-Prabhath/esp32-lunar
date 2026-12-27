@@ -10,7 +10,7 @@ resolver = "3"
 
 [features]
 default = ["chip-esp32"]
-chip-esp32 = ["esp-hal/esp32", "esp-println/esp32", "esp-bootloader-esp-idf/esp32", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32", "esp-radio/esp32", "esp-rtos/esp32", "mbedtls-rs-sys-esp/esp32", "mbedtls-rs/hook-wall-clock", "mbedtls-rs/embassy-time"]
+chip-esp32 = ["esp-hal/esp32", "esp-println/esp32", "esp-bootloader-esp-idf/esp32", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32", "esp-radio/esp32", "esp-rtos/esp32", "mbedtls-rs-sys-esp/esp32", "mbedtls-rs/hook-wall-clock", "mbedtls-rs/embassy-time", "mbedtls-rs/use-gcc"]
 chip-esp32s3 = ["esp-hal/esp32s3", "esp-println/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32s3", "esp-radio/esp32s3", "esp-rtos/esp32s3"]
 ota-rollback-test-factory = []
 ota-rollback-test-candidate = []
