@@ -4,13 +4,18 @@
 
 Rust is the only active device-firmware language. The Cargo workspace under `firmware/rust` contains portable domain logic and ESP32-specific adapters. Chip-family selection is explicit; board profiles own flash layout, crystal, pin routing and hardware revision facts.
 
-## Host-side OTA tooling
+## OTA status
 
-The Go code retained under `tools/ota` and `ota/v2` runs on development/release machines and in CI only. It creates signed Rust OTA v2 release envelopes, manages the signing key and validates the shared wire format. It is not linked into device firmware. Keep the protocol format stable with the Rust compatibility tests.
+The existing OTA v2 protocol, Go release tool and Cloudflare Worker are
+provisional engineering artifacts, not a production architecture commitment.
+The active firmware does not invoke the OTA installer from its network path;
+the Rust flash adapter is not an end-to-end OTA client. The replacement will
+be designed around Rust firmware resource, partition, recovery and
+manufacturing constraints. Compatibility with provisional v2 is not required.
 
-## Delivery
-
-The Cloudflare Worker serves only the Rust OTA v2 asset namespace on this branch. It does not hold the signing key and is not an OTA trust authority. Keep it as a stateless byte-delivery adapter until a simpler direct release endpoint is validated. It holds no signing key and does not determine firmware authenticity; the device trusts only the signed OTA v2 metadata.
+Do not delete current release/relay components until a replacement can
+generate, deliver, verify, install and recover a signed update in tests. Retire
+them deliberately after that gate is met.
 
 ## Branch safety
 

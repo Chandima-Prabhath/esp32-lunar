@@ -12,6 +12,7 @@ on:
       - "go.mod"
       - ".gitignore"
       - "POLICIES.md"
+      - "docs/**"
   pull_request:
     paths:
       - "firmware/rust/**"
@@ -21,6 +22,8 @@ on:
       - "relay/**"
       - "go.mod"
       - ".gitignore"
+      - "POLICIES.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
