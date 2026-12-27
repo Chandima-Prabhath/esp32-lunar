@@ -178,8 +178,8 @@ jobs:
           set -euo pipefail
           cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs
           cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs-sys-esp
-          grep -q 'mbedtls-rs = { version = "=0.4.0"' Cargo.toml
-          grep -q 'mbedtls-rs-sys-esp = { version = "=0.1.0"' Cargo.toml
+          grep -Fq 'mbedtls-rs = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "81f3f64c9053825018b3452f12aedbd987be3eb2"' Cargo.toml
+          grep -Fq 'mbedtls-rs-sys-esp = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "81f3f64c9053825018b3452f12aedbd987be3eb2"' Cargo.toml
           if grep -nEi 'InsecureNoVerify|skip_common_name *= *true|verify *= *false' \
             src/platform/ota_transport.rs src/platform/tls.rs; then
             echo "Insecure TLS verification configuration is forbidden." >&2
