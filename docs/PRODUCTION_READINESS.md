@@ -7,7 +7,9 @@ Rust is the sole firmware implementation, but this branch is still an engineerin
 - [x] Establish release authenticity using the Ed25519-signed OTA v2 descriptor. Public CA certificates and network time are not part of the firmware trust model.
 - [ ] Implement bounded DNS/TCP/HTTP transport with strict response framing, fixed timeouts, retry/backoff, connection-loss handling, and no credentials in OTA requests.
 - [ ] Wire signed metadata preflight and streaming image download into the ESP32 flash transaction. Reject incompatible hardware and non-increasing versions before erasing the inactive slot.
+- [ ] Validate the no-factory two-slot candidate partition table and initial OTA-slot boot selection on emulator and hardware.
 - [ ] Implement and test hardware-backed anti-rollback using the supported ESP32 eFuse secure-version mechanism; a normal flash journal alone is not a secure anti-rollback boundary.
+- [ ] Define an eFuse security-version budget and production provisioning procedure. Never burn irreversible eFuse fields during ordinary development or CI.
 - [ ] Exercise interrupted downloads, power loss during erase/write, failed readback, bad signatures, incompatible devices, rollback, and first-boot health confirmation on real hardware.
 - [ ] Establish signing-key custody, rotation/revocation, release approval, and a repeatable signed-release process.
 
