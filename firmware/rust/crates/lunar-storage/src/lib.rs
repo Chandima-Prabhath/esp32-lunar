@@ -43,7 +43,6 @@ pub enum StorageError<E> {
     Map(MapError<E>),
     InvalidConfig,
     InvalidRecord,
-    NotInitialized,
 }
 
 pub struct SettingsMap<F: MultiwriteNorFlash> {
@@ -172,7 +171,14 @@ impl<F: MultiwriteNorFlash> SettingsMap<F> {
     /// record. The two domains are intentionally independent.
     pub async fn save(&mut self, next: &DeviceConfig) -> Result<(), StorageError<F::Error>> {
         validate_config(next).map_err(|_| StorageError::InvalidRecord)?;
-        let current = self.load().await?.ok_or(StorageError::NotInitialized)?;
+        let current = match self.load().await? {
+            Some(current) => current,
+            None => {
+                // A blank device initializes its map from the first complete
+                // configuration snapshot instead of persisting defaults at boot.
+                return self.migrate_legacy(next).await;
+            }
+        };
 
         if !lamp_equal(&current, next) {
             let commit = fetch_value::<F, COMMIT_RECORD_LEN>(
@@ -500,6 +506,16 @@ mod tests {
         assert_eq!(loaded.ssid_len, initial.ssid_len);
         assert_eq!(loaded.ssid, initial.ssid);
         assert_eq!(loaded.password, initial.password);
+    }
+
+    #[test]
+    fn blank_map_stays_uninitialized_until_first_complete_save() {
+        let flash = FakeFlash::erased();
+        let mut map = SettingsMap::new(flash.clone()).unwrap();
+        assert!(block_on(map.load()).unwrap().is_none());
+        let config = sample_config();
+        block_on(map.save(&config)).unwrap();
+        assert_eq!(block_on(map.load()).unwrap().unwrap(), config);
     }
 
     #[test]

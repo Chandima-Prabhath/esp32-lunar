@@ -295,15 +295,13 @@ impl<'a> FlashConfigStore<'a> {
         self.flash.lock(|flash| flash.borrow().chip_info().chip_id)
     }
 
-    fn read_legacy_backup(&mut self) -> Result<DeviceConfig, ()> {
+    fn read_legacy_backup(&mut self) -> Result<Option<DeviceConfig>, ()> {
         let shared_flash = self.flash;
         let buffer = &mut *self.table_buffer;
         shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             validate_runtime_partition_layout(&mut *flash, buffer)?;
-            Ok(FlashConfigStoreInner { flash: &mut *flash }
-                .load_legacy_read_only()?
-                .unwrap_or_else(DeviceConfig::defaults))
+            FlashConfigStoreInner { flash: &mut *flash }.load_legacy_read_only()
         })
     }
 
@@ -526,7 +524,11 @@ impl ConfigStore for FlashConfigStore<'_> {
         match block_on_storage(self.settings_map.load()) {
             Ok(Some(config)) => Ok(Some(config)),
             Ok(None) => {
-                let config = self.read_legacy_backup()?;
+                let Some(config) = self.read_legacy_backup()? else {
+                    // A genuinely blank device remains unprovisioned. Do not
+                    // persist defaults or make the CI emulator look configured.
+                    return Ok(None);
+                };
                 if block_on_storage(self.settings_map.migrate_legacy(&config)).is_err() {
                     self.settings_map_faulted = true;
                     println!("Settings-map migration failed; using legacy settings read-only until reboot.");
@@ -536,7 +538,7 @@ impl ConfigStore for FlashConfigStore<'_> {
             Err(_) => {
                 self.settings_map_faulted = true;
                 println!("Settings map is invalid; using legacy settings read-only.");
-                Ok(Some(self.read_legacy_backup()?))
+                Ok(self.read_legacy_backup()?)
             }
         }
     }
