@@ -1,9 +1,10 @@
-//! Fixed-origin HTTPS OTA transport. TLS peer verification is deliberately
-//! disabled; the signed manifest is the only firmware-authenticity authority.
+//! Fixed-origin plain-HTTP OTA transport.
+//!
+//! The origin serves public, non-secret release objects only. Ed25519-signed
+//! metadata—not transport encryption—is the firmware authenticity authority.
 
 use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
 use embassy_time::Duration;
-use esp_hal::rng::Rng;
 use lunar_core::ota::{
     InstallError, InstalledImageValidator, OtaFlash, OtaTransaction, PreparedUpdate,
     Sha256Engine, TransactionError, OTA_CHUNK_SIZE,
@@ -11,19 +12,13 @@ use lunar_core::ota::{
 use lunar_core::update::{ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE};
 use nanofish::{
     client::{BodySink, StreamedResponse},
-    Error as HttpError, HttpClientRequest, HttpMethod, HttpResponse, HttpTlsClient, StatusCode,
+    Error as HttpError, HttpClient, HttpClientRequest, HttpMethod, HttpResponse, StatusCode,
 };
-use rand_core::{CryptoRng, RngCore};
 use core::convert::Infallible;
 
 pub const OTA_HOST: &str = "esp32-lunar.princehans-private.workers.dev";
 const TCP_BUFFER_SIZE: usize = 2048;
 const REQUEST_BUFFER_SIZE: usize = 512;
-const TLS_READ_BUFFER_SIZE: usize = 16_640;
-const TLS_WRITE_BUFFER_SIZE: usize = 4096;
-
-type OtaTlsClient = HttpTlsClient<'static, WifiEntropyRng, REQUEST_BUFFER_SIZE, TLS_READ_BUFFER_SIZE, TLS_WRITE_BUFFER_SIZE>;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OtaTransportError {
     NetworkNotReady,
@@ -41,23 +36,6 @@ pub enum OtaTransportError {
     Install(InstallError),
 }
 
-/// ESP32's RNG has physical entropy while the Wi-Fi RF subsystem is enabled.
-/// connect_tcp checks link and DHCP readiness before this source is used.
-struct WifiEntropyRng(Rng);
-
-impl RngCore for WifiEntropyRng {
-    fn next_u32(&mut self) -> u32 { self.0.random() }
-    fn next_u64(&mut self) -> u64 {
-        ((self.0.random() as u64) << 32) | self.0.random() as u64
-    }
-    fn fill_bytes(&mut self, dest: &mut [u8]) { self.0.read(dest); }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
-        self.0.read(dest);
-        Ok(())
-    }
-}
-impl CryptoRng for WifiEntropyRng {}
-
 async fn connect_tcp<'a>(
     stack: Stack<'static>,
     rx: &'a mut [u8; TCP_BUFFER_SIZE],
@@ -71,7 +49,7 @@ async fn connect_tcp<'a>(
     let address = addresses.first().copied().ok_or(OtaTransportError::DnsResolution)?;
     let mut socket = TcpSocket::new(stack, rx, tx);
     socket.set_timeout(Some(Duration::from_secs(30)));
-    socket.connect(IpEndpoint::new(address, 443)).await
+    socket.connect(IpEndpoint::new(address, 80)).await
         .map_err(|_| OtaTransportError::TcpConnect)?;
     Ok(socket)
 }
@@ -145,11 +123,11 @@ pub async fn fetch_manifest(
 ) -> Result<SignedUpdateManifest, OtaTransportError> {
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let mut client = OtaTlsClient::unverified(WifiEntropyRng(Rng::new()));
+    let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
+    let client = HttpClient::<REQUEST_BUFFER_SIZE>::new();
     let mut response_buffer = [0u8; 2048];
     let (response, _) = client.request(
-        socket, OTA_HOST, request_for(channel, true), &mut response_buffer
+        &mut socket, request_for(channel, true), &mut response_buffer
     ).await.map_err(|_| OtaTransportError::HttpTransport)?;
     validate_response(&response, SIGNED_MANIFEST_SIZE as u32)?;
     let body = response.body.as_bytes();
@@ -229,13 +207,13 @@ where
 {
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let mut client = OtaTlsClient::unverified(WifiEntropyRng(Rng::new()));
+    let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
+    let client = HttpClient::<REQUEST_BUFFER_SIZE>::new();
     let mut response_buffer = [0u8; 2048];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
     let streamed: StreamedResponse = match client.request_streaming(
-        socket, OTA_HOST, request_for(channel, false), &mut response_buffer, &mut sink
+        &mut socket, request_for(channel, false), &mut response_buffer, &mut sink
     ).await {
         Ok(response) => response,
         Err(_) => return Err(sink.failure.unwrap_or(OtaTransportError::HttpTransport)),
