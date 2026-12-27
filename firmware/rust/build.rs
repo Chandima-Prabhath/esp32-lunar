@@ -39,6 +39,13 @@ fn validate_partition_table(profile: &str) {
     let expected_app_size = number(profile, "app_partition_bytes");
     let expected_slots = number(profile, "ota_app_slots") as usize;
     let config_name = required(profile, "config_partition");
+    let legacy_name = required(profile, "legacy_partition");
+    let legacy_offset = number(profile, "legacy_partition_offset");
+    let legacy_size = number(profile, "legacy_partition_bytes");
+    let legacy_record_offset = number(profile, "legacy_config_offset");
+    let nvs_name = required(profile, "nvs_partition");
+    let nvs_offset = number(profile, "nvs_offset");
+    let nvs_size = number(profile, "nvs_bytes");
     let table_path = PathBuf::from(required(profile, "partition_table"));
     println!("cargo:rerun-if-changed={}", table_path.display());
     let csv = fs::read_to_string(&table_path)
@@ -46,6 +53,8 @@ fn validate_partition_table(profile: &str) {
 
     let mut regions: Vec<(u32, u32, String)> = Vec::new();
     let mut config = None;
+    let mut legacy = None;
+    let mut nvs = None;
     let mut ota_slots = Vec::new();
     for (line_number, raw) in csv.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
@@ -62,6 +71,12 @@ fn validate_partition_table(profile: &str) {
         if fields[0] == config_name {
             config = Some((offset, size));
         }
+        if fields[0] == legacy_name {
+            legacy = Some((offset, size));
+        }
+        if fields[0] == nvs_name {
+            nvs = Some((offset, size));
+        }
         if fields[1] == "app" && (fields[2] == "ota_0" || fields[2] == "ota_1") {
             ota_slots.push(size);
         }
@@ -74,6 +89,13 @@ fn validate_partition_table(profile: &str) {
     }
     assert_eq!(config, Some((expected_config_offset, expected_config_size)),
         "Profile config partition geometry does not match partition CSV");
+    assert_eq!(legacy, Some((legacy_offset, legacy_size)),
+        "Profile legacy partition geometry does not match partition CSV");
+    assert!(legacy_record_offset >= legacy_offset
+        && legacy_record_offset.checked_add(128).is_some_and(|end| end <= legacy_offset + legacy_size),
+        "Legacy config record must fit inside its dedicated legacy partition");
+    assert_eq!(nvs, Some((nvs_offset, nvs_size)),
+        "Profile NVS partition geometry does not match partition CSV");
     assert_eq!(ota_slots.len(), expected_slots, "Profile OTA slot count does not match partition CSV");
     assert!(ota_slots.iter().all(|size| *size == expected_app_size),
         "Profile OTA slot size does not match partition CSV");
@@ -94,7 +116,7 @@ fn generate_board_profile(profile: &str, profile_path: &Path, chip: &str) {
     let config_offset = number(profile, "config_offset");
 
     let (product, board, layout, hardware_min, hardware_max, family, variant,
-        revision_min, revision_max, flash, bootloader, channel, chip_id) = if chip == "esp32" {
+        revision_min, revision_max, flash, bootloader, channel, chip_id, legacy_record_offset) = if chip == "esp32" {
         validate_partition_table(profile);
         (
             required(profile, "product_id"),
@@ -110,14 +132,16 @@ fn generate_board_profile(profile: &str, profile_path: &Path, chip: &str) {
             number(profile, "bootloader_abi") as u16,
             required(profile, "release_channel"),
             number(profile, "chip_id") as u16,
+            number(profile, "legacy_config_offset"),
         )
     } else {
-        ("", id, "", 0, 0, 0, 0, 0, 0, 0, 0, "development", 0)
+        ("", id, "", 0, 0, 0, 0, 0, 0, 0, 0, "development", 0, 0)
     };
 
     let generated = format!(
         "pub const PROFILE_ID: &str = {id:?};\n\
          pub const CONFIG_PARTITION_OFFSET: u32 = {config_offset};\n\
+         pub const LEGACY_CONFIG_OFFSET: u32 = {legacy_record_offset};\n\
          pub const PRODUCT_ID: &str = {product:?};\n\
          pub const BOARD_ID: &str = {board:?};\n\
          pub const FLASH_LAYOUT_ID: &str = {layout:?};\n\
