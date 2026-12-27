@@ -61,7 +61,7 @@ def main() -> None:
 
     source = CRYPTO_PATH.read_text()
     pattern = re.compile(
-        r"(pub const RELEASE_PUBLIC_KEY: \\[u8; 32\\] = \\[).*?(\\];)",
+        r"(pub const RELEASE_PUBLIC_KEY: \[u8; 32\] = \[).*?(\];)",
         re.DOTALL,
     )
     replacement = r"\1" + "\n" + ",\n".join(
