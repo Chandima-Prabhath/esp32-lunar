@@ -53,9 +53,9 @@ fn run() -> Result<(), String> {
     let firmware_version = parse_u32(&args[4], "firmware version")?;
     let security_version = parse_u32(&args[5], "security version")?;
     let channel = match args[6].as_str() {
-        "stable" => UpdateChannel::Stable,
         "development" => UpdateChannel::Development,
-        _ => return Err("channel must be stable or development".into()),
+        "stable" => return Err("stable OTA packaging is disabled until production key separation and qualification are complete".into()),
+        _ => return Err("channel must be development".into()),
     };
     let output_dir = Path::new(&args[7]);
 
@@ -82,8 +82,8 @@ fn run() -> Result<(), String> {
         ));
     }
 
-    let seed_hex = env::var("LUNAR_OTA_SIGNING_KEY_HEX")
-        .map_err(|_| "LUNAR_OTA_SIGNING_KEY_HEX must contain the 32-byte signing seed as 64 hex characters")?;
+    let seed_hex = env::var("LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX")
+        .map_err(|_| "LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX must contain the 32-byte signing seed as 64 hex characters")?;
     let seed = parse_hex_32(&seed_hex)?;
     let signing_key = SigningKey::from_bytes(&seed);
     let public_key = signing_key.verifying_key().to_bytes();
@@ -208,7 +208,7 @@ fn fixed_id<const N: usize>(value: &str) -> Result<[u8; N], String> {
 
 fn parse_hex_32(value: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 {
-        return Err("LUNAR_OTA_SIGNING_KEY_HEX must be exactly 64 hexadecimal characters".into());
+        return Err("LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX must be exactly 64 hexadecimal characters".into());
     }
     let mut output = [0u8; 32];
     for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {

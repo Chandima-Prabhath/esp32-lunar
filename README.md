@@ -1,55 +1,87 @@
 # ESP32 Lunar
 
-ESP32 Lunar is the firmware platform for the Moon Lamp product. **Rust is the sole device-firmware implementation.** The active firmware workspace is `firmware/rust/`; new device features, hardware support, tests and architecture work belong there.
+ESP32 Lunar is the Rust firmware platform for the Moon Lamp product. **Rust is
+the sole device-firmware and OTA release implementation.** The active workspace
+is `firmware/rust/`.
 
 ## Repository layout
 
 - `firmware/rust/`: `no_std` ESP32 firmware and Cargo workspace.
-- `firmware/rust/crates/lunar-core`: portable product and OTA domain logic.
-- `firmware/rust/src/platform`: ESP-HAL, Embassy, chip and board adapters.
-- `firmware/rust/boards`: partition layouts and explicit hardware profiles.
-- `ota/v2`: shared, versioned OTA descriptor, compatibility and image protocol.
-- `tools/ota` and `ota/v2`: Go host-side signing, release packaging and protocol validation. This tooling does not run on the device.
-- `relay`: Cloudflare delivery Worker for the Rust OTA v2 namespace.
-- `.github/workflows/rust-firmware.yml`: firmware build, package, emulator and OTA rollback CI.
+- `firmware/rust/crates/lunar-core`: portable product, manifest and OTA transaction logic.
+- `firmware/rust/src/platform`: ESP-HAL, Embassy, board, flash and network adapters.
+- `firmware/rust/boards`: canonical TOML hardware profiles and partition layouts.
+- `relay`: Cloudflare Worker source and tests for the Rust OTA v3 release assets.
+- `docs`: architecture, release operations, CI, production readiness and technical-debt register.
+- `POLICIES.md`: authoritative security, release and manufacturing policies.
 
-The Rust branch contains no legacy device runtime or TinyGo build system. The historical `main` and `dev` branches are intentionally preserved as the recovery/reference path until a separately approved migration.
+There is no TinyGo device runtime or Go OTA release tool.
+
+## Branch model
+
+- `experimental`: active engineering; independent development commits happen here.
+- `dev`: integration branch; changes arrive as coherent tested integrations, not independent feature work.
+- `main`: production branch only; promotion requires explicit owner approval and production qualification.
 
 ## Firmware foundations
 
-- `no_std` Rust firmware using ESP-HAL and Embassy.
-- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and local HTTP control application.
+- `no_std` Rust using ESP-HAL and Embassy.
+- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and local HTTP control app.
 - Power, brightness, steady/breathing/pulse scenes; LED output remains simulated pending final hardware selection.
 - Versioned journaled settings with readback and power-loss-safe commits.
-- Explicit MCU build features and board profiles.
-- Signed OTA v2 parsing and verification, Ed25519, SHA-256, ESP image validation, inactive-slot operations and readback checks.
-- Rollback-enabled ESP-IDF bootloader packaging plus emulator coverage for rollback and first-boot confirmation.
+- Explicit MCU build features, canonical board profile and partition geometry checks.
+- Signed single-image OTA manifest, Ed25519 trust anchor, SHA-256 image digest and ESP image validation.
+- TLS 1.3 transport with server-certificate verification deliberately disabled; the Ed25519 signature, not TLS, authorizes firmware.
+- Fixed-buffer streaming into the inactive OTA slot, flash readback, bootloader rollback and emulator validation.
 
-## Project policies
+## OTA status
 
-Repository-wide safety, security, release and manufacturing rules are defined in [POLICIES.md](POLICIES.md). This is the authoritative policy document; changes to it trigger CI.
+The Rust network client and streaming flash transaction are implemented and compile
+for the classic ESP32. The client rejects redirects, ambiguous lengths, encoded
+bodies and unexpected content types. It authenticates the signed manifest before
+requesting the image and does not erase until the image response headers pass
+validation.
 
-## Production readiness
+Automatic OTA scheduling is **not enabled yet**. A persistent firmware/security
+version floor must be integrated before the update check is scheduled. The
+Cloudflare Worker source is updated but has not been deployed, and no OTA
+release assets have been published.
 
-This branch is the Rust development line, not a client production release. Before production OTA or manufacturing, finish and validate:
+A manually dispatched workflow can publish development OTA assets to the
+`dev-latest` GitHub Release. It requires the development signing seed in the
+repository Actions secret `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Ordinary CI
+pushes do not create OTA releases. See [docs/OTA_RELEASES.md](docs/OTA_RELEASES.md).
 
-1. Authenticated time bootstrap, certificate roots/hostname policy, HTTPS transport, signed metadata/image download and end-to-end OTA activation.
-2. Persistent anti-rollback state and first-boot health confirmation integrated with the real update flow.
-3. Customer Wi-Fi onboarding that replaces prototype serial provisioning.
-4. Physical LED driver after the strip and electrical interface are finalized.
-5. Credential protection, Secure Boot/flash-encryption manufacturing policy and 24/7 power/network reliability testing.
-6. Each physical MCU/module/flash/board profile. ESP32-S3 is currently an emulator portability target, not an approved physical profile.
+The current trust anchor is development-only. Stable releases remain blocked
+until a production board profile, production key separation/keyring, persistent
+anti-rollback and hardware qualification are complete.
 
-Never weaken TLS certificate date validation or trust an unauthenticated network clock. The HTTP Date parser does not authenticate time.
+## Transport threat model
 
-## Build and CI
+The device uses HTTPS to reach the existing Cloudflare Worker, but it does not
+validate certificate chains, hostnames or expiry. TLS is opportunistic
+encryption; an active intermediary can terminate it. No credentials, tokens or
+customer data may be sent. Ed25519 signature verification and the signed image
+digest prevent an unauthorized image from being installed. A network attacker
+can still deny service or replay an older signed release, which is why a
+persistent version floor is a production blocker.
 
-GitHub Actions builds the firmware and creates a Linux flashing package; a local Rust toolchain is not required for the normal development flash workflow. CI caches the Xtensa toolchain, Cargo build outputs and ESP-IDF bootloader builder outputs. Routine pushes run classic ESP32 tests and OTA rollback emulation; ESP32-S3 portability validation is available through manual workflow dispatch. See [docs/CI.md](docs/CI.md).
+GitHub Releases and the existing Worker are used as the no-paid-hosting
+delivery path, subject to their free-tier quotas. The Worker is a byte relay,
+not a signing authority.
 
-The workflow publishes development flashing artifacts to the dedicated `rust-esp32-artifacts` branch for the one-command flasher. These are not signed OTA releases or client releases.
+## CI and production readiness
 
-The active working branch remains `experiment/rust-esp32`. CI success does not authorize physical flashing, deployment or production release. `main` and `dev` are not changed by this development branch.
+GitHub Actions builds the firmware, tests the portable domain/release code,
+runs the Worker tests, builds the rollback-enabled ESP-IDF bootloader, and
+validates rollback/confirmation in the emulator. CI caches the Xtensa toolchain,
+Cargo dependencies and build outputs. See [docs/CI.md](docs/CI.md).
 
-## OTA delivery
+The development flashing package is published to the dedicated
+`rust-esp32-artifacts` branch for the one-command flasher. It is not an OTA
+release or a client production release.
 
-The Go host-side release tool signs the shared OTA v2 format using the external `OTA_PRIVATE_KEY`; the matching public key is committed in `ota/pubkey.go`. The Cloudflare Worker currently provides the `/rust-v2/` delivery namespace. Keep this relay until the device has a fully validated direct HTTPS downloader end to end.
+Before production, complete persistent anti-rollback, runtime MCU/flash
+identity detection, authenticated local control, protected credential storage,
+customer Wi-Fi onboarding, physical LED driver, 24/7 thermal/power qualification,
+production key custody and manufacturing recovery. Physical eFuse programming
+remains prohibited without separate explicit approval.

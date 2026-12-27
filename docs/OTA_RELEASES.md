@@ -16,8 +16,8 @@ Ordinary pushes and CI runs do not create OTA releases.
 ## Signing key setup
 
 Before the first OTA release, add a repository Actions secret named
-`LUNAR_OTA_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519 signing seed as
-exactly 64 hexadecimal characters. It must derive the public key already
+`LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519 signing seed as
+exactly 64 hexadecimal characters. This must be a development-only key, never the production key. It must derive the public key already
 embedded in `firmware/rust/crates/lunar-core/src/crypto.rs`.
 
 Never commit this seed, put it in a workflow input, pass it as a command-line
@@ -50,7 +50,7 @@ A versioned development release can also be addressed by its `v<number>` tag.
 
 ## Production release status
 
-Stable delivery is intentionally not enabled yet. The current board profile is
+Stable delivery is intentionally not enabled yet. The current embedded trust anchor and signing workflow are development-only; production requires a separate trust anchor/keyring and offline key custody. The current board profile is
 a development prototype with `release_channel = "development"`. A production
 profile, manufacturing identity checks, persistent version/security floor,
 physical board qualification and explicit promotion to `main` are required

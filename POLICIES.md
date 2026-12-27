@@ -1,204 +1,131 @@
-# ESP32 Lunar engineering and release policies
+# ESP32 Lunar Engineering and Security Policies
 
-This document is the repository's authoritative policy index for development,
-security, release and manufacturing decisions. It applies to all contributors,
-automation, firmware variants and release tooling.
+These policies apply to the Moon Lamp firmware, its OTA infrastructure,
+manufacturing workflow and client devices.
 
-A policy marked **approval required** must not be bypassed by convenience,
-schedule pressure, a CI setting, or an undocumented manual procedure. Only the
-project owner can grant that approval. Record the decision and its scope in a
-reviewed change before implementing it.
+## 1. Product principles
 
-## 1. Environment and release boundaries
-
-| Environment | Purpose | Permitted actions |
-|---|---|---|
-| Development | Normal firmware engineering on `experiment/rust-esp32` | Build, unit test, emulator test, create development packages |
-| Emulator | Software and virtual-device validation | Simulate state transitions and failure cases; no physical hardware access |
-| Hardware qualification | Explicitly approved prototype testing | Flash a named test board and collect qualification evidence |
-| Production | Client devices and manufacturing | Only approved, signed and qualified releases |
-
-- `experiment/rust-esp32` is the active engineering branch.
-- Historical `main` and `dev` branches remain untouched unless the owner
-  explicitly authorizes a migration or merge.
-- CI development artifacts are not production releases and must be labelled as
-  development builds.
-- A green CI run proves only the checks that actually ran. It does not certify
-  physical hardware, manufacturing readiness or production suitability.
-- **Approval required:** merge to protected/stable branches, publish a client
-  release, deploy OTA infrastructure, or distribute a production image.
+- Rust is the sole active device-firmware and OTA release implementation.
+- Prefer coherent architectural corrections over compatibility shims and
+  one-off patches.
+- Client firmware must fail closed on invalid metadata, image integrity,
+  hardware compatibility or flash geometry.
+- Development builds must never become production releases by accident.
 
 ## 2. Irreversible hardware operations
 
-**Default: prohibited. Approval required for every class of irreversible
-operation.**
+- Physical eFuse programming is disabled by default and must remain disabled.
+- Emulator-only eFuse models may be used for tests.
+- No physical eFuse burn, secure-boot key programming, flash encryption
+  provisioning or irreversible lifecycle transition may occur without a
+  separate explicit owner approval for that exact operation.
+- A config flag or CI green check is never authorization for an irreversible
+  operation.
+- Never flash a physical board or deploy firmware unless explicitly asked.
 
-Examples include ESP32 eFuse programming, Secure Boot key digest programming,
-flash-encryption key or configuration changes, permanent debug/JTAG changes,
-and any operation that can permanently change device recovery or identity.
+## 3. Branch and integration policy
 
-- Physical eFuse burns must remain disabled in
-  `firmware/rust/security/efuse-policy.toml`.
-- Emulator models must be software-only and must never call a physical eFuse
-  peripheral or provisioning API.
-- A build feature, environment variable, command-line switch, CI variable or
-  configuration edit is not owner approval.
-- CI must never enable physical provisioning or provide its acknowledgement.
-- Never burn eFuses during routine development, CI, emulator testing, OTA
-  testing or ordinary factory flashing.
-- Before any approved irreversible operation, provide the exact target chip
-  and board, fields to be programmed, irreversible consequences, recovery
-  implications, read-back/verification procedure and rollback limitations.
-- Require a separate explicit owner authorization for the specific operation.
-  Approval for one device or field does not authorize another.
-- Keep a manufacturing security-version budget and provisioning record before
-  introducing production eFuse programming.
+- `experimental`: active engineering branch; independent development commits
+  are made here.
+- `dev`: integration branch; coherent, tested work is merged here. Do not use
+  it for independent feature development.
+- `main`: production-only branch. Promotion requires explicit owner approval,
+  production qualification and a reviewed release.
+- Do not force-update `main` as part of ordinary engineering.
+- Do not delete recovery or artifact branches while workflows still depend on
+  them.
 
-The current build intentionally contains no physical eFuse-burning
-implementation. The checked-in guard is a fail-closed safety interlock, not a
-latent provisioning command. Enabling a configuration option alone must never
-make a physical burn possible.
+## 4. OTA protocol and transport
 
-## 3. Emulator and hardware evidence
+- Rust OTA v3 is the canonical protocol: one fixed-size signed manifest and one
+  raw ESP application image.
+- The manifest binds product, board, layout, MCU family/variant, revision,
+  flash capacity, bootloader ABI, channel, firmware/security versions, image
+  size and SHA-256 digest.
+- Ed25519 signature verification and the image digest are the firmware
+  authenticity trust root. The release service is not trusted to authorize
+  firmware.
+- Device transport uses TLS 1.3 but deliberately does not validate the server
+  certificate, certificate chain, hostname or validity period. SNI is sent for
+  routing only. This is an explicit threat-model decision, not authenticated
+  HTTPS.
+- TLS is opportunistic encryption only. Active network intermediaries can
+  impersonate the server, deny service or replay old signed releases. They
+  cannot create a valid firmware signature. Therefore never send credentials,
+  tokens, customer data or other secrets over OTA transport.
+- The client rejects redirects, duplicate/incorrect content lengths,
+  transfer/content encoding, unexpected content types and wrong object sizes.
+- The device must verify the signed manifest and device compatibility before
+  requesting the image. It must validate response headers before erasing the
+  inactive slot, stream through fixed buffers, verify the image digest,
+  read-back bytes, validate the ESP image and only then activate.
+- A persistent firmware/security-version floor is mandatory before automatic
+  OTA scheduling or production use. Current prototype code does not yet have
+  that persistent floor and must not auto-update.
+- Bootloader rollback remains armed until startup health milestones pass.
 
-- Emulator tests may validate application logic, partition parsing, OTA state
-  transitions, simulated boot selection and modeled security-version policy.
-- Emulator results must be labelled as software/emulator evidence.
-- Emulator success must never be described as proof of actual silicon eFuse
-  behavior, Secure Boot enforcement, flash encryption, RF performance,
-  electrical safety, thermal performance or physical flash reliability.
-- Hardware qualification requires an explicitly approved physical board and
-  test plan. Do not infer approval from possession of a connected board.
-- Do not flash, erase, reset provisioning state, deploy or run destructive
-  tests on user hardware without explicit authorization.
-- Record chip model/revision, module, flash size, board profile, firmware
-  commit, test procedure and results for hardware qualification.
+## 5. Signing-key custody
 
-## 4. Firmware authenticity and OTA
+- Private signing seeds never belong in the repository, source code, firmware,
+  logs, workflow inputs or command-line arguments.
+- The current embedded release trust anchor is development-only.
+- A manually dispatched development OTA workflow may use the matching
+  development signing seed through the repository Actions secret
+  `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`.
+- Production signing material must be separate, offline-controlled and must
+  never be exposed to ordinary CI.
+- Stable release publishing is disabled until a production trust anchor/keyring,
+  production board profile and production key-custody process are implemented.
+- Key rotation must be an explicit firmware migration with an overlap/recovery
+  plan; replacing a public key silently is prohibited.
 
-- The Ed25519-signed OTA v2 release descriptor is the firmware authenticity
-  authority. The embedded public key is trusted; an unauthenticated transport
-  response is not.
-- OTA metadata must bind the image digest, size, version, product, hardware
-  compatibility and required bootloader/partition information.
-- Verify signed metadata and device compatibility before erasing or writing an
-  inactive application slot. Verify the complete image digest and flash
-  readback before changing boot selection.
-- A valid signature alone does not authorize a downgrade. Persistent
-  anti-rollback enforcement is required before production OTA is enabled.
-- A new image must pass first-boot health checks before it is confirmed.
-  Preserve rollback and recovery behavior across power loss and interrupted
-  downloads.
-- OTA must remain disabled for production until downloader, authenticity,
-  compatibility, anti-rollback, activation, recovery and hardware tests are
-  complete.
-- Never include Wi-Fi credentials, customer secrets or private signing
-  material in OTA URLs, metadata, logs or release artifacts.
+## 6. Release policy
 
-### Transport policy
+- Ordinary pushes, pull requests and CI runs do not publish OTA releases.
+- Development OTA publication is a manual workflow dispatch on
+  `experimental`, with an explicit version and signing secret.
+- The development release updates the `dev-latest` GitHub Release. The image is
+  uploaded before the manifest; a mismatch during replacement must fail
+  verification.
+- Stable releases may only be published from an approved production state on
+  `main`. They are currently disabled.
+- GitHub Releases and the existing Cloudflare Worker are the intended no-paid
+  hosting path, subject to free-tier quotas.
+- Worker source changes are not deployments. Deployment requires explicit
+  approval.
 
-- Transport is a delivery mechanism, not the firmware authenticity root.
-- Public CA certificate expiry and public network time must not be prerequisites
-  for verifying a signed firmware release.
-- Do not weaken signature verification because a transport check fails.
-- Do not trust an unauthenticated HTTP Date header, DNS answer or network time
-  source as a security authority.
-- TLS may be used as defence in depth for privacy and interference resistance,
-  but certificate validation must fail closed and must not replace OTA
-  signature verification.
-- Any change to the trust model requires a documented threat-model review and
-  explicit owner approval.
+## 7. Flashing and deployment
 
-## 5. Signing keys and release approval
+- CI may build and publish development flashing packages to the dedicated
+  artifact branch.
+- Never flash a physical device, deploy the Worker, publish an OTA release or
+  promote a production release unless explicitly requested.
+- Never overwrite the active OTA slot.
+- A partially written inactive slot must never become bootable.
+- Keep rollback and recovery paths intact until the replacement is validated.
 
-- The OTA private signing key must never be committed, embedded in firmware,
-  placed in a public Worker, or printed in logs.
-- CI may verify signatures using public material; it must not gain access to
-  the production signing key.
-- Production signing must use controlled offline or hardware-backed custody
-  with access logging, backup/recovery and rotation/revocation procedures.
-- Development signing keys and production signing keys must be separate.
-- **Approval required:** create or rotate production keys, sign a stable/client
-  release, revoke a production key, or change the embedded trust anchor.
-- Treat a compromised signing key as a security incident: stop releases,
-  assess exposure, revoke/rotate under the approved recovery procedure and
-  document affected firmware.
+## 8. Device identity and customer data
 
-## 6. MCU, board and partition compatibility
+- Build-time board profiles are not a substitute for runtime silicon and flash
+  identity checks.
+- Production OTA must reject unknown MCU families, variants, revisions,
+  partition layouts, flash capacities and bootloader ABIs before erase.
+- Wi-Fi credentials and local control endpoints must be protected before
+  client deployment.
+- Do not transmit credentials or private customer data through the OTA Worker.
+- Customer Wi-Fi onboarding must be limited and explicit; future local control
+  must have authentication and authorization.
 
-- Never assume all ESP32-family chips, modules or boards are interchangeable.
-- Firmware packages must declare and validate supported chip family, variant,
-  silicon revision, flash size, board profile, partition layout and required
-  bootloader capabilities.
-- Unknown or mismatched hardware must fail closed before flash modification.
-- A new MCU or board requires an explicit profile and evidence; a successful
-  cross-compile or emulator boot is not physical qualification.
-- Partition layout changes are migration-sensitive. Validate offsets, sizes,
-  alignment, overlap, OTA slot capacity, boot selection and recovery behavior.
-- Do not replace the current prototype layout with a production candidate until
-  its boot path and OTA behavior are validated.
-- **Approval required:** select a manufacturing board/profile, adopt a new
-  production partition table, or make an incompatible storage migration.
+## 9. Production gate
 
-## 7. Credentials, customer data and local control
+Production promotion requires, at minimum:
 
-- Never log Wi-Fi passwords, private keys, tokens or customer secrets.
-- Do not expose credentials through the local control interface, diagnostics,
-  crash output, OTA requests or development artifacts.
-- Prototype plain-flash credential storage is not production acceptable.
-  Production storage protection and reset/reprovisioning behavior must be
-  qualified before client release.
-- Local control must have a documented access model; being on the LAN must not
-  be assumed to mean every peer is trusted.
-- Collect and retain only data necessary for device operation and support.
-- **Approval required:** add telemetry, remote account access, customer-data
-  collection, or a new externally reachable control surface.
-
-## 8. CI, dependencies and repository changes
-
-- CI must run deterministic tests, firmware builds, emulator checks, OTA
-  protocol tests and release-package integrity checks relevant to the change.
-- CI must never flash physical hardware, deploy production services, publish
-  client releases, or program irreversible hardware state.
-- Pin critical toolchains, bootloader builders and binary downloads; verify
-  checksums/signatures for downloaded build tools.
-- Keep Cargo dependency resolution locked and commit the workspace lockfile.
-- Batch related changes into coherent commits and monitor every resulting CI
-  run to completion. Fix regressions before continuing.
-- Do not delete historical branches, recovery material, release artifacts or
-  migration references without an explicit reason and approval.
-- Changes to this policy document or the eFuse safety policy must trigger CI.
-
-## 9. Production release gate
-
-A production release is blocked until all applicable items are complete and
-reviewed:
-
-1. Approved physical MCU/module/board and flash profile.
-2. Approved bootloader, partition layout and recovery procedure.
-3. Signed OTA v2 metadata and controlled production signing-key custody.
-4. Complete downloader, compatibility checks, persistent anti-rollback and
-   first-boot confirmation.
-5. Qualified Secure Boot and flash-encryption policy, including manufacturing
-   provisioning and recovery.
-6. Protected credential storage and customer Wi-Fi onboarding.
-7. Physical LED driver, electrical limits and thermal validation.
-8. Power-loss, interrupted-update, reconnect, brownout and long-duration tests.
-9. Hardware qualification evidence and explicit owner release approval.
-
-The checklist in `docs/PRODUCTION_READINESS.md` tracks implementation status.
-This policy defines the rules; the checklist records whether the work is done.
-
-## 10. Changing this policy
-
-Policy changes must be deliberate, reviewed and described in the commit. A
-change that weakens a safety boundary must explain:
-
-- The exact rule being changed and why.
-- The threat or failure mode introduced or removed.
-- The scope, affected hardware and release channels.
-- Required tests and recovery plan.
-- Whether explicit owner approval is required.
-
-Never silently weaken a policy to make a build or test pass. If implementation
-and policy disagree, stop and resolve the discrepancy before proceeding.
+1. Persistent anti-rollback/version state and power-loss tests.
+2. Runtime MCU/flash/partition identity validation.
+3. Production signing-key separation and custody.
+4. Worker deployment and live OTA interoperability tests.
+5. Full download/flash/readback/boot/health-confirm/rollback tests.
+6. Authenticated local control and protected Wi-Fi credential storage.
+7. Final LED driver, thermal, power and 24/7 reliability qualification.
+8. Manufacturing provisioning and recovery procedure.
+9. Explicit owner approval to promote and release.

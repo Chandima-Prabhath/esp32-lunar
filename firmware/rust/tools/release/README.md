@@ -19,8 +19,10 @@ cargo run --locked -p lunar-release -- package \
   43 1 development out/update-43
 ```
 
-Set `LUNAR_OTA_SIGNING_KEY_HEX` in the process environment to the 32-byte
-Ed25519 signing seed encoded as 64 hexadecimal characters. The tool refuses
+Set `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX` in the process environment to the 32-byte
+Ed25519 development signing seed encoded as 64 hexadecimal characters. Stable
+package generation is deliberately disabled until production key separation
+and qualification are complete. The tool refuses
 to package if the derived public key does not match the trust anchor embedded
 in firmware. Never commit the seed, print it, pass it as a command-line
 argument, or expose it to CI.
@@ -36,7 +38,7 @@ after a manual `workflow_dispatch` on `experimental`. Set
 and keep `security_version=1` until hardware anti-rollback is approved.
 
 Before publishing, configure the repository Actions secret
-`LUNAR_OTA_SIGNING_KEY_HEX` with the 64-character hexadecimal Ed25519 seed
+`LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX` with the 64-character hexadecimal Ed25519 seed
 that corresponds to the public key embedded in firmware. The seed is never
 stored in the repository or passed on a command line. The job validates the
 image/profile/key, uploads `firmware.bin` first and `manifest.bin` last, and
