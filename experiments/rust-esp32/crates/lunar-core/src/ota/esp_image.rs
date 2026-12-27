@@ -174,6 +174,57 @@ where
     })
 }
 
+
+/// Read adapter for validating an installed image through the OTA flash API.
+struct FlashImageReader<'a, F: super::OtaFlash> {
+    flash: &'a mut F,
+    slot: super::OtaSlot,
+}
+
+impl<F: super::OtaFlash> ImageReader for FlashImageReader<'_, F> {
+    type Error = ();
+    fn read_exact_at(&mut self, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+        self.flash.read(self.slot, offset, output).map_err(|_| ())
+    }
+}
+
+/// Validator configured with the chip ID and silicon revision read from the
+/// running device. For the current ESP32 prototype use chip ID 0 and revision
+/// 300 (3.0); ESP32-S3 uses chip ID 9.
+pub struct EspImageValidator<'a, H: Sha256Engine> {
+    hashes: &'a H,
+    expected_chip_id: u16,
+    expected_revision: u16,
+}
+
+impl<'a, H: Sha256Engine> EspImageValidator<'a, H> {
+    pub const fn new(hashes: &'a H, expected_chip_id: u16, expected_revision: u16) -> Self {
+        Self { hashes, expected_chip_id, expected_revision }
+    }
+}
+
+impl<F, H> super::InstalledImageValidator<F> for EspImageValidator<'_, H>
+where
+    F: super::OtaFlash,
+    H: Sha256Engine,
+{
+    fn validate(
+        &mut self,
+        flash: &mut F,
+        slot: super::OtaSlot,
+        descriptor: &super::protocol::ReleaseDescriptor,
+    ) -> Result<(), ()> {
+        let mut reader = FlashImageReader { flash, slot };
+        validate(
+            &mut reader,
+            self.hashes,
+            descriptor.image_size[slot.image_index()],
+            self.expected_chip_id,
+            self.expected_revision,
+        ).map(|_| ()).map_err(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,7 +5,7 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use super::protocol::{ReleaseDescriptor, SignedMetadata};
+use super::protocol::{SignedMetadata, SIGNING_PAYLOAD_SIZE};
 
 pub const RELEASE_PUBLIC_KEY: [u8; 32] = [
     0x2d, 0xd7, 0xe2, 0xa1, 0x42, 0x0b, 0x32, 0xab,
@@ -18,6 +18,20 @@ pub fn verify_ed25519(public_key: &[u8; 32], message: &[u8], signature: &[u8; 64
     let Ok(key) = VerifyingKey::from_bytes(public_key) else { return false; };
     let signature = Signature::from_bytes(signature);
     key.verify_strict(message, &signature).is_ok()
+}
+
+
+/// Release-key adapter used by the portable OTA transaction.
+pub struct Ed25519ReleaseAuthenticator;
+
+impl super::ReleaseAuthenticator for Ed25519ReleaseAuthenticator {
+    fn verify(
+        &self,
+        signing_payload: &[u8; SIGNING_PAYLOAD_SIZE],
+        signature: &[u8; 64],
+    ) -> bool {
+        verify_ed25519(&RELEASE_PUBLIC_KEY, signing_payload, signature)
+    }
 }
 
 pub fn verify_release_metadata(metadata: &SignedMetadata) -> bool {
