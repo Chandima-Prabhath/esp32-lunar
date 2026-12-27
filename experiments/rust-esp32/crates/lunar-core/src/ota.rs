@@ -397,9 +397,9 @@ mod tests {
     }
     fn identity() -> DeviceIdentity {
         DeviceIdentity {
-            product_id: id(b"moon-lamp"),
+            product_id: id(b"moonlamp"),
             board_id: id(b"esp32-prototype"),
-            flash_layout_id: id(b"esp32-4mb"),
+            flash_layout_id: id(b"lunar-esp32-idf-ab-v1"),
             hardware_revision: 0,
             mcu_family: 1,
             mcu_variant: 1,

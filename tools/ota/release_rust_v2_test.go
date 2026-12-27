@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+    "testing"
+    "os"
+    "bytes"
+    "encoding/json"
+)
 
 func TestRustOTAProfileRejectsUnknownPCBRevisionForStable(t *testing.T) {
     profile := rustOTAProfile{
@@ -14,4 +19,14 @@ func TestRustOTAProfileRejectsUnknownPCBRevisionForStable(t *testing.T) {
     if err := profile.validate(); err != nil { t.Fatal(err) }
     profile.ReleaseChannel = "stable"
     if err := profile.validate(); err == nil { t.Fatal("stable profile accepted with unknown PCB revision") }
+}
+
+func TestRustOTAProfileFileIsConsistent(t *testing.T) {
+    data, err := os.ReadFile("../../experiments/rust-esp32/boards/profiles/esp32-prototype.json")
+    if err != nil { t.Fatal(err) }
+    decoder := json.NewDecoder(bytes.NewReader(data))
+    decoder.DisallowUnknownFields()
+    var profile rustOTAProfile
+    if err := decoder.Decode(&profile); err != nil { t.Fatal(err) }
+    if err := profile.validate(); err != nil { t.Fatal(err) }
 }

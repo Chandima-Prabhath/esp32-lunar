@@ -29,7 +29,7 @@ func (p rustOTAProfile) validate() error {
         }
         return true
     }
-    if p.SchemaVersion != 1 || p.Platform != "esp32" || p.Status != "hardware-confirmed" ||
+    if p.SchemaVersion != 1 || p.Platform != "esp32" || (p.Status != "hardware-confirmed" && p.Status != "verified") ||
         p.ProductID != "moonlamp" || p.BoardID != "esp32-prototype" ||
         !validID(p.ProductID,24) || !validID(p.BoardID,32) || !validID(p.FlashLayoutID,24) ||
         p.MCUFamilyID != fwota.MCUFamilyESP32 || p.MCUVariantID != fwota.MCUVariantESP32D0WDV3 ||

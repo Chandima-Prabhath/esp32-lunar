@@ -9,10 +9,16 @@ on:
       - "tools/ota/**"
       - "ota/**"
       - "relay/worker.js"
+      - "tools/ota/**"
+      - "ota/**"
+      - "relay/worker.js"
   pull_request:
     paths:
       - "experiments/rust-esp32/**"
       - ".github/workflows/rust-experiment.yml"
+      - "tools/ota/**"
+      - "ota/**"
+      - "relay/worker.js"
   workflow_dispatch:
 
 permissions:
