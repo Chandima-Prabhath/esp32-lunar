@@ -1,3 +1,5 @@
+#[macro_use]
+pub mod logging;
 pub mod health;
 pub mod network;
 pub mod board;

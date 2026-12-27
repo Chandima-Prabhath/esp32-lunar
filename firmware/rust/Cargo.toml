@@ -9,7 +9,7 @@ members = [".", "crates/lunar-core", "crates/lunar-board-config", "crates/lunar-
 resolver = "3"
 
 [features]
-default = ["chip-esp32"]
+default = ["chip-esp32", "log-info"]
 chip-esp32 = ["esp-hal/esp32", "esp-println/esp32", "esp-bootloader-esp-idf/esp32", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32", "esp-radio/esp32", "esp-rtos/esp32"]
 chip-esp32s3 = ["esp-hal/esp32s3", "esp-println/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-bootloader-esp-idf/unstable-hal", "esp-alloc/esp32s3", "esp-radio/esp32s3", "esp-rtos/esp32s3"]
 ota-rollback-test-factory = []
@@ -23,6 +23,12 @@ ci-emulator = []
 # CI-only: exercises real esp-hal flash reads, writes, erases and map recovery in esp-emu.
 storage-map-emulator-test = ["ci-emulator"]
 physical-efuse-provisioning = []
+# Compile-time serial logger levels; higher levels include lower severities.
+log-error = []
+log-warn = ["log-error"]
+log-info = ["log-warn"]
+log-debug = ["log-info"]
+log-trace = ["log-debug"]
 
 [build-dependencies]
 lunar-board-config = { path = "crates/lunar-board-config" }

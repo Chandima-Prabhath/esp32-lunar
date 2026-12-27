@@ -10,7 +10,6 @@ use embassy_time::{Duration, Instant, Timer};
 use core::task::Poll;
 use heapless::String;
 use lunar_core::{LampState, rendered_brightness, health::StartupMilestone};
-use esp_println::println;
 use crate::{platform::health, storage::FlashConfigStore};
 
 const POWER: u32 = 1;
@@ -41,15 +40,15 @@ fn maybe_confirm_pending_ota(
     match store.confirm_pending_ota() {
         Ok(true) => {
             *attempted = true;
-            println!("OTA: pending image confirmed after digest verification and startup health.");
+            crate::log_info_auto!("control", "OTA: pending image confirmed after digest verification and startup health.");
         }
         Ok(false) => {
             *attempted = true;
-            println!("OTA: no pending image confirmation required (or bootloader rollback recovered).");
+            crate::log_info_auto!("control", "OTA: no pending image confirmation required (or bootloader rollback recovered).");
         }
         Err(_) => {
             *retry_at_ms = now.saturating_add(OTA_CONFIRM_RETRY_MS);
-            println!("OTA: confirmation failed; retry scheduled while rollback remains armed.");
+            crate::log_warn_auto!("control", "OTA: confirmation failed; retry scheduled while rollback remains armed.");
         }
     }
 }
@@ -96,7 +95,7 @@ async fn accept_or_flush_pending_settings(
                         Poll::Ready(Event::Accepted)
                     }
                     Poll::Ready(Err(error)) => {
-                        println!("HTTP accept failed: {error:?}");
+                        crate::log_warn_auto!("control", "HTTP accept failed: {error:?}");
                         Poll::Ready(Event::Failed)
                     }
                     Poll::Pending => {
@@ -124,7 +123,7 @@ async fn accept_or_flush_pending_settings(
                         Poll::Ready(Event::Accepted)
                     }
                     Poll::Ready(Err(error)) => {
-                        println!("HTTP accept failed: {error:?}");
+                        crate::log_warn_auto!("control", "HTTP accept failed: {error:?}");
                         Poll::Ready(Event::Failed)
                     }
                     Poll::Pending => {
@@ -148,10 +147,10 @@ async fn accept_or_flush_pending_settings(
                 match store.save(settings) {
                     Ok(()) => {
                         *last_persisted = *settings;
-                        println!("Lamp settings durably saved after debounce.");
+                        crate::log_debug_auto!("control", "Lamp settings durably saved after debounce.");
                     }
                     Err(_) => {
-                        println!("Settings save failed; retrying without acknowledging durability.");
+                        crate::log_warn_auto!("control", "Settings save failed; retrying without acknowledging durability.");
                         *save_deadline_ms = Some(Instant::now().as_millis() + SETTINGS_RETRY_MS);
                     }
                 }
@@ -197,7 +196,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
         if !accepted {
             continue;
         }
-        println!("HTTP client connected");
+        crate::log_trace_auto!("control", "HTTP client connected");
 
         let mut used = 0usize;
         let mut request_line_complete = false;
@@ -215,7 +214,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     }
                 }
                 Err(error) => {
-                    println!("HTTP request read failed: {error:?}");
+                    crate::log_warn_auto!("control", "HTTP request read failed: {error:?}");
                     break;
                 }
             }
@@ -229,14 +228,18 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
         let mut response: String<1024> = String::new();
         match path {
             Some(b"/") => {
-                let _ = write!(
+                if write!(
                     response,
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                     INDEX_HTML.len()
-                );
-                let _ = response.push_str("");
-                let _ = write_response(&mut socket, response.as_bytes()).await;
-                let _ = write_response(&mut socket, INDEX_HTML).await;
+                ).is_err() {
+                    crate::log_error_auto!("control", "Failed to format HTTP index response");
+                    socket.close();
+                    continue;
+                }
+                if write_response(&mut socket, response.as_bytes()).await.is_ok() {
+                    let _ = write_response(&mut socket, INDEX_HTML).await;
+                }
             }
             Some(path) => {
                 REQUESTS.fetch_add(1, Ordering::Relaxed);
@@ -249,27 +252,35 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     // snapshot is written only after one second of inactivity.
                     save_deadline_ms = Some(Instant::now().as_millis() + SETTINGS_DEBOUNCE_MS);
                 }
-                let _ = write!(
+                if write!(
                     response,
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
                     body.len()
-                );
+                ).is_err() {
+                    crate::log_error_auto!("control", "Failed to format HTTP API response");
+                    socket.close();
+                    continue;
+                }
                 let _ = write_response(&mut socket, response.as_bytes()).await;
             }
             None => {
                 let body = "Bad Request\n";
-                let _ = write!(
+                if write!(
                     response,
                     "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
-                );
+                ).is_err() {
+                    crate::log_error_auto!("control", "Failed to format HTTP error response");
+                    socket.close();
+                    continue;
+                }
                 let _ = write_response(&mut socket, response.as_bytes()).await;
             }
         }
         // Embassy-net buffers writes. Flush before closing so the complete
         // HTML/JSON response is transmitted and acknowledged by the client.
         if let Err(error) = socket.flush().await {
-            println!("HTTP response flush failed: {error:?}");
+            crate::log_warn_auto!("control", "HTTP response flush failed: {error:?}");
         }
         socket.close();
     }
@@ -289,9 +300,15 @@ fn request_path(request: &[u8]) -> Option<&[u8]> {
 async fn write_response(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<(), ()> {
     while !bytes.is_empty() {
         match socket.write(bytes).await {
-            Ok(0) => return Err(()),
+            Ok(0) => {
+                crate::log_warn_auto!("control", "HTTP client closed before the complete response was written");
+                return Err(());
+            }
             Ok(n) => bytes = &bytes[n..],
-            Err(_) => return Err(()),
+            Err(error) => {
+                crate::log_warn_auto!("control", "HTTP response socket write failed: {error:?}");
+                return Err(());
+            }
         }
     }
     Ok(())

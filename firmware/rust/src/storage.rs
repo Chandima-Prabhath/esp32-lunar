@@ -7,7 +7,6 @@ use esp_bootloader_esp_idf::{
     partitions::{read_partition_table, AppPartitionSubType, DataPartitionSubType, PartitionType, PARTITION_TABLE_MAX_LEN},
 };
 use static_cell::StaticCell;
-use esp_println::println;
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
 use lunar_storage::{SettingsMap, SETTINGS_MAP_BYTES};
 use lunar_core::{
@@ -450,22 +449,22 @@ impl<'a> FlashConfigStore<'a> {
 
             // Schema-1 pending records lack an image length and cannot be
             // authenticated against the actual running partition.
-            println!(
+            crate::log_info_auto!("storage", 
                 "OTA confirmation: booted={:?} offset={:#x} partition={} pending={:?} image={} bytes",
                 booted_slot, booted_offset, booted_size, pending.target_slot, pending.image_size
             );
             if pending.image_size == 0 || pending.image_size > booted_size {
-                println!("OTA confirmation rejected: pending image size is absent or exceeds the booted partition.");
+                crate::log_error_auto!("storage", "OTA confirmation rejected: pending image size is absent or exceeds the booted partition.");
                 return Err(());
             }
             let descriptor_version = crate::ESP_APP_DESC.version().parse::<u32>().map_err(|_| {
-                println!("OTA confirmation rejected: running application descriptor version is not numeric.");
+                crate::log_error_auto!("storage", "OTA confirmation rejected: running application descriptor version is not numeric.");
             })?;
             let descriptor_security = crate::ESP_APP_DESC.secure_version();
             if descriptor_version != pending.firmware_version
                 || descriptor_security != pending.security_version
             {
-                println!(
+                crate::log_error_auto!("storage", 
                     "OTA confirmation rejected: descriptor version/security {}/{} does not match pending {}/{}.",
                     descriptor_version, descriptor_security,
                     pending.firmware_version, pending.security_version
@@ -474,10 +473,10 @@ impl<'a> FlashConfigStore<'a> {
             }
             let actual_digest = hash_flash_image(flash, booted_offset, pending.image_size)?;
             if actual_digest != pending.image_sha256 {
-                println!("OTA confirmation rejected: booted image digest does not match signed pending digest.");
+                crate::log_error_auto!("storage", "OTA confirmation rejected: booted image digest does not match signed pending digest.");
                 return Err(());
             }
-            println!("OTA confirmation: descriptor and booted-image digest verified.");
+            crate::log_info_auto!("storage", "OTA confirmation: descriptor and booted-image digest verified.");
 
             let mut ota = Ota::new(ota_partition.as_auto_flash_region(flash), 2).map_err(|_| ())?;
             match ota.current_ota_state().map_err(|_| ())? {
@@ -697,7 +696,7 @@ impl ConfigStore for FlashConfigStore<'_> {
                 };
                 if block_on_storage(self.settings_map.migrate_legacy(&config)).is_err() {
                     self.settings_map_faulted = true;
-                    println!("Settings-map migration failed; using legacy settings read-only until reboot.");
+                    crate::log_warn_auto!("storage", "Settings-map migration failed; using legacy settings read-only until reboot.");
                 }
                 Ok(Some(config))
             }
@@ -707,7 +706,7 @@ impl ConfigStore for FlashConfigStore<'_> {
                 // preferences. Distinguish corruption/I/O failure from an erased
                 // map (Ok(None)) and fail closed.
                 self.settings_map_faulted = true;
-                println!("Settings map is invalid or unreadable; refusing stale legacy fallback.");
+                crate::log_error_auto!("storage", "Settings map is invalid or unreadable; refusing stale legacy fallback.");
                 Err(())
             }
         }
@@ -724,7 +723,7 @@ impl ConfigStore for FlashConfigStore<'_> {
         let elapsed = embassy_time::Instant::now().as_millis().saturating_sub(started.as_millis());
         let elapsed_ms = elapsed.min(u32::MAX as u64) as u32;
         let previous_max = MAX_SETTINGS_SAVE_MS.fetch_max(elapsed_ms, Ordering::Relaxed);
-        println!(
+        crate::log_debug_auto!("storage", 
             "Settings persistence latency: {} ms (session max {} ms)",
             elapsed_ms,
             previous_max.max(elapsed_ms)

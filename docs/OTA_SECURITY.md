@@ -43,6 +43,17 @@ not a production security posture. Do not send secrets over OTA. Do not add a
 silent HTTPS-to-HTTP fallback or broaden the redirect allowlist. Implement
 certificate and hostname verification with a trusted clock before production.
 
+## Local control plane
+
+The current TCP port 80 control server is an unauthenticated local-network API.
+Its state-changing routes use GET requests, so any device or person with access
+to the same Wi-Fi network can change lamp power, brightness and scene. Do not
+port-forward this service or expose it to the public internet. Before commercial
+deployment, replace state-changing GET routes with authenticated requests,
+define per-device credential provisioning and rotation, and add request-rate
+and parser limits. This is a production security blocker, not a feature to
+silently work around in firmware.
+
 ## Activation and recovery
 
 The bootloader's A/B rollback mechanism remains responsible for trying the new

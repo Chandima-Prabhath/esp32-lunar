@@ -76,7 +76,19 @@ The eFuse interlock remains closed. Do not add or invoke physical eFuse-writing 
 
 ## 7. Resource and scheduling policy
 
-Reuse the product's existing Wi-Fi station connection; do not keep a separate radio alive for OTA. Do not poll continuously. Any future scheduler must run only after startup health and use a conservative interval with backoff. Never interrupt provisioning or active user control. Measure peak static RAM, stack high-water marks and concurrent local-control usage before production. There are no TLS record buffers to account for.
+Reuse the product's existing Wi-Fi station connection; do not keep a separate radio alive for OTA. Do not poll continuously. Any future scheduler must run only after startup health and use a conservative interval with backoff. Never interrupt provisioning or active user control. Measure peak static RAM, stack high-water marks and concurrent local-control usage before production. TLS record buffers are bounded at compile time and must be included in peak-RAM and stack measurements.
+
+## Serial diagnostics
+
+Firmware diagnostics use the allocation-free structured logger in
+`src/platform/logging.rs`. Records include boot-relative milliseconds,
+severity, module and a deterministic 32-bit event ID derived from the static
+format string. Event IDs remain stable while the message format remains
+unchanged. The default build includes ERROR/WARN/INFO; DEBUG and TRACE can be
+enabled through the `log-debug` and `log-trace` Cargo features. Formatting
+uses `core::fmt::Arguments` and writes directly to UART without allocating.
+The panic handler retains a minimal direct UART fallback so it can report
+failures even if the normal runtime clock is unavailable.
 
 ## 8. Tests and release status
 

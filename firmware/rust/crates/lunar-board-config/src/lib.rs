@@ -138,6 +138,12 @@ impl BoardProfile {
                 ));
             }
         }
+        let product_id = self.identity_id("product_id")?;
+        let board_id = self.identity_id("board_id")?;
+        let layout_id = self.identity_id("flash_layout_id")?;
+        if product_id == board_id || product_id == layout_id || board_id == layout_id {
+            return Err("binary profile identity hash collision detected".into());
+        }
         for key in ["hardware_revision_min", "hardware_revision_max", "mcu_family_id",
             "mcu_variant_id", "mcu_revision_min", "mcu_revision_max", "flash_bytes",
             "config_offset", "config_partition_bytes", "legacy_partition_offset",

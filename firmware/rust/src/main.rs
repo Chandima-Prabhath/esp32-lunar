@@ -12,12 +12,12 @@ use esp_hal::{
     ram,
     uart::{Config as UartConfig, Uart},
 };
-use esp_println::println;
 use static_cell::StaticCell;
 
+#[macro_use]
+mod platform;
 mod control;
 mod storage;
-mod platform;
 
 #[cfg(all(feature = "chip-esp32", feature = "chip-esp32s3"))]
 compile_error!("select exactly one chip feature");
@@ -70,15 +70,15 @@ async fn ota_button_task(
         if button.is_low() {
             Timer::after(Duration::from_secs(3)).await;
             if button.is_low() {
-                println!("Development OTA requested. Fetching signed release from GitHub...");
+                crate::log_info_auto!("main", "Development OTA requested. Fetching signed release from GitHub...");
                 match platform::ota::check_and_install(
                     stack,
                     flash,
                     table_buffer,
                     UpdateChannel::Development,
                 ).await {
-                    Ok(()) => println!("OTA image staged and selected. Power-cycle the lamp to boot the candidate."),
-                    Err(error) => println!("OTA check/install failed: {error:?}"),
+                    Ok(()) => crate::log_info_auto!("main", "OTA image staged and selected. Power-cycle the lamp to boot the candidate."),
+                    Err(error) => crate::log_error_auto!("main", "OTA check/install failed: {error:?}"),
                 }
                 // Require a release before another attempt so one long press
                 // cannot repeatedly start downloads or rewrite OTA metadata.
@@ -100,7 +100,7 @@ fn idle_until_interrupt() {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    println!("PANIC: {info}");
+    esp_println::println!("[PANIC] {info}");
     loop {
         idle_until_interrupt();
     }
@@ -108,7 +108,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
-    println!(
+    crate::log_debug_auto!("main", 
         "HEAP {stage}: size={} used={} free={} max_used={}",
         stats.size,
         stats.current_usage,
@@ -135,7 +135,7 @@ fn read_serial_line(
     prompt: &str,
     buffer: &mut [u8],
 ) -> usize {
-    println!("{prompt}");
+    crate::log_info_auto!("main", "{prompt}");
     let mut length = 0usize;
     let mut overflow = false;
 
@@ -152,7 +152,6 @@ fn read_serial_line(
                 if overflow {
                     panic!("Input exceeded the maximum allowed length");
                 }
-                println!();
                 return length;
             }
             8 | 127 => {
@@ -189,15 +188,15 @@ async fn main(spawner: Spawner) -> ! {
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
     esp_alloc::heap_allocator!(size: 36 * 1024);
 
-    println!("ESP32 Lunar Rust experiment");
-    println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
+    crate::log_info_auto!("main", "ESP32 Lunar Rust experiment");
+    crate::log_info_auto!("main", "Target: {TARGET_LABEL} (selected by an explicit build feature)");
     // The factory rollback marker is emitted only after orphan OTA metadata is
     // cleared and verified below.
     #[cfg(feature = "ota-rollback-test-candidate")]
-    println!("OTA_ROLLBACK_TEST: CANDIDATE");
-    println!("Board profile: {}", platform::board::PROFILE_ID);
-    println!("Portability foundation: portable core with chip-specific platform adapters");
-    println!("eFuse policy: physical irreversible burns are DISABLED by default");
+    crate::log_info_auto!("main", "OTA_ROLLBACK_TEST: CANDIDATE");
+    crate::log_info_auto!("main", "Board profile: {}", platform::board::PROFILE_ID);
+    crate::log_info_auto!("main", "Portability foundation: portable core with chip-specific platform adapters");
+    crate::log_info_auto!("main", "eFuse policy: physical irreversible burns are DISABLED by default");
     #[cfg(feature = "efuse-emulator-model")]
     {
         use lunar_core::security::EfuseSecureVersionModel;
@@ -210,9 +209,9 @@ async fn main(spawner: Spawner) -> ! {
         if model.allows_image(2) || !model.allows_image(3) || model.secure_version() != 3 {
             panic!("eFuse emulator model failed monotonicity check");
         }
-        println!("EFUSE_EMULATOR_MODEL: PASS (software-only; no hardware eFuse access)");
+        crate::log_info_auto!("main", "EFUSE_EMULATOR_MODEL: PASS (software-only; no hardware eFuse access)");
     }
-    println!("CPU clock: 80 MHz");
+    crate::log_info_auto!("main", "CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
     let flash = FLASH.init(embassy_sync::blocking_mutex::Mutex::new(RefCell::new(
@@ -253,7 +252,7 @@ async fn main(spawner: Spawner) -> ! {
         if readback != pattern {
             panic!("Factory OTA test flash readback mismatch");
         }
-        println!("OTA_PLATFORM_FACTORY_TEST: PASS (factory detected, ota_0 selected, erase/write/read verified)");
+        crate::log_info_auto!("main", "OTA_PLATFORM_FACTORY_TEST: PASS (factory detected, ota_0 selected, erase/write/read verified)");
         loop { core::future::pending::<()>().await; }
     }
 
@@ -270,7 +269,7 @@ async fn main(spawner: Spawner) -> ! {
         if state.pending().is_some() {
             panic!("Factory rollback left orphan pending OTA metadata");
         }
-        println!("OTA_ROLLBACK_TEST: FACTORY");
+        crate::log_info_auto!("main", "OTA_ROLLBACK_TEST: FACTORY");
         loop {
             core::future::pending::<()>().await;
         }
@@ -296,7 +295,7 @@ async fn main(spawner: Spawner) -> ! {
                 if readback != seeded {
                     panic!("OTA seed test readback mismatch");
                 }
-                println!("OTA_STATE_SEED_TEST: SEEDED");
+                crate::log_info_auto!("main", "OTA_STATE_SEED_TEST: SEEDED");
             }
             Some(state) => {
                 if state.confirmed_firmware_version() != running_version
@@ -305,7 +304,7 @@ async fn main(spawner: Spawner) -> ! {
                 {
                     panic!("OTA seed test persisted floor does not match running image");
                 }
-                println!("OTA_STATE_SEED_TEST: PERSISTED");
+                crate::log_info_auto!("main", "OTA_STATE_SEED_TEST: PERSISTED");
             }
         }
         loop {
@@ -329,7 +328,7 @@ async fn main(spawner: Spawner) -> ! {
         let chip_type = esp_hal::efuse::chip_type();
         let revision = esp_hal::efuse::chip_revision();
         let flash_jedec_id = store.flash_jedec_id();
-        println!(
+        crate::log_info_auto!("main", 
             "Detected ESP32 package={chip_type:?} revision={}.{} JEDEC-ID={:#08x} flash={} bytes",
             revision.major,
             revision.minor,
@@ -338,24 +337,24 @@ async fn main(spawner: Spawner) -> ! {
         );
         let identity = platform::board::verify_runtime_identity(flash_bytes, flash_jedec_id)
             .unwrap_or_else(|error| panic!("Runtime hardware identity rejected: {error:?}"));
-        println!(
+        crate::log_info_auto!("main", 
             "Runtime hardware identity: variant={} revision={} flash={} bytes",
             identity.variant_id,
             identity.silicon_revision,
             identity.flash_bytes
         );
-        println!(
+        crate::log_info_auto!("main", 
             "Physical board revision source: {}",
             if identity.hardware_revision.is_some() { "verified" } else { "unavailable (OTA disabled)" }
         );
     }
 
     #[cfg(all(feature = "chip-esp32", feature = "ci-emulator"))]
-    println!("Runtime hardware identity check skipped: CI emulator build only");
+    crate::log_info_auto!("main", "Runtime hardware identity check skipped: CI emulator build only");
 
     let mut settings = match store.load() {
-        Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
-        Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
+        Ok(Some(saved)) => { crate::log_info_auto!("main", "Loaded saved Wi-Fi configuration and lamp settings."); saved }
+        Ok(None) => { crate::log_info_auto!("main", "No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
     };
     platform::health::mark(lunar_core::health::StartupMilestone::ConfigurationLoaded);
@@ -384,7 +383,7 @@ async fn main(spawner: Spawner) -> ! {
         if second != expected {
             panic!("Settings map lamp update or credential retention mismatch");
         }
-        println!("SETTINGS_MAP_EMULATOR_TEST: PASS");
+        crate::log_info_auto!("main", "SETTINGS_MAP_EMULATOR_TEST: PASS");
         loop {
             core::future::pending::<()>().await;
         }
@@ -393,8 +392,8 @@ async fn main(spawner: Spawner) -> ! {
     #[cfg(feature = "ota-confirm-test-candidate")]
     {
         match store.confirm_pending_ota() {
-            Ok(true) => println!("OTA_CONFIRM_TEST: CONFIRMED"),
-            Ok(false) => println!("OTA_CONFIRM_TEST: PERSISTED"),
+            Ok(true) => crate::log_info_auto!("main", "OTA_CONFIRM_TEST: CONFIRMED"),
+            Ok(false) => crate::log_info_auto!("main", "OTA_CONFIRM_TEST: PERSISTED"),
             Err(_) => panic!("OTA confirmation test could not read or update otadata"),
         }
         loop {
@@ -403,7 +402,7 @@ async fn main(spawner: Spawner) -> ! {
     }
 
     if !settings.has_wifi() {
-        println!("Enter Wi-Fi credentials once; they will be saved on this device.");
+        crate::log_info_auto!("main", "Enter Wi-Fi credentials once; they will be saved on this device.");
         let mut ssid_buffer = [0u8; 32];
         let ssid_len = read_serial_line(&mut serial, "Wi-Fi SSID (maximum 32 bytes):", &mut ssid_buffer);
         let mut password_buffer = [0u8; 63];
@@ -416,9 +415,9 @@ async fn main(spawner: Spawner) -> ! {
         clear_buffer(&mut ssid_buffer);
         clear_buffer(&mut password_buffer);
         store.save(&settings).unwrap_or_else(|_| panic!("Could not save configuration to flash"));
-        println!("Configuration saved. Future boots reconnect automatically.");
+        crate::log_info_auto!("main", "Configuration saved. Future boots reconnect automatically.");
     } else {
-        println!("Using saved Wi-Fi configuration; no serial input required.");
+        crate::log_info_auto!("main", "Using saved Wi-Fi configuration; no serial input required.");
     }
     let stack = platform::network::start(
         peripherals.WIFI,
@@ -436,12 +435,12 @@ async fn main(spawner: Spawner) -> ! {
             esp_hal::gpio::InputConfig::default().with_pull(esp_hal::gpio::Pull::Up),
         );
         spawner.spawn(ota_button_task(stack, flash, button).unwrap());
-        println!("Development OTA trigger armed: after Wi-Fi connects, hold BOOT for 3 seconds.");
+        crate::log_info_auto!("main", "Development OTA trigger armed: after Wi-Fi connects, hold BOOT for 3 seconds.");
     }
-    println!("Moon Lamp control server task started on TCP port 80.");
+    crate::log_info_auto!("main", "Moon Lamp control server task started on TCP port 80.");
 
-    println!("Wi-Fi station, DHCP and network monitoring are managed by the platform adapter.");
-    println!("Wi-Fi credentials and lamp settings are stored by the configuration adapter.");
+    crate::log_info_auto!("main", "Wi-Fi station, DHCP and network monitoring are managed by the platform adapter.");
+    crate::log_info_auto!("main", "Wi-Fi credentials and lamp settings are stored by the configuration adapter.");
 
     loop {
         core::future::pending::<()>().await;

@@ -11,7 +11,6 @@ use esp_hal::{
     rng::Rng,
     timer::timg::TimerGroup,
 };
-use esp_println::println;
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface,
     WifiController, sta::StationConfig,
@@ -24,7 +23,7 @@ static STACK_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
 
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
-    println!(
+    crate::log_debug_auto!("network", 
         "HEAP {stage}: size={} used={} free={} max_used={}",
         stats.size,
         stats.current_usage,
@@ -53,15 +52,15 @@ pub fn start(
     // The RTOS scheduler must be running before esp-radio is initialized.
     let timer_group = TimerGroup::new(timg0);
     esp_rtos::start(timer_group.timer0);
-    println!("RTOS scheduler started");
+    crate::log_info_auto!("network", "RTOS scheduler started");
 
     let wifi_interface = Interface::station();
     let controller_config = ControllerConfig::default().with_initial_config(station_config);
 
-    println!("Initializing Wi-Fi station...");
+    crate::log_info_auto!("network", "Initializing Wi-Fi station...");
     let mut controller = WifiController::new(wifi, controller_config)
         .unwrap_or_else(|error| panic!("Wi-Fi initialization failed: {error:?}"));
-    println!("Wi-Fi station initialized");
+    crate::log_info_auto!("network", "Wi-Fi station initialized");
     health::mark(StartupMilestone::WifiRadioInitialized);
     report_heap("after Wi-Fi initialization");
 
@@ -99,15 +98,15 @@ async fn connection_task(mut controller: WifiController<'static>) {
     let mut backoff = ReconnectBackoff::new();
 
     loop {
-        println!("Connecting to the configured access point...");
+        crate::log_info_auto!("network", "Connecting to the configured access point...");
         match controller.connect_async().await {
             Ok(info) => {
                 // Do not log the configured SSID; network identity is
                 // customer configuration and is not needed for diagnostics.
-                println!("Wi-Fi connected on channel {}", info.channel);
+                crate::log_info_auto!("network", "Wi-Fi connected on channel {}", info.channel);
                 match controller.rssi() {
-                    Ok(rssi) => println!("Wi-Fi RSSI: {rssi} dBm"),
-                    Err(error) => println!("RSSI unavailable: {error:?}"),
+                    Ok(rssi) => crate::log_debug_auto!("network", "Wi-Fi RSSI: {rssi} dBm"),
+                    Err(error) => crate::log_warn_auto!("network", "RSSI unavailable: {error:?}"),
                 }
 
                 match embassy_time::with_timeout(
@@ -116,13 +115,13 @@ async fn connection_task(mut controller: WifiController<'static>) {
                 )
                 .await
                 {
-                    Ok(Ok(info)) => println!(
+                    Ok(Ok(info)) => crate::log_info_auto!("network", 
                         "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
                         info.reason, info.rssi
                     ),
-                    Ok(Err(error)) => println!("Disconnect wait ended: {error:?}"),
+                    Ok(Err(error)) => crate::log_warn_auto!("network", "Disconnect wait ended: {error:?}"),
                     Err(_) => {
-                        println!("Wi-Fi connection stable for 60 seconds; retry backoff reset.");
+                        crate::log_info_auto!("network", "Wi-Fi connection stable for 60 seconds; retry backoff reset.");
                         backoff.reset_after_stable_connection();
 
                         // Keep the same connection task responsible for the
@@ -136,20 +135,20 @@ async fn connection_task(mut controller: WifiController<'static>) {
                             .await
                             {
                                 Ok(Ok(info)) => {
-                                    println!(
+                                    crate::log_info_auto!("network", 
                                         "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
                                         info.reason, info.rssi
                                     );
                                     break;
                                 }
                                 Ok(Err(error)) => {
-                                    println!("Disconnect wait ended: {error:?}");
+                                    crate::log_warn_auto!("network", "Disconnect wait ended: {error:?}");
                                     break;
                                 }
                                 Err(_) => {
                                     match controller.rssi() {
-                                        Ok(rssi) => println!("Wi-Fi remains connected; RSSI: {rssi} dBm"),
-                                        Err(error) => println!("Wi-Fi remains connected; RSSI unavailable: {error:?}"),
+                                        Ok(rssi) => crate::log_debug_auto!("network", "Wi-Fi remains connected; RSSI: {rssi} dBm"),
+                                        Err(error) => crate::log_debug_auto!("network", "Wi-Fi remains connected; RSSI unavailable: {error:?}"),
                                     }
                                 }
                             }
@@ -157,11 +156,11 @@ async fn connection_task(mut controller: WifiController<'static>) {
                     }
                 }
             }
-            Err(error) => println!("Wi-Fi connection failed: {error:?}"),
+            Err(error) => crate::log_warn_auto!("network", "Wi-Fi connection failed: {error:?}"),
         }
 
         let retry_delay_secs = backoff.delay_seconds();
-        println!("Retrying station connection in {retry_delay_secs} seconds...");
+        crate::log_warn_auto!("network", "Retrying station connection in {retry_delay_secs} seconds...");
         Timer::after(Duration::from_secs(retry_delay_secs as u64)).await;
         backoff.record_failure();
     }
@@ -179,7 +178,7 @@ async fn network_monitor(stack: Stack<'static>) {
         {
             Ok(()) => {
                 if let Some(config) = stack.config_v4() {
-                    println!("DHCP IPv4 configuration acquired: {config:?}");
+                    crate::log_info_auto!("network", "DHCP IPv4 configuration acquired: {config:?}");
                 }
                 report_heap("after DHCP lease");
 
@@ -193,23 +192,23 @@ async fn network_monitor(stack: Stack<'static>) {
                     .await
                     {
                         Ok(()) => {
-                            println!("DHCP configuration lost; waiting for network recovery.");
+                            crate::log_warn_auto!("network", "DHCP configuration lost; waiting for network recovery.");
                             break;
                         }
                         Err(_) => {
-                            println!(
+                            crate::log_debug_auto!("network", 
                                 "Network remains configured (Wi-Fi link up: {}).",
                                 stack.is_link_up()
                             );
                             if let Some(config) = stack.config_v4() {
-                                println!("Current IPv4 configuration: {config:?}");
+                                crate::log_debug_auto!("network", "Current IPv4 configuration: {config:?}");
                             }
                             report_heap("network steady-state");
                         }
                     }
                 }
             }
-            Err(_) => println!(
+            Err(_) => crate::log_warn_auto!("network", 
                 "DHCP still pending after 30 seconds (Wi-Fi link up: {}).",
                 stack.is_link_up()
             ),
