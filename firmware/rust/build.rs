@@ -32,14 +32,13 @@ fn number(content: &str, key: &str) -> u32 {
     }
 }
 
-fn validate_partition_table(profile: &str, profile_path: &Path) {
+fn validate_partition_table(profile: &str) {
     let flash_bytes = number(profile, "flash_bytes");
     let expected_config_offset = number(profile, "config_offset");
     let expected_config_size = number(profile, "config_partition_bytes");
     let expected_app_size = number(profile, "app_partition_bytes");
     let expected_slots = number(profile, "ota_app_slots") as usize;
     let config_name = required(profile, "config_partition");
-    let table_path = PathBuf::from(required(profile, "partition_table"));
     let table_path = PathBuf::from(required(profile, "partition_table"));
     println!("cargo:rerun-if-changed={}", table_path.display());
     let csv = fs::read_to_string(&table_path)
@@ -96,7 +95,7 @@ fn generate_board_profile(profile: &str, profile_path: &Path, chip: &str) {
 
     let (product, board, layout, hardware_min, hardware_max, family, variant,
         revision_min, revision_max, flash, bootloader, channel, chip_id) = if chip == "esp32" {
-        validate_partition_table(profile, profile_path);
+        validate_partition_table(profile);
         (
             required(profile, "product_id"),
             required(profile, "board_id"),

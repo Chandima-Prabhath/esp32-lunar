@@ -59,25 +59,27 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore,
     let mut confirmation_attempted = false;
 
     loop {
-        let mut accept = core::pin::pin!(socket.accept(80));
-        let accepted = loop {
-            let polled = core::future::poll_fn(|cx| {
-                core::task::Poll::Ready(accept.as_mut().poll(cx))
-            }).await;
-            match polled {
-                core::task::Poll::Pending => {
-                    health::mark(StartupMilestone::ControlListenerReady);
-                    maybe_confirm_pending_ota(store, &mut confirmation_attempted);
-                    Timer::after(Duration::from_millis(10)).await;
-                }
-                core::task::Poll::Ready(Ok(())) => {
-                    health::mark(StartupMilestone::ControlListenerReady);
-                    maybe_confirm_pending_ota(store, &mut confirmation_attempted);
-                    break true;
-                }
-                core::task::Poll::Ready(Err(error)) => {
-                    println!("HTTP accept failed: {error:?}");
-                    break false;
+        let accepted = {
+            let mut accept = core::pin::pin!(socket.accept(80));
+            loop {
+                let polled = core::future::poll_fn(|cx| {
+                    core::task::Poll::Ready(accept.as_mut().poll(cx))
+                }).await;
+                match polled {
+                    core::task::Poll::Pending => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, &mut confirmation_attempted);
+                        Timer::after(Duration::from_millis(10)).await;
+                    }
+                    core::task::Poll::Ready(Ok(())) => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, &mut confirmation_attempted);
+                        break true;
+                    }
+                    core::task::Poll::Ready(Err(error)) => {
+                        println!("HTTP accept failed: {error:?}");
+                        break false;
+                    }
                 }
             }
         };
