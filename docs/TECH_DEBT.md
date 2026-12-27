@@ -3,7 +3,7 @@
 Last reviewed: 2026-12-27
 Active engineering branch: `experimental`
 
-The three-pass engineering audit is in progress. The implementation review is recorded in [Pass 1](audits/2026-12-27-pass-1-implementation-review.md), and the architecture/security/failure review is recorded in [Pass 2](audits/2026-12-27-pass-2-architecture-security.md). Pass 3 remains outstanding; remediation is deferred until all passes are complete.
+The three-pass engineering audit is complete. See [Pass 1](audits/2026-12-27-pass-1-implementation-review.md), [Pass 2](audits/2026-12-27-pass-2-architecture-security.md), and [Pass 3](audits/2026-12-27-pass-3-independent-challenge.md). Findings are ready for consolidation into a dependency-ordered remediation architecture; no product-code fixes were applied during the audits.
 
 This is a living register. "Resolved" means the repository no longer contains
 the identified design flaw; it does not imply physical qualification. No
