@@ -1469,6 +1469,7 @@ dependencies = [
  "embassy-net",
  "embassy-sync 0.8.0",
  "embassy-time",
+ "embedded-storage-async",
  "esp-alloc",
  "esp-bootloader-esp-idf",
  "esp-hal",
