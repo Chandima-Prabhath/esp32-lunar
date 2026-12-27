@@ -107,6 +107,23 @@ impl BoardProfile {
             "config_partition", "legacy_partition", "nvs_partition", "partition_table", "release_channel"] {
             self.string(key)?;
         }
+
+        // These three profile values are serialized into fixed-width fields in
+        // the signed OTA v3 manifest. Reject incompatible profiles at parse/build
+        // time, rather than discovering the mismatch during release packaging.
+        for (key, width) in [("product_id", 16usize), ("board_id", 24), ("flash_layout_id", 16)] {
+            let value = self.string(key)?;
+            if value.is_empty()
+                || value.len() > width
+                || !value.bytes().all(|byte| byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit() || byte == b'-')
+            {
+                return Err(format!(
+                    "board profile field '{key}' must be 1..={width} lowercase ASCII letters, digits, or hyphens (got {} bytes)",
+                    value.len()
+                ));
+            }
+        }
         for key in ["hardware_revision_min", "hardware_revision_max", "mcu_family_id",
             "mcu_variant_id", "mcu_revision_min", "mcu_revision_max", "flash_bytes",
             "config_offset", "config_partition_bytes", "legacy_partition_offset",
@@ -212,6 +229,29 @@ chip_id = 0
         assert_eq!(profile.number("flash_bytes"), Ok(4 * 1024 * 1024));
         assert_eq!(profile.partitions().len(), 6);
     }
+    #[test]
+    fn rejects_manifest_identifiers_outside_fixed_width_contracts() {
+        let long_layout = PROFILE.replace("layout-a", "layout-identifier-too-long");
+        assert!(BoardProfile::parse(&long_layout, CSV)
+            .unwrap_err().contains("flash_layout_id"));
+        let invalid_board = PROFILE.replace("board-a", "Board_A");
+        assert!(BoardProfile::parse(&invalid_board, CSV)
+            .unwrap_err().contains("board_id"));
+    }
+
+    #[test]
+    fn canonical_esp32_profiles_fit_signed_manifest_fields_and_partition_geometry() {
+        const PARTITIONS: &str = include_str!("../../../boards/partitions/esp32-4mb.csv");
+        const PROFILES: &[(&str, &str)] = &[
+            ("classic ESP32", include_str!("../../../boards/profiles/esp32-prototype.toml")),
+            ("ESP32-S3 emulator", include_str!("../../../boards/profiles/esp32s3-emulator.toml")),
+        ];
+        for (name, profile) in PROFILES {
+            BoardProfile::parse(profile, PARTITIONS)
+                .unwrap_or_else(|error| panic!("{name} profile is not release-manifest compatible: {error}"));
+        }
+    }
+
     #[test]
     fn rejects_overlap_and_duplicate_names() {
         let overlap = CSV.replace("0x220000,0x100000", "0x210000,0x100000");

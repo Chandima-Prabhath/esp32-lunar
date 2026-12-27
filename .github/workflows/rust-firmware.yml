@@ -729,24 +729,40 @@ jobs:
         run: |
           set -euo pipefail
           package="$RUNNER_TEMP/ota-package"
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" >/dev/null 2>&1; then
+
+          # The release-by-tag endpoint omits draft releases. Search the full
+          # release list (which includes drafts) so retries reuse the existing
+          # draft instead of creating an unresolvable duplicate.
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name == "dev-latest")][0].id // empty')"
+          if [[ -z "$release_id" ]]; then
             gh release create dev-latest --draft --prerelease \
               --title "Lunar development OTA v$FIRMWARE_VERSION" \
               --notes-file "$package/release-info.txt"
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '[.[] | select(.tag_name == "dev-latest")][0].id // empty')"
           fi
+          test -n "$release_id" || {
+            echo "::error::Could not find or create the dev-latest release (including drafts)." >&2
+            exit 1
+          }
 
           # Upload image first and signed manifest last. During replacement,
-          # an old manifest cannot authenticate a new image.
+          # an old manifest cannot authenticate a new image. Keep using the
+          # tag for gh release upload; use the numeric ID for draft-safe API calls.
           gh release upload dev-latest "$package/firmware.bin" --clobber
           gh release upload dev-latest "$package/manifest.bin" --clobber
           gh release upload dev-latest "$package/SHA256SUMS" "$package/release-info.txt" --clobber
 
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" --jq .id)"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
             -F draft=false -F prerelease=true \
             -F name="Lunar development OTA v$FIRMWARE_VERSION" \
             -F body="$(cat "$package/release-info.txt")" >/dev/null
 
-          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/dev-latest" --jq '.assets[].name')"
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets[].name')"
           printf '%s\\n' "$assets" | grep -Fx manifest.bin
           printf '%s\\n' "$assets" | grep -Fx firmware.bin
+          printf '%s\\n' "$assets" | grep -Fx SHA256SUMS
+          printf '%s\\n' "$assets" | grep -Fx release-info.txt
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq .draft)"
+          test "$draft" = "false"
