@@ -6,7 +6,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
 use lunar_core::{ConfigStore, DeviceConfig};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
+use core::task::Poll;
 use heapless::String;
 use lunar_core::{LampState, rendered_brightness, health::StartupMilestone};
 use esp_println::println;
@@ -20,6 +21,8 @@ const SCENE_MASK: u32 = 0xff << SCENE_SHIFT;
 const STEADY: u32 = 0;
 const BREATHING: u32 = 1;
 const PULSE: u32 = 2;
+const SETTINGS_DEBOUNCE_MS: u64 = 1_000;
+const SETTINGS_RETRY_MS: u64 = 5_000;
 
 static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
@@ -34,6 +37,89 @@ fn maybe_confirm_pending_ota(store: &mut FlashConfigStore, attempted: &mut bool)
         Ok(true) => println!("OTA: pending image confirmed after all startup milestones."),
         Ok(false) => println!("OTA: no pending image confirmation required."),
         Err(_) => println!("OTA: could not confirm pending image; rollback remains armed."),
+    }
+}
+
+
+/// Keep the TCP accept future alive while the idle-time persistence deadline
+/// is pending. A flash save is therefore never triggered once per UI request.
+async fn accept_or_flush_pending_settings(
+    socket: &mut TcpSocket<'_>,
+    store: &mut FlashConfigStore<'static>,
+    settings: &DeviceConfig,
+    last_persisted: &mut DeviceConfig,
+    save_deadline_ms: &mut Option<u64>,
+    confirmation_attempted: &mut bool,
+) -> bool {
+    enum Event { Accepted, Failed, FlushSettings }
+    let mut accept = core::pin::pin!(socket.accept(80));
+    loop {
+        let event = if let Some(deadline) = *save_deadline_ms {
+            let remaining = deadline.saturating_sub(Instant::now().as_millis());
+            let mut timer = core::pin::pin!(Timer::after(Duration::from_millis(remaining)));
+            core::future::poll_fn(|cx| {
+                match accept.as_mut().poll(cx) {
+                    Poll::Ready(Ok(())) => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        Poll::Ready(Event::Accepted)
+                    }
+                    Poll::Ready(Err(error)) => {
+                        println!("HTTP accept failed: {error:?}");
+                        Poll::Ready(Event::Failed)
+                    }
+                    Poll::Pending => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        if timer.as_mut().poll(cx).is_ready() {
+                            Poll::Ready(Event::FlushSettings)
+                        } else {
+                            Poll::Pending
+                        }
+                    }
+                }
+            }).await
+        } else {
+            core::future::poll_fn(|cx| {
+                match accept.as_mut().poll(cx) {
+                    Poll::Ready(Ok(())) => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        Poll::Ready(Event::Accepted)
+                    }
+                    Poll::Ready(Err(error)) => {
+                        println!("HTTP accept failed: {error:?}");
+                        Poll::Ready(Event::Failed)
+                    }
+                    Poll::Pending => {
+                        health::mark(StartupMilestone::ControlListenerReady);
+                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        Poll::Pending
+                    }
+                }
+            }).await
+        };
+
+        match event {
+            Event::Accepted => return true,
+            Event::Failed => return false,
+            Event::FlushSettings => {
+                *save_deadline_ms = None;
+                if *settings == *last_persisted {
+                    continue;
+                }
+                match store.save(settings) {
+                    Ok(()) => {
+                        *last_persisted = *settings;
+                        println!("Lamp settings durably saved after debounce.");
+                    }
+                    Err(_) => {
+                        println!("Settings save failed; retrying without acknowledging durability.");
+                        *save_deadline_ms = Some(Instant::now().as_millis() + SETTINGS_RETRY_MS);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -57,32 +143,18 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
     let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
     socket.set_timeout(Some(Duration::from_secs(8)));
     let mut confirmation_attempted = false;
+    let mut last_persisted = settings;
+    let mut save_deadline_ms: Option<u64> = None;
 
     loop {
-        let accepted = {
-            let mut accept = core::pin::pin!(socket.accept(80));
-            loop {
-                let polled = core::future::poll_fn(|cx| {
-                    core::task::Poll::Ready(accept.as_mut().poll(cx))
-                }).await;
-                match polled {
-                    core::task::Poll::Pending => {
-                        health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, &mut confirmation_attempted);
-                        Timer::after(Duration::from_millis(10)).await;
-                    }
-                    core::task::Poll::Ready(Ok(())) => {
-                        health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, &mut confirmation_attempted);
-                        break true;
-                    }
-                    core::task::Poll::Ready(Err(error)) => {
-                        println!("HTTP accept failed: {error:?}");
-                        break false;
-                    }
-                }
-            }
-        };
+        let accepted = accept_or_flush_pending_settings(
+            &mut socket,
+            store,
+            &settings,
+            &mut last_persisted,
+            &mut save_deadline_ms,
+            &mut confirmation_attempted,
+        ).await;
         if !accepted {
             continue;
         }
@@ -134,8 +206,9 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                 let after = STATE.load(Ordering::Relaxed);
                 if status == "200 OK" && before != after {
                     settings.sync_lamp(after & POWER != 0, ((after & BRIGHTNESS_MASK) >> BRIGHTNESS_SHIFT) as u8, ((after & SCENE_MASK) >> SCENE_SHIFT) as u8);
-                    if store.save(&settings).is_err() { println!("Settings save failed; active until reboot."); }
-                    else { println!("Lamp settings saved to flash."); }
+                    // Coalesce slider/toggle bursts. The latest complete
+                    // snapshot is written only after one second of inactivity.
+                    save_deadline_ms = Some(Instant::now().as_millis() + SETTINGS_DEBOUNCE_MS);
                 }
                 let _ = write!(
                     response,
