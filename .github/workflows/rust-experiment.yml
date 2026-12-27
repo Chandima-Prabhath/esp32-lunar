@@ -306,7 +306,7 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
             "$url" --output "$archive"
 
-          printf '%s  %s\\n' "$expected_sha256" "$archive" | sha256sum --check
+          printf '%s  %s\n' "$expected_sha256" "$archive" | sha256sum --check
 
           extract_dir="$RUNNER_TEMP/esp-emu-extract"
           mkdir -p "$extract_dir" "$RUNNER_TEMP/bin"
@@ -316,7 +316,7 @@ jobs:
           install -m 0755 "$emulator" "$RUNNER_TEMP/bin/esp-emu"
 
           version="$("$RUNNER_TEMP/bin/esp-emu" --version)"
-          printf '%s\\n' "$version"
+          printf '%s\n' "$version"
           grep -Fq '1.6.0' <<< "$version"
 
       - name: Boot firmware in emulator
