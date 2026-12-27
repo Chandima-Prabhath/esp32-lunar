@@ -149,7 +149,9 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         slot: OtaSlot,
     ) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
-        FlashConfigStore::new(self.flash, self.table_buffer).stage_pending_ota(manifest, slot)
+        FlashConfigStore::new(self.flash, self.table_buffer)
+            .map_err(|_| ())?
+            .stage_pending_ota(manifest, slot)
     }
 
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
@@ -242,7 +244,8 @@ pub async fn check_and_install(
     use lunar_core::ota::{preflight, OtaTransaction};
     use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
 
-    let mut state_store = FlashConfigStore::new(flash, table_buffer);
+    let mut state_store = FlashConfigStore::new(flash, table_buffer)
+        .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
     let version_state = state_store.load_ota_version_state()
         .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
     let runtime = crate::platform::board::verify_runtime_identity(

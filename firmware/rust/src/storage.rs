@@ -1,5 +1,5 @@
 //! Shared ESP flash adapter for configuration persistence and OTA.
-use core::cell::RefCell;
+use core::{cell::RefCell, future::Future, task::{Context, Poll, Waker}};
 use embassy_sync::blocking_mutex::{raw::CriticalSectionRawMutex, Mutex};
 use esp_hal::{Blocking, flash::Flash};
 use esp_bootloader_esp_idf::{
@@ -7,10 +7,11 @@ use esp_bootloader_esp_idf::{
     partitions::{read_partition_table, AppPartitionSubType, DataPartitionSubType, PartitionType, PARTITION_TABLE_MAX_LEN},
 };
 use static_cell::StaticCell;
+use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
+use lunar_storage::{SettingsMap, SETTINGS_MAP_BYTES};
 use lunar_core::{
-    ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, CONFIG_JOURNAL_COMMIT_MARKER,
-    CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_config,
-    decode_journal_slot, encode_journal_payload, sequence_is_newer,
+    ConfigStore, DeviceConfig, CONFIG_RECORD_SIZE, CONFIG_JOURNAL_PAYLOAD_SIZE,
+    CONFIG_JOURNAL_SLOT_SIZE, decode_config, decode_journal_slot, sequence_is_newer,
 };
 use lunar_core::ota::{
     decode_ota_version_state, encode_ota_version_state, OtaSlot, OtaVersionState,
@@ -40,6 +41,7 @@ const OTA_STATE_COMMIT_MARKER: u32 = 0x4f54_4143;
 const LEGACY_CONFIG_OFFSET: u32 = crate::platform::board::LEGACY_CONFIG_OFFSET;
 const JOURNAL_PAYLOAD_WORDS: usize = CONFIG_JOURNAL_PAYLOAD_SIZE / 4;
 const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
+const SETTINGS_MAP_OFFSET: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE * 4;
 
 static PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
 
@@ -116,7 +118,7 @@ pub(crate) fn validate_runtime_partition_layout(
 
 
 const _: () = assert!(CONFIG_OFFSET % CONFIG_SLOT_SIZE == 0);
-const _: () = assert!(CONFIG_SLOT_SIZE * 4 <= CONFIG_PARTITION_SIZE);
+const _: () = assert!(CONFIG_SLOT_SIZE * 4 + SETTINGS_MAP_BYTES <= CONFIG_PARTITION_SIZE);
 const _: () = assert!(OTA_STATE_RECORD_SIZE % 4 == 0);
 const _: () = assert!(OTA_STATE_RECORD_SIZE + 4 <= OTA_STATE_SLOT_SIZE as usize);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
@@ -125,18 +127,151 @@ const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE + 4 <= CONFIG_SLOT_SIZE as usi
 pub struct FlashConfigStore<'a> {
     flash: &'static SharedFlash,
     table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
+    settings_map: SettingsMap<FlashRegion>,
+    settings_map_faulted: bool,
 }
 
 struct FlashConfigStoreInner<'a> {
     flash: &'a mut Flash<'static, Blocking>,
 }
 
+/// A bounded view of the settings-map sectors. All offsets exposed to the
+/// storage engine are relative to this region, never absolute flash offsets.
+struct FlashRegion {
+    flash: &'static SharedFlash,
+    base: u32,
+    length: u32,
+}
+
+impl FlashRegion {
+    fn new(flash: &'static SharedFlash, base: u32, length: u32) -> Result<Self, ()> {
+        let capacity = flash.lock(|flash| flash.borrow().capacity());
+        let end = base.checked_add(length).ok_or(())?;
+        if base % 4096 != 0 || length == 0 || length % 4096 != 0 || end as usize > capacity {
+            return Err(());
+        }
+        Ok(Self { flash, base, length })
+    }
+
+    fn absolute_offset(
+        &self,
+        offset: u32,
+        length: usize,
+        alignment: u32,
+    ) -> Result<u32, NorFlashErrorKind> {
+        if offset % alignment != 0 || length % alignment as usize != 0 {
+            return Err(NorFlashErrorKind::NotAligned);
+        }
+        let length = u32::try_from(length).map_err(|_| NorFlashErrorKind::OutOfBounds)?;
+        let end = offset.checked_add(length).ok_or(NorFlashErrorKind::OutOfBounds)?;
+        if end > self.length {
+            return Err(NorFlashErrorKind::OutOfBounds);
+        }
+        self.base.checked_add(offset).ok_or(NorFlashErrorKind::OutOfBounds)
+    }
+}
+
+impl ErrorType for FlashRegion {
+    type Error = NorFlashErrorKind;
+}
+
+impl ReadNorFlash for FlashRegion {
+    const READ_SIZE: usize = 4;
+
+    async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
+        let absolute = self.absolute_offset(offset, bytes.len(), Self::READ_SIZE as u32)?;
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let mut cursor = absolute;
+            let mut words = [0u32; 64];
+            for chunk in bytes.chunks_mut(256) {
+                let count = chunk.len() / 4;
+                flash.read(cursor, &mut words[..count]).map_err(|_| NorFlashErrorKind::Other)?;
+                for (word, output) in words[..count].iter().zip(chunk.chunks_exact_mut(4)) {
+                    output.copy_from_slice(&word.to_le_bytes());
+                }
+                cursor += chunk.len() as u32;
+            }
+            Ok(())
+        })
+    }
+
+    fn capacity(&self) -> usize {
+        self.length as usize
+    }
+}
+
+impl NorFlash for FlashRegion {
+    const WRITE_SIZE: usize = 4;
+    const ERASE_SIZE: usize = 4096;
+
+    async fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
+        if from > to {
+            return Err(NorFlashErrorKind::OutOfBounds);
+        }
+        let absolute_from = self.absolute_offset(
+            from,
+            (to - from) as usize,
+            Self::ERASE_SIZE as u32,
+        )?;
+        let absolute_to = absolute_from.checked_add(to - from)
+            .ok_or(NorFlashErrorKind::OutOfBounds)?;
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            // SAFETY: FlashRegion bounds the operation to the validated,
+            // dedicated settings-map data sectors; no executable mapping lives here.
+            unsafe { flash.erase(absolute_from, absolute_to) }
+                .map_err(|_| NorFlashErrorKind::Other)
+        })
+    }
+
+    async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+        let absolute = self.absolute_offset(offset, bytes.len(), Self::WRITE_SIZE as u32)?;
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let mut cursor = absolute;
+            let mut words = [0u32; 64];
+            for chunk in bytes.chunks(256) {
+                let count = chunk.len() / 4;
+                for (index, input) in chunk.chunks_exact(4).enumerate() {
+                    words[index] = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
+                }
+                // SAFETY: FlashRegion bounds the operation to the validated,
+                // dedicated settings-map data sectors; the source is aligned RAM.
+                unsafe { flash.write(cursor, &words[..count]) }
+                    .map_err(|_| NorFlashErrorKind::Other)?;
+                cursor += chunk.len() as u32;
+            }
+            Ok(())
+        })
+    }
+}
+
+impl MultiwriteNorFlash for FlashRegion {}
+
+fn block_on_storage<F: Future>(future: F) -> F::Output {
+    let waker = Waker::noop();
+    let mut context = Context::from_waker(waker);
+    let mut future = core::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => return value,
+            // FlashRegion's async methods are deliberately immediate wrappers
+            // around blocking flash operations. The storage future must run to
+            // completion; dropping it between flash operations is prohibited.
+            Poll::Pending => core::hint::spin_loop(),
+        }
+    }
+}
+
 impl<'a> FlashConfigStore<'a> {
     pub fn new(
         flash: &'static SharedFlash,
         table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
-    ) -> Self {
-        Self { flash, table_buffer }
+    ) -> Result<Self, ()> {
+        let region = FlashRegion::new(flash, SETTINGS_MAP_OFFSET, SETTINGS_MAP_BYTES)?;
+        let settings_map = SettingsMap::new(region).map_err(|_| ())?;
+        Ok(Self { flash, table_buffer, settings_map, settings_map_faulted: false })
     }
 
     /// Validate physical partition ownership before fixed-offset flash access.
@@ -157,6 +292,18 @@ impl<'a> FlashConfigStore<'a> {
     /// Full JEDEC ID, including manufacturer ID in bits 23:16.
     pub fn flash_jedec_id(&self) -> u32 {
         self.flash.lock(|flash| flash.borrow().chip_info().chip_id)
+    }
+
+    fn read_legacy_backup(&mut self) -> Result<DeviceConfig, ()> {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)?;
+            Ok(FlashConfigStoreInner { flash: &mut *flash }
+                .load_legacy_read_only()?
+                .unwrap_or_else(DeviceConfig::defaults))
+        })
     }
 
     /// Load the persistent firmware/security floor. An erased journal starts
@@ -335,6 +482,14 @@ impl FlashConfigStoreInner<'_> {
         Ok(decode_journal_slot(&payload, words[JOURNAL_COMMIT_WORD]))
     }
 
+    /// Read old settings without mutating either legacy journal sector.
+    fn load_legacy_read_only(&mut self) -> Result<Option<DeviceConfig>, ()> {
+        if let Some((_, config, _)) = self.newest_slot()? {
+            return Ok(Some(config));
+        }
+        self.read_legacy()
+    }
+
     /// Read the pre-journal record used by earlier experimental firmware.
     fn read_legacy(&mut self) -> Result<Option<DeviceConfig>, ()> {
         let mut words = [0u32; CONFIG_RECORD_SIZE / 4];
@@ -364,78 +519,32 @@ impl FlashConfigStoreInner<'_> {
     }
 }
 
-impl ConfigStore for FlashConfigStoreInner<'_> {
-    fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
-        if let Some((_, config, _)) = self.newest_slot()? {
-            return Ok(Some(config));
-        }
-
-        // Migrate records written by earlier experimental firmware at 0xA000.
-        // The legacy address is read-only from this version onward.
-        if let Some(config) = self.read_legacy()? {
-            self.save(&config)?;
-            return Ok(Some(config));
-        }
-
-        Ok(None)
-    }
-
-    fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
-        let current = self.newest_slot()?;
-        let (generation, target) = match current {
-            Some((generation, _, active)) => (
-                generation.wrapping_add(1),
-                if active == CONFIG_SLOT_A { CONFIG_SLOT_B } else { CONFIG_SLOT_A },
-            ),
-            None => (1, CONFIG_SLOT_A),
-        };
-
-        let mut payload = [0u8; CONFIG_JOURNAL_PAYLOAD_SIZE];
-        encode_journal_payload(config, generation, &mut payload)?;
-        let mut words = [0xffff_ffffu32; JOURNAL_PAYLOAD_WORDS];
-        for (index, chunk) in payload.chunks_exact(4).enumerate() {
-            words[index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        }
-
-        // Erase only the inactive slot; the previous committed slot remains intact.
-        unsafe { self.flash.erase(target, target + CONFIG_SLOT_SIZE).map_err(|_| ())?; }
-        unsafe { self.flash.write(target, &words).map_err(|_| ())?; }
-
-        let mut verify = [0u32; JOURNAL_PAYLOAD_WORDS];
-        self.flash.read(target, &mut verify).map_err(|_| ())?;
-        if verify != words { return Err(()); }
-
-        let marker = [CONFIG_JOURNAL_COMMIT_MARKER];
-        unsafe {
-            self.flash.write(target + (JOURNAL_COMMIT_WORD as u32 * 4), &marker).map_err(|_| ())?;
-        }
-
-        match self.read_slot(target)? {
-            Some((saved_generation, saved_config))
-                if saved_generation == generation && saved_config == *config => Ok(()),
-            _ => Err(()),
-        }
-    }
-}
-
 impl ConfigStore for FlashConfigStore<'_> {
     fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
-        let shared_flash = self.flash;
-        let buffer = &mut *self.table_buffer;
-        shared_flash.lock(|flash| {
-            let mut flash = flash.borrow_mut();
-            validate_runtime_partition_layout(&mut *flash, buffer)?;
-            FlashConfigStoreInner { flash: &mut *flash }.load()
-        })
+        self.validate_partition_layout()?;
+        match block_on_storage(self.settings_map.load()) {
+            Ok(Some(config)) => Ok(Some(config)),
+            Ok(None) => {
+                let config = self.read_legacy_backup()?;
+                if block_on_storage(self.settings_map.migrate_legacy(&config)).is_err() {
+                    self.settings_map_faulted = true;
+                    println!("Settings-map migration failed; using legacy settings read-only until reboot.");
+                }
+                Ok(Some(config))
+            }
+            Err(_) => {
+                self.settings_map_faulted = true;
+                println!("Settings map is invalid; using legacy settings read-only.");
+                Ok(Some(self.read_legacy_backup()?))
+            }
+        }
     }
 
     fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
-        let shared_flash = self.flash;
-        let buffer = &mut *self.table_buffer;
-        shared_flash.lock(|flash| {
-            let mut flash = flash.borrow_mut();
-            validate_runtime_partition_layout(&mut *flash, buffer)?;
-            FlashConfigStoreInner { flash: &mut *flash }.save(config)
-        })
+        if self.settings_map_faulted {
+            return Err(());
+        }
+        self.validate_partition_layout()?;
+        block_on_storage(self.settings_map.save(config)).map_err(|_| ())
     }
 }

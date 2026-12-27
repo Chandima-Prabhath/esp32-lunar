@@ -26,6 +26,7 @@ toml = "=0.8.23"
 
 [dependencies]
 lunar-storage = { path = "crates/lunar-storage" }
+embedded-storage-async = "=0.4.1"
 embassy-sync = { version = "=0.8.0", default-features = false }
 lunar-core = { path = "crates/lunar-core" }
 esp-hal = { version = "=1.3.0", default-features = false, features = ["rt", "unstable"] }

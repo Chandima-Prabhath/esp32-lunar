@@ -170,7 +170,10 @@ async fn main(spawner: Spawner) -> ! {
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
     )));
     let partition_table_buffer = storage::partition_table_buffer();
-    let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash, partition_table_buffer));
+    let store = CONFIG_STORE.init(
+        storage::FlashConfigStore::new(flash, partition_table_buffer)
+            .unwrap_or_else(|_| panic!("Cannot initialize the validated settings flash region"))
+    );
     store.validate_partition_layout()
         .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
 
