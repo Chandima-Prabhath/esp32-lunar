@@ -106,14 +106,16 @@ success is not physical qualification.
   and generated release metadata against that schema.
 
 ### TD-009 — Settings lack a customer reset and migration lifecycle
-- **Severity:** P2 · **Status:** Open
+- **Severity:** P2 · **Status:** Partially resolved
 - **Evidence:** The record has a format version, but migration is a hardcoded
   legacy address. `encode_config` rejects empty Wi-Fi credentials and there
   is no customer credential-clear/factory-reset operation.
 - **Risk:** Schema evolution becomes ad hoc and customers can be trapped with
   stale credentials or require serial access.
-- **Resolution:** Add versioned schema migration, safe credential replacement,
-  reset/recovery flow and power-loss tests.
+- **Resolution:** Added an MLR2 settings record that can persist an empty
+  credential state, a RAM credential-clear operation and backward decoding of
+  MLR1 records. New writes migrate to MLR2. A customer-facing authenticated
+  reset/reprovisioning flow and power-loss qualification are still required.
 
 ### TD-010 — CI grants write permission to build and test steps
 - **Severity:** P2 · **Status:** Open

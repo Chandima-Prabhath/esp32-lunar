@@ -66,6 +66,15 @@ impl DeviceConfig {
             && (8..=63).contains(&(self.password_len as usize))
     }
 
+    /// Clear credentials in RAM. A caller must persist the updated config
+    /// before restarting networking; the storage format supports this state.
+    pub fn clear_wifi(&mut self) {
+        self.ssid.fill(0);
+        self.password.fill(0);
+        self.ssid_len = 0;
+        self.password_len = 0;
+    }
+
     pub fn set_wifi(&mut self, ssid: &[u8], password: &[u8]) -> Result<(), ()> {
         if ssid.is_empty() || ssid.len() > 32
             || !(8..=63).contains(&password.len())
@@ -111,7 +120,8 @@ pub trait ConfigStore: Send {
 
 /// Encode the versioned record without knowing anything about flash hardware.
 pub fn encode_config(config: &DeviceConfig, output: &mut [u8; CONFIG_RECORD_SIZE]) -> Result<(), ()> {
-    if !config.has_wifi()
+    let credentials_empty = config.ssid_len == 0 && config.password_len == 0;
+    if (!credentials_empty && !config.has_wifi())
         || config.brightness > 100
         || config.scene > 2
         || core::str::from_utf8(&config.ssid[..config.ssid_len as usize]).is_err()
@@ -121,8 +131,8 @@ pub fn encode_config(config: &DeviceConfig, output: &mut [u8; CONFIG_RECORD_SIZE
     }
 
     output.fill(0xff);
-    output[..4].copy_from_slice(b"MLR1");
-    output[4] = 1;
+    output[..4].copy_from_slice(b"MLR2");
+    output[4] = 2;
     output[5] = config.ssid_len;
     output[6] = config.password_len;
     output[7] = config.power as u8;
@@ -151,10 +161,13 @@ pub fn decode_config(record: &[u8; CONFIG_RECORD_SIZE]) -> Option<DeviceConfig> 
         record[CONFIG_CRC_OFFSET + 3],
     ]);
 
-    if &record[..4] != b"MLR1"
-        || record[4] != 1
-        || ssid_len == 0 || ssid_len > 32
-        || !(8..=63).contains(&password_len)
+    let legacy_v1 = &record[..4] == b"MLR1" && record[4] == 1;
+    let current_v2 = &record[..4] == b"MLR2" && record[4] == 2;
+    let credentials_empty = ssid_len == 0 && password_len == 0;
+    let credentials_valid = ssid_len > 0 && ssid_len <= 32 && (8..=63).contains(&password_len);
+    if (!legacy_v1 && !current_v2)
+        || (legacy_v1 && !credentials_valid)
+        || (current_v2 && !credentials_empty && !credentials_valid)
         || record[7] > 1 || record[8] > 100 || record[9] > 2
         || stored_crc != crc32(&record[..CONFIG_CRC_OFFSET])
         || core::str::from_utf8(&record[10..10 + ssid_len]).is_err()
@@ -311,9 +324,43 @@ mod tests {
     }
 
     #[test]
-    fn invalid_credentials_cannot_be_encoded() {
-        let config = DeviceConfig::defaults();
+    fn empty_wifi_configuration_round_trips_in_v2() {
+        let mut config = sample_config();
+        config.clear_wifi();
+        assert!(!config.has_wifi());
         let mut record = [0u8; CONFIG_RECORD_SIZE];
+        encode_config(&config, &mut record).unwrap();
+        assert_eq!(&record[..4], b"MLR2");
+        assert_eq!(record[4], 2);
+        assert_eq!(decode_config(&record), Some(config));
+    }
+
+    #[test]
+    fn v1_credentials_migrate_and_reencode_as_v2() {
+        let config = sample_config();
+        let mut legacy = [0u8; CONFIG_RECORD_SIZE];
+        encode_config(&config, &mut legacy).unwrap();
+        legacy[..4].copy_from_slice(b"MLR1");
+        legacy[4] = 1;
+        let checksum = crc32(&legacy[..CONFIG_CRC_OFFSET]);
+        legacy[CONFIG_CRC_OFFSET..CONFIG_CRC_OFFSET + 4]
+            .copy_from_slice(&checksum.to_le_bytes());
+        assert_eq!(decode_config(&legacy), Some(config));
+
+        let mut current = [0u8; CONFIG_RECORD_SIZE];
+        encode_config(&config, &mut current).unwrap();
+        assert_eq!(&current[..4], b"MLR2");
+        assert_eq!(current[4], 2);
+    }
+
+    #[test]
+    fn partially_empty_credentials_are_rejected() {
+        let mut config = DeviceConfig::defaults();
+        config.ssid_len = 1;
+        let mut record = [0u8; CONFIG_RECORD_SIZE];
+        assert_eq!(encode_config(&config, &mut record), Err(()));
+        config.ssid_len = 0;
+        config.password_len = 8;
         assert_eq!(encode_config(&config, &mut record), Err(()));
     }
 
