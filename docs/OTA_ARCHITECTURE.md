@@ -201,3 +201,27 @@ ordinary CI.
    device or release process depends on them.
 
 The old protocol is not to be extended while this replacement is in progress.
+
+
+## 10. Transport decision: HTTP, not certificate-bypass HTTPS
+
+The device uses direct HTTP for the public OTA objects. Do not add a TLS stack
+whose only policy is to accept every server certificate. Such a connection
+encrypts traffic but does not authenticate the server; an active intermediary
+can still terminate TLS and replace the response. The Ed25519 release signature
+already supplies the authenticity needed to prevent unauthorized firmware,
+while HTTP avoids TLS handshake state, record buffers, cryptographic code and
+additional heap pressure on the 4 MiB classic ESP32 prototype.
+
+This is an explicit resource and threat-model decision, not an accidental
+fallback. No credentials, customer data, tokens or private information may be
+sent over OTA transport. The device must authenticate the signed manifest
+before requesting the image, verify the exact image digest while streaming,
+read it back, validate the ESP image and only then activate it.
+
+The transport must not silently downgrade from HTTPS to HTTP or follow
+redirects. The configured origin is fixed by the release channel/board profile;
+an endpoint that redirects or requires HTTPS is misconfigured and the update
+fails closed. If a future product requirement needs transport confidentiality,
+revisit TLS as a separate measured design decision. Firmware authenticity must
+remain independent of TLS certificate validation.

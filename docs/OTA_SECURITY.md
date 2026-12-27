@@ -51,3 +51,27 @@ rewritable settings journal.
 OTA remains disabled for production until the network downloader, persistent
 anti-rollback, release-key lifecycle, interrupted-update recovery and real
 hardware rollback tests are complete.
+
+
+## Why OTA does not use "accept any certificate" HTTPS
+
+Accepting every server certificate is not equivalent to HTTP. It still requires
+a TLS implementation, handshake buffers, cryptographic operations and
+additional RAM. But because the client does not authenticate the server, an
+active network intermediary can terminate the connection and present its own
+certificate. The signed manifest and image digest still prevent that
+intermediary from authorizing firmware, so this provides no stronger firmware
+authenticity than direct HTTP.
+
+For this product, the OTA origin carries only public release objects. It never
+receives credentials, tokens, customer data or other secrets. Direct HTTP is
+therefore the deliberate transport choice: smaller, simpler and easier to
+qualify on the constrained ESP32. Do not add a silent HTTPS-to-HTTP fallback,
+and do not follow redirects. An unexpected redirect is a transport failure.
+
+This does not weaken the release-signature requirement. The device must verify
+the Ed25519 signature and all hardware/version constraints before erasing the
+inactive slot, then verify the downloaded digest and flash readback before
+activation. A hostile server can deny service or replay old signed data, but
+cannot create a newly authorized image. Persistent anti-rollback remains a
+separate production requirement.

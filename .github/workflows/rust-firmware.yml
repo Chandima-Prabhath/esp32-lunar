@@ -2,7 +2,7 @@ name: Rust firmware CI
 
 on:
   push:
-    branches: [experiment/rust-esp32]
+    branches: [experimental]
     paths:
       - "firmware/rust/**"
       - ".github/workflows/rust-firmware.yml"
@@ -14,6 +14,7 @@ on:
       - "POLICIES.md"
       - "docs/**"
   pull_request:
+    branches: [dev]
     paths:
       - "firmware/rust/**"
       - ".github/workflows/rust-firmware.yml"
