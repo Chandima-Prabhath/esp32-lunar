@@ -35,6 +35,8 @@ pub enum OtaTransportError {
     InvalidSignature,
     BodyTooLong,
     TransactionUnavailable,
+    PersistentStateFailure,
+    PendingCandidate,
     FlashFailure,
     Install(InstallError),
 }

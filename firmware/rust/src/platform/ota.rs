@@ -11,7 +11,7 @@ use esp_bootloader_esp_idf::{
         PARTITION_TABLE_MAX_LEN,
     },
 };
-use crate::storage::SharedFlash;
+use crate::storage::{FlashConfigStore, SharedFlash};
 use lunar_core::ota::{OtaFlash, OtaSlot};
 use lunar_core::update::{SignedUpdateManifest, UpdateChannel, UpdateManifest};
 
@@ -134,6 +134,15 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         if end > self.capacity { return Err(()); }
         self.with_region(|region| region.read(offset, output).map_err(|_| ()))
     }
+    fn before_activate(
+        &mut self,
+        manifest: &UpdateManifest,
+        slot: OtaSlot,
+    ) -> Result<(), Self::Error> {
+        if slot != self.slot { return Err(()); }
+        FlashConfigStore::new(self.flash).stage_pending_ota(manifest, slot)
+    }
+
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         let flash = self.flash;
@@ -204,25 +213,32 @@ pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     ).await
 }
 
-/// Network update entry point. It is not scheduled automatically until the
-/// caller supplies a persistent version/security floor.
+/// Network update entry point. It reads the persistent version/security floor
+/// and remains unscheduled until the surrounding product policy enables it.
 #[cfg(feature = "chip-esp32")]
 pub async fn check_and_install(
     stack: embassy_net::Stack<'static>,
     flash: &'static SharedFlash,
     table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
-    current_version: u32,
-    current_security_version: u32,
     channel: UpdateChannel,
 ) -> Result<(), super::ota_transport::OtaTransportError> {
     use lunar_core::ota::{preflight, OtaTransaction};
     use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
 
+    let mut state_store = FlashConfigStore::new(flash);
+    let version_state = state_store.load_ota_version_state()
+        .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+    if version_state.pending().is_some() {
+        return Err(super::ota_transport::OtaTransportError::PendingCandidate);
+    }
     let signed = super::ota_transport::fetch_manifest(stack, channel).await?;
     let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
         .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
     let identity = prototype_identity(
-        current_version, current_security_version, channel, adapter.booted_slot()
+        version_state.confirmed_firmware_version(),
+        version_state.confirmed_security_version(),
+        channel,
+        adapter.booted_slot(),
     );
     let prepared = preflight(
         &Ed25519ReleaseAuthenticator, identity, &signed,

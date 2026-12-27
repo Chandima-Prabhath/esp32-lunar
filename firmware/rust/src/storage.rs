@@ -12,6 +12,11 @@ use lunar_core::{
     CONFIG_JOURNAL_PAYLOAD_SIZE, CONFIG_JOURNAL_SLOT_SIZE, decode_config,
     decode_journal_slot, encode_journal_payload, sequence_is_newer,
 };
+use lunar_core::ota::{
+    decode_ota_version_state, encode_ota_version_state, OtaSlot, OtaVersionState,
+    OTA_STATE_RECORD_SIZE,
+};
+use lunar_core::update::UpdateManifest;
 
 pub use lunar_core::DeviceConfig as Settings;
 
@@ -24,6 +29,14 @@ const CONFIG_PARTITION_SIZE: u32 = 0x1_0000;
 const CONFIG_SLOT_SIZE: u32 = CONFIG_JOURNAL_SLOT_SIZE as u32;
 const CONFIG_SLOT_A: u32 = CONFIG_OFFSET;
 const CONFIG_SLOT_B: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE;
+// The first two sectors belong to the settings journal. The next two are an
+// independent OTA version-state journal and are never erased by settings saves.
+const OTA_STATE_SLOT_A: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE * 2;
+const OTA_STATE_SLOT_B: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE * 3;
+const OTA_STATE_SLOT_SIZE: u32 = CONFIG_SLOT_SIZE;
+const OTA_STATE_PAYLOAD_WORDS: usize = OTA_STATE_RECORD_SIZE / 4;
+const OTA_STATE_COMMIT_WORD: usize = OTA_STATE_PAYLOAD_WORDS;
+const OTA_STATE_COMMIT_MARKER: u32 = 0x4f54_4143;
 const LEGACY_CONFIG_OFFSET: u32 = crate::platform::board::LEGACY_CONFIG_OFFSET;
 const JOURNAL_PAYLOAD_WORDS: usize = CONFIG_JOURNAL_PAYLOAD_SIZE / 4;
 const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
@@ -31,7 +44,9 @@ const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
 static PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
 
 const _: () = assert!(CONFIG_OFFSET % CONFIG_SLOT_SIZE == 0);
-const _: () = assert!(CONFIG_SLOT_SIZE * 2 <= CONFIG_PARTITION_SIZE);
+const _: () = assert!(CONFIG_SLOT_SIZE * 4 <= CONFIG_PARTITION_SIZE);
+const _: () = assert!(OTA_STATE_RECORD_SIZE % 4 == 0);
+const _: () = assert!(OTA_STATE_RECORD_SIZE + 4 <= OTA_STATE_SLOT_SIZE as usize);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE + 4 <= CONFIG_SLOT_SIZE as usize);
 
@@ -48,47 +63,161 @@ impl FlashConfigStore {
         Self { flash }
     }
 
-    /// Confirm the running OTA image only after startup health checks complete.
+    /// Load the persistent firmware/security floor. An erased journal starts
+    /// at version zero; a partially written slot is ignored.
+    pub fn load_ota_version_state(&mut self) -> Result<OtaVersionState, ()> {
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            FlashConfigStoreInner { flash: &mut *flash }.load_ota_state()
+        })
+    }
+
+    /// Persist a verified candidate before the OTA boot partition is changed.
+    pub fn stage_pending_ota(
+        &mut self,
+        manifest: &UpdateManifest,
+        target: OtaSlot,
+    ) -> Result<(), ()> {
+        self.flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            let mut inner = FlashConfigStoreInner { flash: &mut *flash };
+            let mut state = inner.load_ota_state()?;
+            state.stage(manifest, target).map_err(|_| ())?;
+            inner.save_ota_state(&state)
+        })
+    }
+
+    /// Confirm only a candidate whose pending journal record matches the
+    /// currently booted slot. Commit the version floor after bootloader
+    /// confirmation; a reset between those writes is reconciled next boot.
     pub fn confirm_pending_ota(&mut self) -> Result<bool, ()> {
         self.flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
             let table_bytes = PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN]);
-            let (booted_partition, ota_partition) = {
+            let (booted_slot, ota_partition) = {
                 let table = read_partition_table(flash, table_bytes).map_err(|_| ())?;
                 let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
+                let slot = match booted.partition_type() {
+                    PartitionType::App(AppPartitionSubType::Ota0) => OtaSlot::A,
+                    PartitionType::App(AppPartitionSubType::Ota1) => OtaSlot::B,
+                    _ => return Ok(false),
+                };
                 let ota = table
                     .find_partition(PartitionType::Data(DataPartitionSubType::Ota))
                     .map_err(|_| ())?
                     .ok_or(())?;
-                (booted, ota)
+                (slot, ota)
             };
 
-            if !matches!(
-                booted_partition.partition_type(),
-                PartitionType::App(AppPartitionSubType::Ota0 | AppPartitionSubType::Ota1)
-            ) {
-                return Ok(false);
-            }
-
-            let region = ota_partition.as_auto_flash_region(flash);
-            let mut ota = Ota::new(region, 2).map_err(|_| ())?;
+            let mut next_state = FlashConfigStoreInner { flash: &mut *flash }.load_ota_state()?;
+            let original_state = next_state;
+            let mut confirmed = false;
+            let mut ota = Ota::new(ota_partition.as_auto_flash_region(flash), 2).map_err(|_| ())?;
             match ota.current_ota_state().map_err(|_| ())? {
                 OtaImageState::PendingVerify => {
-                    ota.set_current_ota_state(OtaImageState::Valid).map_err(|_| ())?;
-                    match ota.current_ota_state().map_err(|_| ())? {
-                        OtaImageState::Valid => Ok(true),
-                        _ => Err(()),
+                    if next_state.pending().is_some_and(|pending| pending.target_slot == booted_slot) {
+                        ota.set_current_ota_state(OtaImageState::Valid).map_err(|_| ())?;
+                        if ota.current_ota_state().map_err(|_| ())? != OtaImageState::Valid {
+                            return Err(());
+                        }
+                        confirmed = next_state.confirm_pending(booted_slot);
                     }
                 }
-                OtaImageState::Valid => Ok(false),
-                _ => Ok(false),
+                OtaImageState::Valid => {
+                    if let Some(pending) = next_state.pending() {
+                        if pending.target_slot == booted_slot {
+                            confirmed = next_state.confirm_pending(booted_slot);
+                        } else {
+                            next_state.discard_pending();
+                        }
+                    }
+                }
+                _ => {
+                    if next_state.pending().is_some() {
+                        next_state.discard_pending();
+                    }
+                }
             }
+            drop(ota);
+
+            if next_state != original_state {
+                FlashConfigStoreInner { flash: &mut *flash }.save_ota_state(&next_state)?;
+            }
+            Ok(confirmed)
         })
     }
 }
 
 impl FlashConfigStoreInner<'_> {
+    fn read_ota_state_slot(&mut self, offset: u32) -> Result<Option<(u32, OtaVersionState)>, ()> {
+        let mut words = [0u32; OTA_STATE_PAYLOAD_WORDS + 1];
+        self.flash.read(offset, &mut words).map_err(|_| ())?;
+        if words[OTA_STATE_COMMIT_WORD] != OTA_STATE_COMMIT_MARKER {
+            return Ok(None);
+        }
+        let mut payload = [0u8; OTA_STATE_RECORD_SIZE];
+        for (index, word) in words[..OTA_STATE_PAYLOAD_WORDS].iter().enumerate() {
+            payload[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        Ok(decode_ota_version_state(&payload))
+    }
+
+    fn newest_ota_state(&mut self) -> Result<Option<(u32, OtaVersionState, u32)>, ()> {
+        let a = self.read_ota_state_slot(OTA_STATE_SLOT_A)?;
+        let b = self.read_ota_state_slot(OTA_STATE_SLOT_B)?;
+        Ok(match (a, b) {
+            (Some((ga, sa)), Some((gb, sb))) => {
+                if sequence_is_newer(gb, ga) {
+                    Some((gb, sb, OTA_STATE_SLOT_B))
+                } else {
+                    Some((ga, sa, OTA_STATE_SLOT_A))
+                }
+            }
+            (Some((generation, state)), None) => Some((generation, state, OTA_STATE_SLOT_A)),
+            (None, Some((generation, state))) => Some((generation, state, OTA_STATE_SLOT_B)),
+            (None, None) => None,
+        })
+    }
+
+    fn load_ota_state(&mut self) -> Result<OtaVersionState, ()> {
+        Ok(self.newest_ota_state()?.map(|(_, state, _)| state).unwrap_or_else(OtaVersionState::empty))
+    }
+
+    fn save_ota_state(&mut self, state: &OtaVersionState) -> Result<(), ()> {
+        let (generation, target) = match self.newest_ota_state()? {
+            Some((generation, _, active)) => (
+                generation.wrapping_add(1),
+                if active == OTA_STATE_SLOT_A { OTA_STATE_SLOT_B } else { OTA_STATE_SLOT_A },
+            ),
+            None => (1, OTA_STATE_SLOT_A),
+        };
+        let mut payload = [0u8; OTA_STATE_RECORD_SIZE];
+        encode_ota_version_state(generation, state, &mut payload).map_err(|_| ())?;
+        let mut words = [0xffff_ffffu32; OTA_STATE_PAYLOAD_WORDS];
+        for (index, chunk) in payload.chunks_exact(4).enumerate() {
+            words[index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+
+        unsafe { self.flash.erase(target, target + OTA_STATE_SLOT_SIZE).map_err(|_| ())?; }
+        unsafe { self.flash.write(target, &words).map_err(|_| ())?; }
+
+        let mut verify = [0u32; OTA_STATE_PAYLOAD_WORDS];
+        self.flash.read(target, &mut verify).map_err(|_| ())?;
+        if verify != words { return Err(()); }
+
+        let marker = [OTA_STATE_COMMIT_MARKER];
+        unsafe {
+            self.flash.write(target + (OTA_STATE_COMMIT_WORD as u32 * 4), &marker)
+                .map_err(|_| ())?;
+        }
+        match self.read_ota_state_slot(target)? {
+            Some((saved_generation, saved_state))
+                if saved_generation == generation && saved_state == *state => Ok(()),
+            _ => Err(()),
+        }
+    }
+
     /// Read and validate a committed journal slot.
     fn read_slot(&mut self, offset: u32) -> Result<Option<(u32, DeviceConfig)>, ()> {
         let mut words = [0u32; JOURNAL_PAYLOAD_WORDS + 1];

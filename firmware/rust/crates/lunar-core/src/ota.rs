@@ -25,6 +25,174 @@ impl OtaSlot {
     }
 }
 
+/// Persistent OTA version state. This is a flash-journal floor, not a
+/// hardware-backed anti-rollback counter; physical flash rewriting remains
+/// outside its threat model.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PendingOta {
+    pub firmware_version: u32,
+    pub security_version: u32,
+    pub target_slot: OtaSlot,
+    pub image_sha256: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OtaVersionState {
+    confirmed_firmware_version: u32,
+    confirmed_security_version: u32,
+    pending: Option<PendingOta>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OtaStateError {
+    PendingAlreadyExists,
+    FirmwareVersionNotNewer,
+    SecurityVersionRollback,
+}
+
+pub const OTA_STATE_RECORD_SIZE: usize = 68;
+const OTA_STATE_MAGIC: [u8; 4] = *b"LSTA";
+const OTA_STATE_SCHEMA: u16 = 1;
+
+impl OtaVersionState {
+    pub const fn empty() -> Self {
+        Self {
+            confirmed_firmware_version: 0,
+            confirmed_security_version: 0,
+            pending: None,
+        }
+    }
+
+    pub const fn confirmed_firmware_version(&self) -> u32 {
+        self.confirmed_firmware_version
+    }
+
+    pub const fn confirmed_security_version(&self) -> u32 {
+        self.confirmed_security_version
+    }
+
+    pub const fn pending(&self) -> Option<PendingOta> {
+        self.pending
+    }
+
+    pub fn stage(
+        &mut self,
+        manifest: &UpdateManifest,
+        target_slot: OtaSlot,
+    ) -> Result<(), OtaStateError> {
+        if self.pending.is_some() {
+            return Err(OtaStateError::PendingAlreadyExists);
+        }
+        if manifest.firmware_version <= self.confirmed_firmware_version {
+            return Err(OtaStateError::FirmwareVersionNotNewer);
+        }
+        if manifest.security_version < self.confirmed_security_version {
+            return Err(OtaStateError::SecurityVersionRollback);
+        }
+        self.pending = Some(PendingOta {
+            firmware_version: manifest.firmware_version,
+            security_version: manifest.security_version,
+            target_slot,
+            image_sha256: manifest.image_sha256,
+        });
+        Ok(())
+    }
+
+    /// Commit the pending version only when the bootloader reports that the
+    /// corresponding target slot is the image which passed startup health.
+    /// A slot mismatch means the bootloader rolled back; discard the candidate.
+    pub fn confirm_pending(&mut self, booted_slot: OtaSlot) -> bool {
+        let Some(pending) = self.pending else { return false; };
+        if pending.target_slot != booted_slot {
+            self.pending = None;
+            return false;
+        }
+        self.confirmed_firmware_version = pending.firmware_version;
+        self.confirmed_security_version = pending.security_version;
+        self.pending = None;
+        true
+    }
+
+    pub fn discard_pending(&mut self) {
+        self.pending = None;
+    }
+}
+
+pub fn encode_ota_version_state(
+    generation: u32,
+    state: &OtaVersionState,
+    output: &mut [u8; OTA_STATE_RECORD_SIZE],
+) -> Result<(), OtaStateError> {
+    output.fill(0);
+    output[0..4].copy_from_slice(&OTA_STATE_MAGIC);
+    output[4..6].copy_from_slice(&OTA_STATE_SCHEMA.to_le_bytes());
+    output[8..12].copy_from_slice(&generation.to_le_bytes());
+    output[12..16].copy_from_slice(&state.confirmed_firmware_version.to_le_bytes());
+    output[16..20].copy_from_slice(&state.confirmed_security_version.to_le_bytes());
+    if let Some(pending) = state.pending {
+        if pending.firmware_version <= state.confirmed_firmware_version {
+            return Err(OtaStateError::FirmwareVersionNotNewer);
+        }
+        if pending.security_version < state.confirmed_security_version {
+            return Err(OtaStateError::SecurityVersionRollback);
+        }
+        output[20..24].copy_from_slice(&pending.firmware_version.to_le_bytes());
+        output[24..28].copy_from_slice(&pending.security_version.to_le_bytes());
+        output[28] = match pending.target_slot { OtaSlot::A => 1, OtaSlot::B => 2 };
+        output[32..64].copy_from_slice(&pending.image_sha256);
+    }
+    let crc = ota_state_crc32(&output[..64]);
+    output[64..68].copy_from_slice(&crc.to_le_bytes());
+    Ok(())
+}
+
+pub fn decode_ota_version_state(
+    input: &[u8; OTA_STATE_RECORD_SIZE],
+) -> Option<(u32, OtaVersionState)> {
+    if input[0..4] != OTA_STATE_MAGIC
+        || u16::from_le_bytes([input[4], input[5]]) != OTA_STATE_SCHEMA
+        || input[6..8] != [0, 0]
+        || input[29..32] != [0, 0, 0]
+        || u32::from_le_bytes(input[64..68].try_into().ok()?) != ota_state_crc32(&input[..64])
+    {
+        return None;
+    }
+    let generation = u32::from_le_bytes(input[8..12].try_into().ok()?);
+    let confirmed_firmware_version = u32::from_le_bytes(input[12..16].try_into().ok()?);
+    let confirmed_security_version = u32::from_le_bytes(input[16..20].try_into().ok()?);
+    let pending_firmware_version = u32::from_le_bytes(input[20..24].try_into().ok()?);
+    let pending_security_version = u32::from_le_bytes(input[24..28].try_into().ok()?);
+    let pending = match input[28] {
+        0 if pending_firmware_version == 0
+            && pending_security_version == 0
+            && input[32..64].iter().all(|byte| *byte == 0) => None,
+        1 | 2 if pending_firmware_version > confirmed_firmware_version
+            && pending_security_version >= confirmed_security_version => Some(PendingOta {
+                firmware_version: pending_firmware_version,
+                security_version: pending_security_version,
+                target_slot: if input[28] == 1 { OtaSlot::A } else { OtaSlot::B },
+                image_sha256: input[32..64].try_into().ok()?,
+            }),
+        _ => return None,
+    };
+    Some((generation, OtaVersionState {
+        confirmed_firmware_version,
+        confirmed_security_version,
+        pending,
+    }))
+}
+
+fn ota_state_crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for byte in bytes {
+        crc ^= *byte as u32;
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeviceIdentity {
     pub product_id: [u8; 16],
@@ -98,6 +266,15 @@ pub trait OtaFlash {
     fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error>;
     fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error>;
     /// Change boot selection only after all validation has succeeded.
+    /// Persist the signed candidate version before changing boot selection.
+    /// Platform implementations use this hook for power-loss-safe rollback
+    /// reconciliation; host/emulator adapters may keep the default no-op.
+    fn before_activate(
+        &mut self,
+        _manifest: &UpdateManifest,
+        _slot: OtaSlot,
+    ) -> Result<(), Self::Error> { Ok(()) }
+
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error>;
 }
 
@@ -332,6 +509,8 @@ where
 
         self.validator.validate(self.flash, self.target, &self.manifest)
             .map_err(|_| TransactionError::Preflight(InstallError::InvalidEspImage))?;
+        self.flash.before_activate(&self.manifest, self.target)
+            .map_err(TransactionError::Flash)?;
         self.flash.activate(self.target).map_err(TransactionError::Flash)?;
         Ok(())
     }
@@ -444,6 +623,7 @@ mod tests {
         erased: bool,
         activated: bool,
         writes_aligned: bool,
+        pending_staged: bool,
     }
     impl Flash {
         fn new(capacity: usize) -> Self {
@@ -453,6 +633,7 @@ mod tests {
                 erased: false,
                 activated: false,
                 writes_aligned: true,
+                pending_staged: false,
             }
         }
         fn index(slot: OtaSlot) -> usize { match slot { OtaSlot::A => 0, OtaSlot::B => 1 } }
@@ -476,7 +657,12 @@ mod tests {
             output.copy_from_slice(&self.slots[Self::index(slot)][start..start + output.len()]);
             Ok(())
         }
+        fn before_activate(&mut self, _: &UpdateManifest, _: OtaSlot) -> Result<(), Self::Error> {
+            self.pending_staged = true;
+            Ok(())
+        }
         fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
+            if !self.pending_staged { return Err(()); }
             self.active = slot;
             self.activated = true;
             Ok(())
@@ -564,6 +750,62 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn ota_version_state_commits_floor_only_for_the_booted_candidate_slot() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut state = OtaVersionState::empty();
+        state.stage(&metadata.manifest, OtaSlot::B).unwrap();
+        assert_eq!(state.confirmed_firmware_version(), 0);
+        assert!(state.pending().is_some());
+        assert!(!state.confirm_pending(OtaSlot::A));
+        assert_eq!(state.confirmed_firmware_version(), 0);
+        assert!(state.pending().is_none());
+
+        state.stage(&metadata.manifest, OtaSlot::B).unwrap();
+        assert!(state.confirm_pending(OtaSlot::B));
+        assert_eq!(state.confirmed_firmware_version(), 9);
+        assert_eq!(state.confirmed_security_version(), 1);
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn ota_version_state_rejects_duplicate_and_downgrade_candidates() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut state = OtaVersionState::empty();
+        state.stage(&metadata.manifest, OtaSlot::B).unwrap();
+        assert_eq!(
+            state.stage(&metadata.manifest, OtaSlot::A),
+            Err(OtaStateError::PendingAlreadyExists)
+        );
+        state.confirm_pending(OtaSlot::B);
+
+        let mut older = metadata.manifest;
+        older.firmware_version = 9;
+        assert_eq!(state.stage(&older, OtaSlot::A), Err(OtaStateError::FirmwareVersionNotNewer));
+        let mut rollback = metadata.manifest;
+        rollback.firmware_version = 10;
+        rollback.security_version = 0;
+        assert_eq!(state.stage(&rollback, OtaSlot::A), Err(OtaStateError::SecurityVersionRollback));
+    }
+
+    #[test]
+    fn ota_version_state_journal_round_trips_and_rejects_corruption() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut state = OtaVersionState::empty();
+        state.stage(&metadata.manifest, OtaSlot::B).unwrap();
+        let mut encoded = [0u8; OTA_STATE_RECORD_SIZE];
+        encode_ota_version_state(17, &state, &mut encoded).unwrap();
+        let (generation, decoded) = decode_ota_version_state(&encoded).unwrap();
+        assert_eq!(generation, 17);
+        assert_eq!(decoded, state);
+        encoded[20] ^= 1;
+        assert!(decode_ota_version_state(&encoded).is_none());
+    }
+
     #[test]
     fn transaction_construction_does_not_erase_until_http_headers_are_accepted() {
         let bytes = test_image();
@@ -614,7 +856,7 @@ mod tests {
         let result = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes,
             &mut validator, identity(), &metadata, OtaSlot::B, 4096));
         assert_eq!(result, Ok(()));
-        assert!(flash.erased && flash.activated && flash.writes_aligned);
+        assert!(flash.erased && flash.activated && flash.writes_aligned && flash.pending_staged);
         assert_eq!(flash.active, OtaSlot::B);
         assert_eq!(&flash.slots[1][..bytes.len()], bytes.as_slice());
         assert_eq!(flash.slots[1][bytes.len()], 0xff);
