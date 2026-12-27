@@ -15,9 +15,6 @@ use crate::storage::SharedFlash;
 use lunar_core::ota::{OtaFlash, OtaSlot};
 use lunar_core::update::{SignedUpdateManifest, UpdateChannel, UpdateManifest};
 
-/// Build the compile-time profile identity for the currently qualified
-/// prototype. Runtime silicon/flash discovery remains a separate qualification
-/// gate and must replace these expected values before production OTA is enabled.
 #[cfg(feature = "chip-esp32")]
 pub fn prototype_identity(
     current_version: u32,
@@ -34,7 +31,6 @@ pub fn prototype_identity(
         }
         output
     }
-
     lunar_core::ota::DeviceIdentity {
         product_id: fixed(crate::platform::board::PRODUCT_ID.as_bytes()),
         board_id: fixed(crate::platform::board::BOARD_ID.as_bytes()),
@@ -79,7 +75,6 @@ impl<'a> FlashOtaAdapter<'a> {
                     _ => return Err(()),
                 }
             };
-
             let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
             let (region, subtype) = updater.next_partition().map_err(|_| ())?;
             let capacity = region.capacity() as u32;
@@ -87,13 +82,11 @@ impl<'a> FlashOtaAdapter<'a> {
             drop(updater);
             Ok((booted_slot, subtype, capacity))
         })?;
-
         let slot = match subtype {
             AppPartitionSubType::Ota0 => OtaSlot::A,
             AppPartitionSubType::Ota1 => OtaSlot::B,
             _ => return Err(()),
         };
-
         Ok(Self { flash, table_buffer, slot, subtype, capacity, booted_slot })
     }
 
@@ -123,28 +116,24 @@ impl<'a> FlashOtaAdapter<'a> {
 
 impl OtaFlash for FlashOtaAdapter<'_> {
     type Error = ();
-
     fn erase(&mut self, slot: OtaSlot, image_length: u32) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         let erase_length = image_length.checked_add(4095).ok_or(())? & !4095;
         if erase_length > self.capacity { return Err(()); }
         self.with_region(|region| region.erase(0, erase_length).map_err(|_| ()))
     }
-
     fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
         if slot != self.slot || offset % 16 != 0 || bytes.len() % 16 != 0 { return Err(()); }
         let end = offset.checked_add(bytes.len() as u32).ok_or(())?;
         if end > self.capacity { return Err(()); }
         self.with_region(|region| region.write(offset, bytes).map_err(|_| ()))
     }
-
     fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         let end = offset.checked_add(output.len() as u32).ok_or(())?;
         if end > self.capacity { return Err(()); }
         self.with_region(|region| region.read(offset, output).map_err(|_| ()))
     }
-
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
         let flash = self.flash;
@@ -179,25 +168,15 @@ impl<F: OtaFlash> lunar_core::ota::esp_image::ImageReader for FlashImageReader<'
 
 struct EspImageValidator { chip_id: u16, silicon_revision: u16 }
 impl<F: OtaFlash> lunar_core::ota::InstalledImageValidator<F> for EspImageValidator {
-    fn validate(
-        &mut self,
-        flash: &mut F,
-        slot: OtaSlot,
-        manifest: &UpdateManifest,
-    ) -> Result<(), ()> {
+    fn validate(&mut self, flash: &mut F, slot: OtaSlot, manifest: &UpdateManifest) -> Result<(), ()> {
         let mut reader = FlashImageReader { flash, slot };
         lunar_core::ota::esp_image::validate(
-            &mut reader,
-            &FirmwareSha256,
-            manifest.image_size,
-            self.chip_id,
-            self.silicon_revision,
+            &mut reader, &FirmwareSha256, manifest.image_size,
+            self.chip_id, self.silicon_revision,
         ).map(|_| ()).map_err(|_| ())
     }
 }
 
-/// Execute the canonical signed single-image update transaction for the
-/// currently qualified classic ESP32 prototype.
 #[cfg(feature = "chip-esp32")]
 pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     source: &mut S,
@@ -210,21 +189,51 @@ pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
 ) -> Result<(), lunar_core::ota::TransactionError<S::Error, ()>> {
     use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
     use lunar_core::ota::install as install_transaction;
-
     let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
         .map_err(lunar_core::ota::TransactionError::Flash)?;
     let target = adapter.target_slot();
     let capacity = adapter.slot_capacity();
-    let identity = prototype_identity(
-        current_version, current_security_version, channel, adapter.booted_slot()
-    );
+    let identity = prototype_identity(current_version, current_security_version, channel, adapter.booted_slot());
     let mut validator = EspImageValidator {
         chip_id: crate::platform::board::ESP_IMAGE_CHIP_ID,
         silicon_revision: identity.silicon_revision,
     };
-
     install_transaction(
         source, &mut adapter, &Ed25519ReleaseAuthenticator, &FirmwareSha256,
         &mut validator, identity, metadata, target, capacity,
     ).await
+}
+
+/// Network update entry point. It is not scheduled automatically until the
+/// caller supplies a persistent version/security floor.
+#[cfg(feature = "chip-esp32")]
+pub async fn check_and_install(
+    stack: embassy_net::Stack<'static>,
+    flash: &'static SharedFlash,
+    table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
+    current_version: u32,
+    current_security_version: u32,
+    channel: UpdateChannel,
+) -> Result<(), super::ota_transport::OtaTransportError> {
+    use lunar_core::ota::{preflight, OtaTransaction};
+    use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
+
+    let signed = super::ota_transport::fetch_manifest(stack, channel).await?;
+    let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
+        .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
+    let identity = prototype_identity(
+        current_version, current_security_version, channel, adapter.booted_slot()
+    );
+    let prepared = preflight(
+        &Ed25519ReleaseAuthenticator, identity, &signed,
+        adapter.target_slot(), adapter.slot_capacity(),
+    ).map_err(super::ota_transport::OtaTransportError::Install)?;
+
+    let hashes = FirmwareSha256;
+    let mut validator = EspImageValidator {
+        chip_id: crate::platform::board::ESP_IMAGE_CHIP_ID,
+        silicon_revision: identity.silicon_revision,
+    };
+    let transaction = OtaTransaction::new(&mut adapter, &hashes, &mut validator, &prepared);
+    super::ota_transport::stream_image(stack, channel, &prepared, transaction).await
 }

@@ -11,7 +11,7 @@ pub mod crypto;
 pub mod esp_image;
 
 use core::future::Future;
-use crate::update::{SignedUpdateManifest, UpdateChannel, UpdateManifest, SIGNING_PAYLOAD_SIZE};
+use crate::update::{SignedUpdateManifest, UpdateChannel, UpdateManifest};
 
 pub const OTA_CHUNK_SIZE: usize = 1024;
 pub const FLASH_WRITE_ALIGNMENT: usize = 16;

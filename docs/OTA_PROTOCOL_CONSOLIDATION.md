@@ -31,3 +31,26 @@ This consolidation does not yet connect the transaction to a live network
 source. DNS/TCP/TLS-or-HTTP transport, endpoint hosting, update scheduling,
 runtime chip/flash identity discovery, and end-to-end fault injection remain
 open work. No device has been flashed or any endpoint deployed.
+
+## Transport and streaming follow-up
+
+The Rust platform now has a bounded TLS 1.3 client for the existing Cloudflare
+Worker hostname. It deliberately disables server-certificate verification;
+TLS is opportunistic transport encryption, while Ed25519 signature verification
+is the only release-authenticity check. No credentials or customer data are
+sent. The HTTP layer rejects redirects, transfer/content encoding and
+incorrect object lengths.
+
+The portable installer is push-based. The transport validates the complete
+response head before calling `OtaTransaction::start`, then pushes arbitrary
+body fragments into fixed 1 KiB aligned flash writes. It verifies the signed
+length, source digest, flash readback and ESP image before activation.
+
+The Worker source serves `/rust-v3/{stable|development}/latest/{manifest|firmware}.bin`
+from GitHub Releases. Stable uses the latest non-prerelease release;
+development uses the dedicated `dev-latest` tag. Source changes are not a
+deployment: the Worker has not been deployed, and no OTA release assets or
+signing secrets have been published.
+
+Automatic OTA scheduling remains disabled until a persistent version/security
+floor is wired into the device and production anti-rollback policy is qualified.

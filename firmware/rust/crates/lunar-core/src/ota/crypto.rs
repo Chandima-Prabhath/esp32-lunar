@@ -14,6 +14,6 @@ impl super::ReleaseAuthenticator for Ed25519ReleaseAuthenticator {
 }
 
 pub fn verify_release_manifest(manifest: &SignedUpdateManifest) -> bool {
-    let Ok(payload) = manifest.manifest.signing_payload() else { return false; };
-    verify_ed25519(&RELEASE_PUBLIC_KEY, &payload, &manifest.signature)
+    // Checks key_id against the embedded trust anchor before signature verify.
+    manifest.verify_release_key()
 }

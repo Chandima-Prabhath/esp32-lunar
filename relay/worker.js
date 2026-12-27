@@ -1,38 +1,55 @@
-// Cloudflare Worker: transports signed Rust OTA v2 assets. It is not a trust authority.
+// Cloudflare Worker: HTTPS byte relay for signed Rust OTA v3 assets.
+// It is deliberately not a signing authority; the device verifies Ed25519.
 const REPO = "Chandima-Prabhath/esp32-lunar";
-const METADATA_SIZE = 268;
+const MANIFEST_SIZE = 216;
+const MAX_IMAGE_SIZE = 0x120000;
+const MANIFEST_ASSET = "lunar-update-manifest.bin";
+const FIRMWARE_ASSET = "lunar-update-firmware.bin";
 
-async function releaseAsset(tag, file) {
-  const where = tag === "latest" ? "latest/download" : `download/${tag}`;
-  return fetch(`https://github.com/${REPO}/releases/${where}/${file}`);
+function releaseUrl(channel, tag, asset) {
+  const releasePath = tag === "latest"
+    ? (channel === "stable" ? "latest/download" : "download/dev-latest")
+    : `download/${tag}`;
+  return `https://github.com/${REPO}/releases/${releasePath}/${asset}`;
 }
 
 export default {
   async fetch(request) {
+    if (request.method !== "GET") {
+      return new Response("method not allowed", { status: 405, headers: { allow: "GET" } });
+    }
     const path = new URL(request.url).pathname;
-    const match = path.match(/^\/rust-v2\/(latest|v\d+)\/(metadata\.bin|app-[ab]\.bin)$/);
+    const match = path.match(/^\/rust-v3\/(stable|development)\/(latest|v[0-9]+)\/(manifest\.bin|firmware\.bin)$/);
     if (!match) return new Response("not found", { status: 404 });
 
-    const [, tag, file] = match;
-    const asset = file === "metadata.bin" ? "rust-v2-metadata.bin" : `rust-v2-${file}`;
-    const upstream = await releaseAsset(tag, asset);
-    if (!upstream.ok) return new Response("Rust OTA v2 asset unavailable", { status: upstream.status });
+    const [, channel, tag, file] = match;
+    const asset = file === "manifest.bin" ? MANIFEST_ASSET : FIRMWARE_ASSET;
+    const upstream = await fetch(releaseUrl(channel, tag, asset));
+    if (!upstream.ok) {
+      return new Response("Rust OTA v3 asset unavailable", { status: upstream.status });
+    }
 
-    const headers = { "content-type": "application/octet-stream", "cache-control": "no-store" };
-    if (file === "metadata.bin") {
-      const metadata = new Uint8Array(await upstream.arrayBuffer());
-      if (metadata.byteLength !== METADATA_SIZE) {
-        return new Response("invalid Rust OTA v2 metadata size", { status: 502 });
+    const headers = {
+      "content-type": "application/octet-stream",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    };
+
+    if (file === "manifest.bin") {
+      const manifest = new Uint8Array(await upstream.arrayBuffer());
+      if (manifest.byteLength !== MANIFEST_SIZE) {
+        return new Response("invalid Rust OTA v3 manifest size", { status: 502 });
       }
-      headers["content-length"] = String(METADATA_SIZE);
-      return new Response(metadata, { headers });
+      headers["content-length"] = String(MANIFEST_SIZE);
+      return new Response(manifest, { status: 200, headers });
     }
+
     const length = upstream.headers.get("content-length");
-    if (!length || !Number.isSafeInteger(Number(length)) ||
-        Number(length) <= 0 || Number(length) > 0x120000) {
-      return new Response("invalid Rust OTA v2 image size", { status: 502 });
+    const size = Number(length);
+    if (!length || !Number.isSafeInteger(size) || size <= 0 || size > MAX_IMAGE_SIZE) {
+      return new Response("invalid Rust OTA v3 image size", { status: 502 });
     }
-    headers["content-length"] = length;
-    return new Response(upstream.body, { headers });
+    headers["content-length"] = String(size);
+    return new Response(upstream.body, { status: 200, headers });
   },
 };

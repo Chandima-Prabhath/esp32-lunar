@@ -35,7 +35,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Dependency changes are opt-in: commit with [refresh-lockfile].
+  refresh-lockfile:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-lockfile]')
+    name: Refresh Rust workspace lockfile
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experimental
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Generate lockfile
+        run: cargo +1.100.0 generate-lockfile --manifest-path firmware/rust/Cargo.toml
+      - name: Commit refreshed lockfile
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+users.noreply.github.com"
+          git add firmware/rust/Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Cargo.lock is already current."
+          else
+            git commit -m "Refresh Cargo.lock for OTA transport dependencies"
+            git push origin HEAD:experimental
+          fi
+          curl --fail-with-body -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/rust-firmware.yml/dispatches" \
+            -d '{"ref":"experimental"}'
+
   firmware:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[refresh-lockfile]')
     name: Test, build and validate classic ESP32
     runs-on: ubuntu-latest
     steps:
@@ -47,7 +86,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Test shared OTA v2 protocol and host release tooling
+      - name: Test legacy host release tooling during OTA v3 migration
         run: |
           set -euo pipefail
           go_files="tools/ota/main.go tools/ota/release_rust_v2.go"
@@ -112,7 +151,7 @@ jobs:
           test -f .github/workflows/rust-firmware.yml
           grep -Fx 'WORKFLOW="rust-firmware.yml"' firmware/rust/flash-latest-linux.sh
 
-      - name: Test Cloudflare OTA delivery worker
+      - name: Test Cloudflare OTA v3 delivery worker
         working-directory: relay
         run: node --test worker.test.js
 

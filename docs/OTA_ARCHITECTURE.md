@@ -13,17 +13,22 @@ requirements and will be retired after the replacement is validated.
 
 Firmware authenticity comes from an Ed25519 signature over canonical release
 metadata and a SHA-256 digest of the image. The network is an untrusted byte
-delivery mechanism. **The device will not require public CA certificates,
-certificate expiry checks or trusted wall-clock time to authenticate firmware.**
+delivery mechanism. **The device deliberately does not validate server
+certificates, certificate chains, hostnames, expiry dates or trusted wall-clock
+time.** TLS is encrypted transport only; an active intermediary can terminate
+the connection and replace bytes. Only the signed manifest authorizes firmware.
 
-Use plain HTTP for the device-to-update-host transfer. Do not send credentials,
-tokens, customer information or private data over that connection. HTTP does
-not provide confidentiality or availability; signed metadata and image hashing
-provide authenticity/integrity. An attacker may block, delay, replay or corrupt
-traffic, and the device must fail safely.
+Use TLS 1.3 with certificate verification disabled for device-to-Worker
+transport. Do not send credentials, tokens, customer information or private
+data over that connection. A network attacker can block, delay, replay or
+corrupt traffic; signed metadata and image hashing prevent an unauthorized
+image from being installed. Firmware-version and security-version policy must
+reject old signed releases.
 
-No Cloudflare Worker, TLS bootstrap, certificate store or general-purpose TLS
-stack is part of the target firmware architecture.
+The target firmware uses a small no_std TLS client with P-256 key exchange and
+AES-128-GCM/SHA-256. SNI is sent only so the hosting edge can route the request;
+it is not an identity check. No CA store, certificate-expiry logic or trusted
+clock is required. The Worker is a delivery adapter, not a signing authority.
 
 ## 2. Constraints and non-goals
 
@@ -82,13 +87,15 @@ signature download.
 
 ## 4. Transport
 
-The first implementation uses Embassy DNS/TCP and a deliberately small HTTP/1.1
-client over plain HTTP.
+The first implementation uses Embassy DNS/TCP, TLS 1.3 with verification
+disabled, and a deliberately small HTTP/1.1 client.
 
-- The endpoint is a public static object path selected by the board/release
-  configuration; hosting must permit direct HTTP without redirecting to HTTPS.
-- No redirects. A redirect is a configuration error, not an invitation to
-  follow an arbitrary URL.
+- The endpoint is a fixed Cloudflare Worker hostname with channel-specific
+  static object paths. The Worker proxies public GitHub Release assets.
+- The device sends SNI but performs no certificate or hostname verification.
+- No redirects at the device. A redirect is a configuration error, not an
+  invitation to follow an arbitrary URL. The Worker follows GitHub's upstream
+  release-asset redirect and returns a direct 200 response to the device.
 - Require a valid HTTP status and exactly one valid `Content-Length`.
 - Reject chunked transfer encoding, content encoding/compression, duplicate
   framing headers, malformed headers, premature EOF and trailing image bytes.
@@ -100,11 +107,11 @@ client over plain HTTP.
   DNS, HTTP headers, response status or transport-provided time as security
   evidence.
 
-GitHub Releases are not the device transport origin because GitHub enforces
-HTTPS and redirect behavior. The host can still store or publish release
-artifacts elsewhere, but the device endpoint must be a stable plain-HTTP static
-origin. Selecting and operating that origin is a deployment decision, not a
-firmware trust decision.
+GitHub Releases remain the free artifact store. The Worker proxies the
+versioned release assets and removes GitHub's redirect behavior from the
+device-facing response. The device connects over HTTPS but intentionally
+disables certificate verification; the release signature remains the only
+firmware trust anchor.
 
 ## 5. Update transaction
 
@@ -191,10 +198,10 @@ ordinary CI.
 ## 9. Retirement plan for provisional OTA v2
 
 1. [x] Implement the new shared Rust manifest/parser and host release CLI.
-2. Implement the plain-HTTP client and signed update transaction.
+2. Implement the unverified-TLS client and signed streaming update transaction.
 3. Add end-to-end host/fault-injection/emulator tests and validate the release
    package independently.
-4. Add a static HTTP test origin and exercise the real network framing path.
+4. Exercise the Worker HTTPS route and real network framing path against a controlled TLS test server.
 5. Only then remove `ota/v2`, `tools/ota`, the old Go public-key source,
    `relay/` and v2-specific CI jobs.
 6. Remove stale v2 docs, routes and artifacts after confirming no supported
@@ -203,25 +210,22 @@ ordinary CI.
 The old protocol is not to be extended while this replacement is in progress.
 
 
-## 10. Transport decision: HTTP, not certificate-bypass HTTPS
+## 10. Transport decision: HTTPS without certificate verification
 
-The device uses direct HTTP for the public OTA objects. Do not add a TLS stack
-whose only policy is to accept every server certificate. Such a connection
-encrypts traffic but does not authenticate the server; an active intermediary
-can still terminate TLS and replace the response. The Ed25519 release signature
-already supplies the authenticity needed to prevent unauthorized firmware,
-while HTTP avoids TLS handshake state, record buffers, cryptographic code and
-additional heap pressure on the 4 MiB classic ESP32 prototype.
+The device uses TLS 1.3 to reach the public Worker endpoint, but deliberately
+accepts any server certificate. This provides opportunistic encryption against
+passive observation, not server authentication. A man-in-the-middle can
+terminate the connection and replace any response. This is acceptable only
+because the device sends no secrets and verifies the signed manifest with its
+embedded Ed25519 trust anchor before requesting or writing the firmware image.
 
-This is an explicit resource and threat-model decision, not an accidental
-fallback. No credentials, customer data, tokens or private information may be
-sent over OTA transport. The device must authenticate the signed manifest
-before requesting the image, verify the exact image digest while streaming,
-read it back, validate the ESP image and only then activate it.
+Certificate chain, hostname and validity-period checks are omitted; no trusted
+wall clock or CA store is needed. TLS still uses hardware entropy after Wi-Fi
+is active, P-256 ephemeral key exchange and AES-128-GCM/SHA-256 record
+protection. SNI is routing information, not authentication.
 
-The transport must not silently downgrade from HTTPS to HTTP or follow
-redirects. The configured origin is fixed by the release channel/board profile;
-an endpoint that redirects or requires HTTPS is misconfigured and the update
-fails closed. If a future product requirement needs transport confidentiality,
-revisit TLS as a separate measured design decision. Firmware authenticity must
-remain independent of TLS certificate validation.
+The transport must not silently downgrade to HTTP or follow device-facing
+redirects. The configured host and paths are fixed. A malicious endpoint can
+still deny service or replay an older valid signed release, so firmware-version
+and security-version floors must be persistent and checked before erase.
+Firmware authenticity remains independent of TLS certificate validation.
