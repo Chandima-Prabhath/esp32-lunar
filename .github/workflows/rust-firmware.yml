@@ -344,10 +344,13 @@ jobs:
         working-directory: firmware/rust
         run: |
           set -euo pipefail
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ci-emulator \
+            --target-dir target/ci-emulator
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/ci-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/lunar-esp32-merged.bin
           log="target/esp32-emulator.log"
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/lunar-esp32-merged.bin \
@@ -360,7 +363,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,efuse-emulator-model \
+            --no-default-features --features chip-esp32,efuse-emulator-model,ci-emulator \
             --target-dir target/efuse-emulator-model
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \

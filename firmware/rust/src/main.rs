@@ -175,6 +175,7 @@ async fn main(spawner: Spawner) -> ! {
     // flash density to proceed into network setup or OTA.
     #[cfg(all(
         feature = "chip-esp32",
+        not(feature = "ci-emulator"),
         not(any(
             feature = "ota-rollback-test-factory",
             feature = "ota-rollback-test-candidate",
@@ -200,6 +201,9 @@ async fn main(spawner: Spawner) -> ! {
             identity.flash_bytes
         );
     }
+
+    #[cfg(all(feature = "chip-esp32", feature = "ci-emulator"))]
+    println!("Runtime hardware identity check skipped: CI emulator build only");
 
     let mut settings = match store.load() {
         Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }

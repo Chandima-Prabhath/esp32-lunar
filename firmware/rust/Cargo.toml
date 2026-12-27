@@ -16,6 +16,8 @@ ota-rollback-test-factory = []
 ota-rollback-test-candidate = []
 ota-confirm-test-candidate = []
 efuse-emulator-model = []
+# CI-only marker: skips physical identity probing in esp-emu's synthetic silicon model.
+ci-emulator = []
 physical-efuse-provisioning = []
 
 [dependencies]
