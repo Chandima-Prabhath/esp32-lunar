@@ -121,7 +121,7 @@ jobs:
       - name: Resolve Rust workspace dependencies
         working-directory: firmware/rust
         run: |
-          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
+          if ! cargo metadata --locked --format-version 1 >/dev/null 2>&1; then cargo generate-lockfile; fi
 
       - name: Test portable firmware domain logic
         working-directory: firmware/rust

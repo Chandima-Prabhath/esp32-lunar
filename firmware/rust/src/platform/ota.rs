@@ -207,7 +207,7 @@ impl<F: OtaFlash> lunar_core::ota::InstalledImageValidator<F> for EspImageValida
 /// Run the complete signed OTA v2 flash transaction on the confirmed
 /// classic ESP32 prototype. The source must enforce the signed image length.
 #[cfg(feature = "chip-esp32")]
-pub fn install_signed_update<S: lunar_core::ota::ImageSource>(
+pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     source: &mut S,
     flash: &mut Flash<'static, Blocking>,
     table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],

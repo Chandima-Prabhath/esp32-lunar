@@ -78,7 +78,7 @@ pub trait ImageSource {
     type Error;
     /// Return zero only at EOF. Implementations must not return more bytes
     /// than the supplied output buffer can hold.
-    fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error>;
+    async fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error>;
 }
 
 pub trait Sha256Engine {
@@ -118,7 +118,7 @@ pub enum TransactionError<SourceError, FlashError> {
 /// Authenticate, preflight, stream, hash, read back, validate and only then
 /// activate the requested inactive A/B slot. Memory usage is fixed at two 1 KiB
 /// buffers regardless of firmware image size.
-pub fn install<S, F, A, H, V>(
+pub async fn install<S, F, A, H, V>(
     source: &mut S,
     flash: &mut F,
     authenticator: &A,
@@ -218,7 +218,7 @@ where
         // Network readers are permitted to return any positive short read.
         // Fill the bounded staging window before programming flash.
         while count < wanted {
-            let read = source.read(&mut write_buffer[count..wanted])
+            let read = source.read(&mut write_buffer[count..wanted]).await
                 .map_err(TransactionError::Source)?;
             if read == 0 {
                 return Err(reject(InstallError::SourceEndedEarly));
@@ -240,7 +240,7 @@ where
     }
 
     let mut extra = [0u8; 1];
-    if source.read(&mut extra).map_err(TransactionError::Source)? != 0 {
+    if source.read(&mut extra).await.map_err(TransactionError::Source)? != 0 {
         return Err(reject(InstallError::SourceHasTrailingData));
     }
     if hashes.finish(source_hash) != image_digest {
@@ -272,11 +272,28 @@ mod tests {
     use super::*;
     extern crate std;
     use std::vec::Vec;
+    use core::future::Future;
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Wake, Waker};
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        struct NoopWake;
+        impl Wake for NoopWake { fn wake(self: Arc<Self>) {} }
+        let waker = Waker::from(Arc::new(NoopWake));
+        let mut context = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(value) => return value,
+                Poll::Pending => std::thread::yield_now(),
+            }
+        }
+    }
 
     struct Source { bytes: Vec<u8>, offset: usize }
     impl ImageSource for Source {
         type Error = ();
-        fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        async fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error> {
             // Simulate an HTTP reader that frequently returns short chunks.
             let count = core::cmp::min(17, core::cmp::min(
                 output.len(), self.bytes.len().saturating_sub(self.offset)
@@ -418,8 +435,8 @@ mod tests {
         let mut source = Source { bytes: bytes.clone(), offset: 0 };
         let mut flash = Flash::new(4096);
         let mut validator = Validator(true);
-        let result = install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
-            identity(), &metadata, OtaSlot::B, 4096);
+        let result = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096));
         assert_eq!(result, Ok(()));
         assert!(flash.erased && flash.activated && flash.writes_aligned);
         assert_eq!(flash.active, OtaSlot::B);
@@ -475,16 +492,16 @@ mod tests {
         let mut source = Source { bytes: bytes.clone(), offset: 0 };
         let mut flash = Flash::new(4096);
         let mut validator = Validator(true);
-        let active = install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
-            identity(), &metadata, OtaSlot::A, 4096);
+        let active = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::A, 4096));
         assert_eq!(active, Err(TransactionError::Preflight(InstallError::ActiveSlotTarget)));
         assert!(!flash.erased);
 
         let mut too_large = metadata;
         too_large.descriptor.image_size[1] = 4097;
         let mut source = Source { bytes, offset: 0 };
-        let oversized = install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
-            identity(), &too_large, OtaSlot::B, 4096);
+        let oversized = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &too_large, OtaSlot::B, 4096));
         assert_eq!(oversized, Err(TransactionError::Preflight(InstallError::ImageTooLarge)));
         assert!(!flash.erased);
     }

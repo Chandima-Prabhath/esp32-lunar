@@ -133,3 +133,19 @@ mod tests {
         assert_eq!(publish_authenticated_time(1), Err(TimeUpdateError::Implausible));
     }
 }
+
+
+/// DER-encoded GTS Root R4 trust anchor used for the current workers.dev chain.
+/// SHA-256: 349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d.
+pub const WORKERS_DEV_ROOT_DER: &[u8] = include_bytes!("../../certs/gts-root-r4.der");
+
+pub type WorkersDevVerifier =
+    embedded_tls::webpki::CertVerifier<'static, Aes128GcmSha256, TrustedClock, 2048>;
+
+/// Construct a strict WebPKI verifier. The caller must set the exact Worker hostname
+/// in TlsConfig and must authenticate time before opening this TLS connection.
+pub fn workers_dev_verifier() -> WorkersDevVerifier {
+    embedded_tls::webpki::CertVerifier::new(
+        embedded_tls::Certificate::X509(WORKERS_DEV_ROOT_DER),
+    )
+}
