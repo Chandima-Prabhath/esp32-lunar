@@ -536,9 +536,13 @@ impl ConfigStore for FlashConfigStore<'_> {
                 Ok(Some(config))
             }
             Err(_) => {
+                // Once a committed map exists, an invalid read must not silently
+                // resurrect the pre-migration journal: it may contain stale user
+                // preferences. Distinguish corruption/I/O failure from an erased
+                // map (Ok(None)) and fail closed.
                 self.settings_map_faulted = true;
-                println!("Settings map is invalid; using legacy settings read-only.");
-                Ok(self.read_legacy_backup()?)
+                println!("Settings map is invalid or unreadable; refusing stale legacy fallback.");
+                Err(())
             }
         }
     }

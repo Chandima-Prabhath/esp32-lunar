@@ -291,7 +291,7 @@ fn encode_lamp(generation: u32, config: &DeviceConfig) -> [u8; LAMP_RECORD_LEN] 
 }
 
 fn decode_lamp(record: &[u8; LAMP_RECORD_LEN]) -> Option<(u32, bool, u8, u8)> {
-    if record[0] != SCHEMA_VERSION || record[9] > 1 || record[10] > 100 || record[11] > 3 {
+    if record[0] != SCHEMA_VERSION || record[9] > 1 || record[10] > 100 || record[11] > 2 {
         return None;
     }
     let generation = u32::from_le_bytes(record[1..5].try_into().ok()?);
@@ -337,7 +337,7 @@ fn decode_wifi(record: &[u8; WIFI_RECORD_LEN], config: &mut DeviceConfig) -> Res
 }
 
 fn validate_config(config: &DeviceConfig) -> Result<(), ()> {
-    if config.brightness > 100 || config.scene > 3 { return Err(()); }
+    if config.brightness > 100 || config.scene > 2 { return Err(()); }
     if config.ssid_len == 0 && config.password_len == 0 {
         if config.ssid.iter().any(|byte| *byte != 0)
             || config.password.iter().any(|byte| *byte != 0)
@@ -573,6 +573,53 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unsupported_scene_values() {
+        let mut config = sample_config();
+        config.scene = 3;
+        let flash = FakeFlash::erased();
+        let mut map = SettingsMap::new(flash).unwrap();
+        assert!(matches!(
+            block_on(map.save(&config)),
+            Err(StorageError::InvalidRecord)
+        ));
+    }
+
+    #[test]
+    fn credential_update_power_cuts_keep_a_complete_old_or_new_credential_pair() {
+        let baseline = FakeFlash::erased();
+        {
+            let mut map = SettingsMap::new(baseline.clone()).unwrap();
+            block_on(map.migrate_legacy(&sample_config())).unwrap();
+        }
+        let mut next = sample_config();
+        next.set_wifi(b"Replacement-Network", b"replacement-password").unwrap();
+        let operation_count = {
+            let flash = FakeFlash::from_state(baseline.snapshot());
+            let mut map = SettingsMap::new(flash.clone()).unwrap();
+            block_on(map.save(&next)).unwrap();
+            flash.mutation_count()
+        };
+        for cut in 0..operation_count {
+            let flash = FakeFlash::from_state(baseline.snapshot());
+            flash.set_fail_at(Some(cut));
+            let mut map = SettingsMap::new(flash.clone()).unwrap();
+            let _ = block_on(map.save(&next));
+            drop(map);
+            flash.set_fail_at(None);
+            let mut rebooted = SettingsMap::new(flash).unwrap();
+            let loaded = block_on(rebooted.load()).unwrap().unwrap();
+            let old = sample_config();
+            let mut new = old;
+            new.set_wifi(b"Replacement-Network", b"replacement-password").unwrap();
+            assert!(
+                (loaded.ssid == old.ssid && loaded.password == old.password)
+                    || (loaded.ssid == new.ssid && loaded.password == new.password),
+                "partial credential pair became visible after cut {cut}"
+            );
+        }
+    }
+
+    #[test]
     fn repeated_lamp_updates_distribute_erases_across_all_map_pages() {
         let flash = FakeFlash::erased();
         let mut map = SettingsMap::new(flash.clone()).unwrap();
@@ -581,7 +628,7 @@ mod tests {
         for i in 0..3000u16 {
             let mut next = initial;
             next.brightness = (i % 101) as u8;
-            next.scene = (i % 4) as u8;
+            next.scene = (i % 3) as u8;
             block_on(map.save(&next)).unwrap();
         }
         let counts = flash.erase_counts();
