@@ -422,6 +422,24 @@ jobs:
             --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
           grep -F "No valid saved configuration" "$log"
 
+      - name: Exercise factory-booted ESP32 OTA flash adapter
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-platform-factory-test \
+            --target-dir target/ota-platform-factory-test
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/ota-platform-factory-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/ota-platform-factory-test-merged.bin
+          log="target/ota-platform-factory-test.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/ota-platform-factory-test-merged.bin \
+            --timeout 30s --exit-on "OTA_PLATFORM_FACTORY_TEST: PASS" 2>&1 | tee "$log"
+          grep -F "OTA_PLATFORM_FACTORY_TEST: PASS" "$log"
+
       - name: Exercise wear-levelled settings adapter in ESP32 emulator
         working-directory: firmware/rust
         shell: bash

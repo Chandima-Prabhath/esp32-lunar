@@ -227,6 +227,36 @@ async fn main(spawner: Spawner) -> ! {
     store.validate_partition_layout()
         .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
 
+    // Exercise the real ESP-IDF OTA adapter against a factory-booted flash.
+    // This covers the exact platform path that portable transaction tests cannot.
+    #[cfg(feature = "ota-platform-factory-test")]
+    {
+        use lunar_core::ota::{OtaFlash, OtaSlot};
+        let mut adapter = platform::ota::FlashOtaAdapter::new(
+            flash,
+            storage::ota_partition_table_buffer(),
+        ).unwrap_or_else(|error| panic!("Factory OTA adapter initialization failed: {error:?}"));
+        if adapter.booted_slot() != None {
+            panic!("Factory OTA test did not detect the factory app as the running partition");
+        }
+        if adapter.target_slot() != OtaSlot::A || adapter.slot_capacity() != 0x120000 {
+            panic!("Factory OTA adapter selected an unexpected target partition");
+        }
+        adapter.erase(OtaSlot::A, 4096)
+            .unwrap_or_else(|error| panic!("Factory OTA test erase failed: {error:?}"));
+        let pattern = [0xA5u8; 16];
+        adapter.write(OtaSlot::A, 0, &pattern)
+            .unwrap_or_else(|error| panic!("Factory OTA test write failed: {error:?}"));
+        let mut readback = [0u8; 16];
+        adapter.read(OtaSlot::A, 0, &mut readback)
+            .unwrap_or_else(|error| panic!("Factory OTA test read failed: {error:?}"));
+        if readback != pattern {
+            panic!("Factory OTA test flash readback mismatch");
+        }
+        println!("OTA_PLATFORM_FACTORY_TEST: PASS (factory detected, ota_0 selected, erase/write/read verified)");
+        loop { core::future::pending::<()>().await; }
+    }
+
     #[cfg(feature = "ota-rollback-test-factory")]
     {
         let confirmed = store.confirm_pending_ota()
