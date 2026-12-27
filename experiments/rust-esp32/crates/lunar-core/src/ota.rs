@@ -490,3 +490,299 @@ mod tests {
         assert!(!flash.erased);
     }
 }
+
+
+/// Strict, allocation-free HTTP/1.x response framing for OTA downloads.
+///
+/// The OTA transport intentionally accepts only identity-encoded bodies with
+/// an explicit Content-Length. Chunked and compressed responses are rejected
+/// rather than introducing another streaming decoder into the flash path.
+pub mod http {
+    pub const MAX_HEADER_BYTES: usize = 2048;
+    pub const MAX_LOCATION_BYTES: usize = 768;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ParseError {
+        Incomplete,
+        HeaderTooLarge,
+        InvalidStatusLine,
+        InvalidHeader,
+        ConflictingContentLength,
+        InvalidContentLength,
+        UnsupportedTransferEncoding,
+        UnsupportedContentEncoding,
+        DuplicateLocation,
+        LocationTooLong,
+        InvalidLocation,
+        UnsupportedRedirect,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct ResponseHead {
+        pub status: u16,
+        pub content_length: Option<u32>,
+        location: [u8; MAX_LOCATION_BYTES],
+        location_len: usize,
+    }
+
+    impl ResponseHead {
+        pub fn location(&self) -> Option<&[u8]> {
+            (self.location_len != 0).then_some(&self.location[..self.location_len])
+        }
+    }
+
+    /// Parse one complete response header block and return its consumed length.
+    ///
+    /// Incomplete means the caller should append more bytes to its bounded
+    /// header buffer. Bytes after CRLF-CRLF belong to the response body.
+    pub fn parse_response_head(input: &[u8]) -> Result<(ResponseHead, usize), ParseError> {
+        let bounded = input.len().min(MAX_HEADER_BYTES);
+        let terminator = input[..bounded]
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .ok_or(if input.len() >= MAX_HEADER_BYTES {
+                ParseError::HeaderTooLarge
+            } else {
+                ParseError::Incomplete
+            })?;
+        let consumed = terminator + 4;
+        let header = &input[..terminator];
+
+        let status_end = header
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .unwrap_or(header.len());
+        let status_line = &header[..status_end];
+        if !(status_line.starts_with(b"HTTP/1.1 ") || status_line.starts_with(b"HTTP/1.0 "))
+            || status_line.len() < 12
+            || !status_line[9..12].iter().all(u8::is_ascii_digit)
+            || (status_line.len() > 12 && status_line[12] != b' ')
+        {
+            return Err(ParseError::InvalidStatusLine);
+        }
+        let status = ((status_line[9] - b'0') as u16) * 100
+            + ((status_line[10] - b'0') as u16) * 10
+            + (status_line[11] - b'0') as u16;
+
+        let mut result = ResponseHead {
+            status,
+            content_length: None,
+            location: [0; MAX_LOCATION_BYTES],
+            location_len: 0,
+        };
+
+        let mut cursor = if status_end == header.len() {
+            header.len()
+        } else {
+            status_end + 2
+        };
+        while cursor < header.len() {
+            let relative_end = header[cursor..]
+                .windows(2)
+                .position(|window| window == b"\r\n")
+                .ok_or(ParseError::InvalidHeader)?;
+            let line = &header[cursor..cursor + relative_end];
+            cursor += relative_end + 2;
+            if line.is_empty() {
+                break;
+            }
+
+            let colon = line.iter().position(|byte| *byte == b':')
+                .ok_or(ParseError::InvalidHeader)?;
+            let name = &line[..colon];
+            if name.is_empty()
+                || !name.iter().all(|byte| {
+                    byte.is_ascii_alphanumeric() || *byte == b'-'
+                })
+            {
+                return Err(ParseError::InvalidHeader);
+            }
+            let mut value = &line[colon + 1..];
+            while value.first().is_some_and(|byte| *byte == b' ' || *byte == b'\t') {
+                value = &value[1..];
+            }
+            while value.last().is_some_and(|byte| *byte == b' ' || *byte == b'\t') {
+                value = &value[..value.len() - 1];
+            }
+            if value.iter().any(|byte| *byte < 0x20 && *byte != b'\t' || *byte == 0x7f) {
+                return Err(ParseError::InvalidHeader);
+            }
+
+            if name.eq_ignore_ascii_case(b"content-length") {
+                let length = parse_decimal(value)?;
+                if let Some(previous) = result.content_length {
+                    if previous != length {
+                        return Err(ParseError::ConflictingContentLength);
+                    }
+                } else {
+                    result.content_length = Some(length);
+                }
+            } else if name.eq_ignore_ascii_case(b"transfer-encoding") {
+                return Err(ParseError::UnsupportedTransferEncoding);
+            } else if name.eq_ignore_ascii_case(b"content-encoding") {
+                if !value.eq_ignore_ascii_case(b"identity") {
+                    return Err(ParseError::UnsupportedContentEncoding);
+                }
+            } else if name.eq_ignore_ascii_case(b"location") {
+                if result.location_len != 0 {
+                    return Err(ParseError::DuplicateLocation);
+                }
+                if value.len() > MAX_LOCATION_BYTES {
+                    return Err(ParseError::LocationTooLong);
+                }
+                if value.is_empty() || !value.iter().all(|byte| (0x21..=0x7e).contains(byte)) {
+                    return Err(ParseError::InvalidLocation);
+                }
+                result.location[..value.len()].copy_from_slice(value);
+                result.location_len = value.len();
+            }
+        }
+
+        Ok((result, consumed))
+    }
+
+    fn parse_decimal(value: &[u8]) -> Result<u32, ParseError> {
+        if value.is_empty() {
+            return Err(ParseError::InvalidContentLength);
+        }
+        let mut result = 0u32;
+        for byte in value {
+            if !byte.is_ascii_digit() {
+                return Err(ParseError::InvalidContentLength);
+            }
+            result = result
+                .checked_mul(10)
+                .and_then(|number| number.checked_add((byte - b'0') as u32))
+                .ok_or(ParseError::InvalidContentLength)?;
+        }
+        Ok(result)
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum RedirectHost {
+        Github,
+        GithubReleaseAssets,
+        GithubObjects,
+    }
+
+    /// Accept only HTTPS redirects to the GitHub release delivery hosts.
+    ///
+    /// The caller must use the returned host to select a matching TLS
+    /// hostname/trust policy and must preserve the original URL verbatim.
+    pub fn validate_https_redirect(location: &[u8]) -> Result<RedirectHost, ParseError> {
+        if !location.starts_with(b"https://")
+            || location.iter().any(|byte| !(0x21..=0x7e).contains(byte))
+            || location.contains(&b'#')
+            || location.contains(&b'@')
+        {
+            return Err(ParseError::InvalidLocation);
+        }
+
+        let authority_and_path = &location[8..];
+        let authority_end = authority_and_path
+            .iter()
+            .position(|byte| *byte == b'/' || *byte == b'?')
+            .unwrap_or(authority_and_path.len());
+        let authority = &authority_and_path[..authority_end];
+        if authority.is_empty() || authority.contains(&b':') {
+            return Err(ParseError::InvalidLocation);
+        }
+
+        if authority.eq_ignore_ascii_case(b"github.com") {
+            Ok(RedirectHost::Github)
+        } else if authority.eq_ignore_ascii_case(b"release-assets.githubusercontent.com") {
+            Ok(RedirectHost::GithubReleaseAssets)
+        } else if authority.eq_ignore_ascii_case(b"objects.githubusercontent.com") {
+            Ok(RedirectHost::GithubObjects)
+        } else {
+            Err(ParseError::UnsupportedRedirect)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parses_content_length_and_preserves_body_boundary() {
+            let response = b"HTTP/1.1 200 OK\r\nContent-Length: 268\r\nCache-Control: no-store\r\n\r\nBODY";
+            let (head, consumed) = parse_response_head(response).unwrap();
+            assert_eq!(head.status, 200);
+            assert_eq!(head.content_length, Some(268));
+            assert_eq!(&response[consumed..], b"BODY");
+            assert_eq!(head.location(), None);
+        }
+
+        #[test]
+        fn parses_case_insensitive_headers_and_matching_duplicate_lengths() {
+            let response = b"HTTP/1.1 200 OK\r\ncontent-length: 12\r\nContent-Length: 12\r\n\r\n";
+            let (head, _) = parse_response_head(response).unwrap();
+            assert_eq!(head.content_length, Some(12));
+        }
+
+        #[test]
+        fn rejects_conflicting_or_invalid_lengths() {
+            assert_eq!(
+                parse_response_head(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n"),
+                Err(ParseError::ConflictingContentLength)
+            );
+            assert_eq!(
+                parse_response_head(b"HTTP/1.1 200 OK\r\nContent-Length: 1x\r\n\r\n"),
+                Err(ParseError::InvalidContentLength)
+            );
+        }
+
+        #[test]
+        fn rejects_chunked_and_compressed_responses() {
+            assert_eq!(
+                parse_response_head(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"),
+                Err(ParseError::UnsupportedTransferEncoding)
+            );
+            assert_eq!(
+                parse_response_head(b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n"),
+                Err(ParseError::UnsupportedContentEncoding)
+            );
+        }
+
+        #[test]
+        fn reports_incomplete_and_oversized_headers() {
+            assert_eq!(parse_response_head(b"HTTP/1.1 200 OK\r\n"), Err(ParseError::Incomplete));
+            let oversized = [b'A'; MAX_HEADER_BYTES];
+            assert_eq!(parse_response_head(&oversized), Err(ParseError::HeaderTooLarge));
+        }
+
+        #[test]
+        fn parses_redirect_location() {
+            let (head, _) = parse_response_head(
+                b"HTTP/1.1 302 Found\r\nLocation: https://release-assets.githubusercontent.com/file?token=abc\r\nContent-Length: 0\r\n\r\n"
+            ).unwrap();
+            assert_eq!(
+                validate_https_redirect(head.location().unwrap()),
+                Ok(RedirectHost::GithubReleaseAssets)
+            );
+        }
+
+        #[test]
+        fn rejects_downgrade_credentials_ports_and_untrusted_redirect_hosts() {
+            for location in [
+                &b"http://github.com/file"[..],
+                &b"https://user@github.com/file"[..],
+                &b"https://github.com:443/file"[..],
+                &b"https://attacker.example/file"[..],
+                &b"https://github.com/file#fragment"[..],
+            ] {
+                assert!(validate_https_redirect(location).is_err(), "{location:?}");
+            }
+        }
+
+        #[test]
+        fn rejects_duplicate_location_headers() {
+            assert_eq!(
+                parse_response_head(
+                    b"HTTP/1.1 302 Found\r\nLocation: https://github.com/a\r\nLocation: https://github.com/b\r\n\r\n"
+                ),
+                Err(ParseError::DuplicateLocation)
+            );
+        }
+    }
+}
