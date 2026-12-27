@@ -73,6 +73,37 @@ jobs:
           print("Host and firmware release public keys match.")
           PY
 
+      - name: Verify canonical board profile and legacy release mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, tomllib
+          from pathlib import Path
+          profile = tomllib.loads(Path("firmware/rust/boards/profiles/esp32-prototype.toml").read_text())
+          mirror = json.loads(Path("firmware/rust/boards/profiles/esp32-prototype.json").read_text())
+          mapping = {
+              "product_id": "product_id",
+              "board_id": "board_id",
+              "hardware_revision_min": "hardware_revision_min",
+              "hardware_revision_max": "hardware_revision_max",
+              "mcu_family_id": "mcu_family_id",
+              "mcu_variant_id": "mcu_variant_id",
+              "mcu_revision_min": "mcu_revision_min",
+              "mcu_revision_max": "mcu_revision_max",
+              "flash_bytes": "flash_capacity_bytes",
+              "app_partition_bytes": "slot_size_bytes",
+              "flash_layout_id": "flash_layout_id",
+              "bootloader_abi": "bootloader_abi",
+              "release_channel": "release_channel",
+              "chip_id": "chip_id",
+          }
+          for canonical, mirrored in mapping.items():
+              if profile[canonical] != mirror[mirrored]:
+                  raise SystemExit("Board profile mirror mismatch: " + canonical + " != " + mirrored)
+          print("Legacy JSON release profile matches canonical TOML profile.")
+          PY
+
       - name: Verify operator flashing workflow reference
         shell: bash
         run: |

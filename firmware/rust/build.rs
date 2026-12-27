@@ -40,8 +40,7 @@ fn validate_partition_table(profile: &str, profile_path: &Path) {
     let expected_slots = number(profile, "ota_app_slots") as usize;
     let config_name = required(profile, "config_partition");
     let table_path = PathBuf::from(required(profile, "partition_table"));
-    let root = profile_path.parent().and_then(Path::parent).expect("profile directory layout is invalid");
-    let table_path = root.join(table_path);
+    let table_path = PathBuf::from(required(profile, "partition_table"));
     println!("cargo:rerun-if-changed={}", table_path.display());
     let csv = fs::read_to_string(&table_path)
         .unwrap_or_else(|error| panic!("Cannot read board partition table {}: {error}", table_path.display()));
