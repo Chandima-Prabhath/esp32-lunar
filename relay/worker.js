@@ -90,7 +90,7 @@ export default {
     const timeMatch = path.match(/^\/time\/v1\/([0-9a-f]{64})$/);
     if (timeMatch) return signedTimeResponse(timeMatch[1], env);
 
-    const match = path.match(/^\/rust-v2\/(latest|v\\d+)\/(metadata\\.bin|app-[ab]\\.bin)$/);
+    const match = path.match(/^\/rust-v2\/(latest|v\d+)\/(metadata\.bin|app-[ab]\.bin)$/);
     if (!match) return new Response("not found", { status: 404 });
 
     const [, tag, file] = match;
