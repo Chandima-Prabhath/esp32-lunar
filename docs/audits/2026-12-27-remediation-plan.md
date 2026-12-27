@@ -2,7 +2,7 @@
 
 Date: 2026-12-27
 Branch: experimental
-Status: architecture and qualification plan; implementation not yet started
+Status: Phase 1 implementation underway on experimental
 
 ## 1. Engineering objective
 
@@ -34,13 +34,13 @@ Exit: clean baseline, evidence retained, no hidden deployment or provisioning pa
 
 ### Phase 1 — One canonical hardware and flash contract
 
-1. Replace independent profile and partition line scanners with a shared typed schema and real TOML/CSV parsers. Build tooling, firmware and release tooling consume the same validated model.
+1. Implemented in the current Phase 1 batch: shared `lunar-board-config` typed model with real TOML/CSV parsing. Build tooling and release tooling consume the same model; validation covers duplicate labels, unsupported type/subtype, alignment, overflow, overlaps, profile/storage geometry and OTA slot count/size.
 2. Create an immutable runtime identity object populated from actual silicon package/variant/revision and flash JEDEC ID/capacity. esp-hal exposes a JEDEC-derived chip ID and capacity, but its reported page/sector/block geometry is fixed API metadata rather than a fresh geometry probe. Bind the exact flash part/endurance rating to the manufacturing BOM and board revision; do not infer a part number or endurance from capacity alone. Never substitute profile minima for detected values.
 3. Treat physical board revision as manufacturing identity, not a compile-time constant. Define how it is provisioned and authenticated. If required identity cannot be established, reject OTA.
-4. Parse the actual on-device partition table at startup. Validate types, subtypes, labels, offsets, sizes, alignment, overlap, flash bounds, active app slot and reserved storage ranges before any persistent write or OTA erase.
+4. Implemented in the current Phase 1 batch: startup and every configuration/OTA journal operation validate the actual on-device partition table against generated profile expectations before fixed-offset access. The OTA adapter validates before exposing a target slot. Runtime checks cover JEDEC capacity, labels, raw type/subtype, offsets, lengths, alignment, overlap and flash bounds.
 5. Generate or validate build, flashing, runtime and release partition descriptions from the same canonical model. Eliminate duplicated offsets and image-size ceilings.
 
-Exit: host tests for profiles and invalid layouts; runtime tests for mismatched, overlapping and truncated tables; no write-capable adapter before validation; unknown hardware fails closed for OTA.
+Exit: shared-parser host tests and runtime partition guard are implemented; emulator fault tests for mismatched, overlapping and truncated on-device tables remain to be added. Physical board revision is not yet sourced from manufacturing identity and must remain an OTA blocker until that source is implemented.
 
 ### Phase 2 — Persistence redesign and flash-life budget
 

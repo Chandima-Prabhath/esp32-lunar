@@ -39,7 +39,7 @@ const TARGET_LABEL: &str = "ESP32-S3";
 esp_bootloader_esp_idf::esp_app_desc!();
 
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
-static CONFIG_STORE: StaticCell<storage::FlashConfigStore> = StaticCell::new();
+static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
 
 #[inline(always)]
 fn idle_until_interrupt() {
@@ -169,7 +169,10 @@ async fn main(spawner: Spawner) -> ! {
         Flash::new(peripherals.FLASH, FlashConfig::default())
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
     )));
-    let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash));
+    let partition_table_buffer = storage::partition_table_buffer();
+    let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash, partition_table_buffer));
+    store.validate_partition_layout()
+        .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
 
     // Never allow a firmware built for another package, silicon revision or
     // flash density to proceed into network setup or OTA.

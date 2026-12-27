@@ -25,7 +25,7 @@ pub type SharedFlash = Mutex<CriticalSectionRawMutex, RefCell<Flash<'static, Blo
 
 /// Start of the dedicated lunar_cfg data partition in the selected board map.
 pub const CONFIG_OFFSET: u32 = crate::platform::board::CONFIG_PARTITION_OFFSET;
-const CONFIG_PARTITION_SIZE: u32 = 0x1_0000;
+const CONFIG_PARTITION_SIZE: u32 = crate::platform::board::CONFIG_PARTITION_SIZE;
 const CONFIG_SLOT_SIZE: u32 = CONFIG_JOURNAL_SLOT_SIZE as u32;
 const CONFIG_SLOT_A: u32 = CONFIG_OFFSET;
 const CONFIG_SLOT_B: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE;
@@ -43,6 +43,78 @@ const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
 
 static PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
 
+/// Claim the one shared partition-table scratch buffer during startup.
+pub fn partition_table_buffer() -> &'static mut [u8; PARTITION_TABLE_MAX_LEN] {
+    PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN])
+}
+
+/// Validate the actual partition table against the generated canonical profile
+/// before any fixed-offset settings or OTA journal access.
+pub(crate) fn validate_runtime_partition_layout(
+    flash: &mut Flash<'static, Blocking>,
+    buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
+) -> Result<(), ()> {
+    if flash.capacity() != crate::platform::board::FLASH_BYTES as usize {
+        return Err(());
+    }
+    let table = read_partition_table(flash, buffer).map_err(|_| ())?;
+    if table.is_empty() || table.len() != crate::platform::board::EXPECTED_PARTITIONS.len() {
+        return Err(());
+    }
+
+    for (index, entry) in table.iter().enumerate() {
+        let raw_label = entry.label();
+        let label_len = raw_label.iter().position(|byte| *byte == 0).unwrap_or(raw_label.len());
+        let label = &raw_label[..label_len];
+        let expected = crate::platform::board::EXPECTED_PARTITIONS.iter()
+            .find(|partition| partition.label.as_bytes() == label)
+            .ok_or(())?;
+        if entry.raw_type() != expected.raw_type
+            || entry.raw_subtype() != expected.raw_subtype
+            || entry.offset() != expected.offset
+            || entry.len() != expected.size
+            || entry.is_empty()
+        {
+            return Err(());
+        }
+
+        let end = entry.offset().checked_add(entry.len()).ok_or(())?;
+        if end as usize > flash.capacity()
+            || entry.offset() % 0x1000 != 0
+            || entry.len() % 0x1000 != 0
+        {
+            return Err(());
+        }
+        if entry.raw_type() == 0
+            && (entry.offset() % 0x10000 != 0 || entry.len() % 0x10000 != 0)
+        {
+            return Err(());
+        }
+        for previous in table.iter().take(index) {
+            let previous_end = previous.offset().checked_add(previous.len()).ok_or(())?;
+            if entry.offset() < previous_end && previous.offset() < end {
+                return Err(());
+            }
+        }
+    }
+
+    for expected in crate::platform::board::EXPECTED_PARTITIONS {
+        let mut matches = 0usize;
+        for entry in table.iter() {
+            let raw_label = entry.label();
+            let label_len = raw_label.iter().position(|byte| *byte == 0).unwrap_or(raw_label.len());
+            if &raw_label[..label_len] == expected.label.as_bytes() {
+                matches += 1;
+            }
+        }
+        if matches != 1 {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
+
 const _: () = assert!(CONFIG_OFFSET % CONFIG_SLOT_SIZE == 0);
 const _: () = assert!(CONFIG_SLOT_SIZE * 4 <= CONFIG_PARTITION_SIZE);
 const _: () = assert!(OTA_STATE_RECORD_SIZE % 4 == 0);
@@ -50,17 +122,31 @@ const _: () = assert!(OTA_STATE_RECORD_SIZE + 4 <= OTA_STATE_SLOT_SIZE as usize)
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE % 4 == 0);
 const _: () = assert!(CONFIG_JOURNAL_PAYLOAD_SIZE + 4 <= CONFIG_SLOT_SIZE as usize);
 
-pub struct FlashConfigStore {
+pub struct FlashConfigStore<'a> {
     flash: &'static SharedFlash,
+    table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
 }
 
 struct FlashConfigStoreInner<'a> {
     flash: &'a mut Flash<'static, Blocking>,
 }
 
-impl FlashConfigStore {
-    pub fn new(flash: &'static SharedFlash) -> Self {
-        Self { flash }
+impl FlashConfigStore<'_> {
+    pub fn new(
+        flash: &'static SharedFlash,
+        table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
+    ) -> Self {
+        Self { flash, table_buffer }
+    }
+
+    /// Validate physical partition ownership before fixed-offset flash access.
+    pub fn validate_partition_layout(&mut self) -> Result<(), ()> {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
+            let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)
+        })
     }
 
     /// JEDEC-decoded physical flash capacity in bytes.
@@ -71,8 +157,11 @@ impl FlashConfigStore {
     /// Load the persistent firmware/security floor. An erased journal starts
     /// at version zero; a partially written slot is ignored.
     pub fn load_ota_version_state(&mut self) -> Result<OtaVersionState, ()> {
-        self.flash.lock(|flash| {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)?;
             FlashConfigStoreInner { flash: &mut *flash }.load_ota_state()
         })
     }
@@ -83,8 +172,11 @@ impl FlashConfigStore {
         manifest: &UpdateManifest,
         target: OtaSlot,
     ) -> Result<(), ()> {
-        self.flash.lock(|flash| {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)?;
             let mut inner = FlashConfigStoreInner { flash: &mut *flash };
             let mut state = inner.load_ota_state()?;
             state.stage(manifest, target).map_err(|_| ())?;
@@ -96,10 +188,12 @@ impl FlashConfigStore {
     /// currently booted slot. Commit the version floor after bootloader
     /// confirmation; a reset between those writes is reconciled next boot.
     pub fn confirm_pending_ota(&mut self) -> Result<bool, ()> {
-        self.flash.lock(|flash| {
+        let shared_flash = self.flash;
+        let table_bytes = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
-            let table_bytes = PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN]);
+            validate_runtime_partition_layout(flash, table_bytes)?;
             let (booted_slot, ota_partition) = {
                 let table = read_partition_table(flash, table_bytes).map_err(|_| ())?;
                 let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
@@ -319,17 +413,23 @@ impl ConfigStore for FlashConfigStoreInner<'_> {
     }
 }
 
-impl ConfigStore for FlashConfigStore {
+impl ConfigStore for FlashConfigStore<'_> {
     fn load(&mut self) -> Result<Option<DeviceConfig>, ()> {
-        self.flash.lock(|flash| {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)?;
             FlashConfigStoreInner { flash: &mut *flash }.load()
         })
     }
 
     fn save(&mut self, config: &DeviceConfig) -> Result<(), ()> {
-        self.flash.lock(|flash| {
+        let shared_flash = self.flash;
+        let buffer = &mut *self.table_buffer;
+        shared_flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
+            validate_runtime_partition_layout(&mut *flash, buffer)?;
             FlashConfigStoreInner { flash: &mut *flash }.save(config)
         })
     }

@@ -1,6 +1,7 @@
 use std::{env, fs, path::Path, process};
 
 use ed25519_dalek::{Signer, SigningKey};
+use lunar_board_config::BoardProfile;
 use lunar_core::{
     crypto::{RELEASE_PUBLIC_KEY, Sha256State, sha256},
     ota::{Sha256Engine, esp_image::{ImageReader, validate as validate_esp_image}},
@@ -59,9 +60,16 @@ fn run() -> Result<(), String> {
     };
     let output_dir = Path::new(&args[7]);
 
-    let profile = fs::read_to_string(profile_path)
+    let profile_source = fs::read_to_string(profile_path)
         .map_err(|error| format!("cannot read board profile: {error}"))?;
-    let profile_channel = profile_value(&profile, "release_channel")?;
+    let profile_toml: toml::Value = toml::from_str(&profile_source)
+        .map_err(|error| format!("invalid board profile TOML: {error}"))?;
+    let partition_path = profile_toml.get("partition_table").and_then(toml::Value::as_str)
+        .ok_or("board profile is missing partition_table")?;
+    let partition_source = fs::read_to_string(partition_path)
+        .map_err(|error| format!("cannot read board partition table: {error}"))?;
+    let profile = BoardProfile::parse(&profile_source, &partition_source)?;
+    let profile_channel = profile.string("release_channel")?;
     let expected_channel = match channel {
         UpdateChannel::Stable => "stable",
         UpdateChannel::Development => "development",
@@ -75,7 +83,7 @@ fn run() -> Result<(), String> {
     let image = fs::read(image_path)
         .map_err(|error| format!("cannot read firmware image: {error}"))?;
     let image_size = u32::try_from(image.len()).map_err(|_| "firmware image is too large")?;
-    let slot_capacity = profile_number(&profile, "app_partition_bytes")?;
+    let slot_capacity = profile.number("app_partition_bytes")?;
     if image_size < 152 || image_size > slot_capacity {
         return Err(format!(
             "firmware image size {image_size} is outside the profile slot capacity {slot_capacity}"
@@ -93,8 +101,8 @@ fn run() -> Result<(), String> {
         );
     }
 
-    let chip_id = profile_number(&profile, "chip_id")? as u16;
-    let silicon_revision = profile_number(&profile, "mcu_revision_min")? as u16;
+    let chip_id = profile.number("chip_id")? as u16;
+    let silicon_revision = profile.number("mcu_revision_min")? as u16;
     let mut image_reader = SliceReader { image: &image };
     validate_esp_image(
         &mut image_reader,
@@ -108,18 +116,18 @@ fn run() -> Result<(), String> {
         firmware_version,
         security_version,
         channel,
-        mcu_family: profile_number(&profile, "mcu_family_id")? as u8,
-        mcu_variant: profile_number(&profile, "mcu_variant_id")? as u16,
-        hardware_revision_min: profile_number(&profile, "hardware_revision_min")? as u16,
-        hardware_revision_max: profile_number(&profile, "hardware_revision_max")? as u16,
-        silicon_revision_min: profile_number(&profile, "mcu_revision_min")? as u16,
-        silicon_revision_max: profile_number(&profile, "mcu_revision_max")? as u16,
-        bootloader_abi: profile_number(&profile, "bootloader_abi")? as u16,
-        minimum_flash_bytes: profile_number(&profile, "flash_bytes")?,
+        mcu_family: profile.number("mcu_family_id")? as u8,
+        mcu_variant: profile.number("mcu_variant_id")? as u16,
+        hardware_revision_min: profile.number("hardware_revision_min")? as u16,
+        hardware_revision_max: profile.number("hardware_revision_max")? as u16,
+        silicon_revision_min: profile.number("mcu_revision_min")? as u16,
+        silicon_revision_max: profile.number("mcu_revision_max")? as u16,
+        bootloader_abi: profile.number("bootloader_abi")? as u16,
+        minimum_flash_bytes: profile.number("flash_bytes")?,
         image_size,
-        product_id: fixed_id(profile_value(&profile, "product_id")?)?,
-        board_id: fixed_id(profile_value(&profile, "board_id")?)?,
-        layout_id: fixed_id(profile_value(&profile, "flash_layout_id")?)?,
+        product_id: fixed_id(profile.string("product_id")?)?,
+        board_id: fixed_id(profile.string("board_id")?)?,
+        layout_id: fixed_id(profile.string("flash_layout_id")?)?,
         image_sha256: sha256(&image),
         key_id: UpdateManifest::key_id_for(&public_key),
     };
@@ -151,8 +159,8 @@ fn run() -> Result<(), String> {
     let commit = env::var("GITHUB_SHA").unwrap_or_else(|_| "local-build".into());
     let info = format!(
         "product={}\nboard={}\nfirmware_version={}\nsecurity_version={}\nchannel={}\nimage_size={}\nsource_commit={}\n",
-        profile_value(&profile, "product_id")?,
-        profile_value(&profile, "board_id")?,
+        profile.string("product_id")?,
+        profile.string("board_id")?,
         firmware_version,
         security_version,
         expected_channel,
@@ -169,22 +177,6 @@ fn run() -> Result<(), String> {
         firmware_version
     );
     Ok(())
-}
-
-fn profile_value<'a>(profile: &'a str, key: &str) -> Result<&'a str, String> {
-    for raw in profile.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if let Some((name, value)) = line.split_once('=') {
-            if name.trim() == key {
-                return Ok(value.trim().trim_matches('"'));
-            }
-        }
-    }
-    Err(format!("board profile is missing '{key}'"))
-}
-
-fn profile_number(profile: &str, key: &str) -> Result<u32, String> {
-    parse_u32(profile_value(profile, key)?, key)
 }
 
 fn parse_u32(value: &str, label: &str) -> Result<u32, String> {
@@ -273,14 +265,6 @@ mod tests {
         let parsed = SignedUpdateManifest::parse(&encoded).unwrap();
         assert!(parsed.verify(&public_key));
         assert!(!parsed.verify(&[0x43; 32]));
-    }
-
-    #[test]
-    fn profile_parser_handles_strings_and_hex_numbers() {
-        let profile = "id = \"esp32-prototype\"\nconfig_offset = 0x380000\nflash_bytes = 4194304\n";
-        assert_eq!(profile_value(profile, "id"), Ok("esp32-prototype"));
-        assert_eq!(profile_number(profile, "config_offset"), Ok(0x380000));
-        assert_eq!(profile_number(profile, "flash_bytes"), Ok(4 * 1024 * 1024));
     }
 
     #[test]

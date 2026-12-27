@@ -5,5 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+lunar-board-config = { path = "../../crates/lunar-board-config" }
+toml = "=0.8.23"
 lunar-core = { path = "../../crates/lunar-core" }
 ed25519-dalek = { version = "=2.1.1", default-features = false }

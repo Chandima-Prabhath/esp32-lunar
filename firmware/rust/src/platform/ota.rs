@@ -65,6 +65,7 @@ impl<'a> FlashOtaAdapter<'a> {
         let (booted_slot, subtype, capacity) = flash.lock(|flash| {
             let mut flash = flash.borrow_mut();
             let flash = &mut *flash;
+            crate::storage::validate_runtime_partition_layout(flash, table_buffer)?;
             let booted_slot = {
                 let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
                 let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
@@ -140,7 +141,7 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         slot: OtaSlot,
     ) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
-        FlashConfigStore::new(self.flash).stage_pending_ota(manifest, slot)
+        FlashConfigStore::new(self.flash, self.table_buffer).stage_pending_ota(manifest, slot)
     }
 
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
@@ -225,9 +226,10 @@ pub async fn check_and_install(
     use lunar_core::ota::{preflight, OtaTransaction};
     use lunar_core::ota::crypto::Ed25519ReleaseAuthenticator;
 
-    let mut state_store = FlashConfigStore::new(flash);
+    let mut state_store = FlashConfigStore::new(flash, table_buffer);
     let version_state = state_store.load_ota_version_state()
         .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+    drop(state_store);
     if version_state.pending().is_some() {
         return Err(super::ota_transport::OtaTransportError::PendingCandidate);
     }
