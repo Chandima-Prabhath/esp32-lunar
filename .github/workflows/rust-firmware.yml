@@ -435,6 +435,9 @@ jobs:
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
             target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-rollback-candidate.bin"
+          espflash save-image --chip esp32 \
+            target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            "$RUNNER_TEMP/ota-confirm-app.bin"
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
             target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-confirm-candidate.bin"
@@ -446,18 +449,22 @@ jobs:
           factory = (temp / "ota-rollback-factory.bin").read_bytes()
           rollback = (temp / "ota-rollback-candidate.bin").read_bytes()
           confirm = (temp / "ota-confirm-candidate.bin").read_bytes()
+          confirm_app = (temp / "ota-confirm-app.bin").read_bytes()
           if len(factory) <= 0x20000: raise SystemExit("Factory image is unexpectedly short")
           seq = struct.pack("<I", 1)
           crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
           if crc != 0x4743989A: raise SystemExit(f"Unexpected OTA sequence CRC: {crc:#x}")
           entry = seq + b"\xff" * 20 + struct.pack("<I", 0) + struct.pack("<I", crc)
-          def make_flash(candidate, output):
+          def make_flash(candidate, output, standalone_app=None):
               if len(candidate) <= ota0: raise SystemExit(f"{candidate.name} lacks ota_0")
               flash = bytearray(b"\\xff" * flash_size)
               flash[:len(factory)] = factory
-              app = candidate[ota0:]
+              merged_app = candidate[ota0:]
+              app = standalone_app if standalone_app is not None else merged_app
               if not app or app[:1] == b"\\xff" or ota0 + len(app) > flash_size:
                   raise SystemExit(f"{candidate.name} has invalid OTA app image")
+              if merged_app[:len(app)] != app:
+                  raise SystemExit(f"{candidate.name} does not contain standalone app bytes")
               flash[ota0:ota0 + len(app)] = app
               flash[otadata:otadata + len(entry)] = entry
               if output == "ota-confirm-flash.bin":
@@ -479,7 +486,7 @@ jobs:
                   flash[state_offset + 72:state_offset + 76] = struct.pack("<I", 0x4F544143)
               (temp / output).write_bytes(flash)
           make_flash(rollback, "ota-rollback-flash.bin")
-          make_flash(confirm, "ota-confirm-flash.bin")
+          make_flash(confirm, "ota-confirm-flash.bin", confirm_app)
           PY
 
       - name: Verify unconfirmed OTA candidate rolls back
