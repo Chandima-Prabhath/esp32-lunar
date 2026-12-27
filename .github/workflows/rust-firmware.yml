@@ -293,13 +293,13 @@ jobs:
           seq = struct.pack("<I", 1)
           crc = zlib.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF
           if crc != 0x4743989A: raise SystemExit(f"Unexpected OTA sequence CRC: {crc:#x}")
-          entry = seq + b"\\xff" * 20 + struct.pack("<I", 0) + struct.pack("<I", crc)
+          entry = seq + b"\xff" * 20 + struct.pack("<I", 0) + struct.pack("<I", crc)
           def make_flash(candidate, output):
               if len(candidate) <= ota0: raise SystemExit(f"{candidate.name} lacks ota_0")
-              flash = bytearray(b"\\xff" * flash_size)
+              flash = bytearray(b"\xff" * flash_size)
               flash[:len(factory)] = factory
               app = candidate[ota0:]
-              if not app or app[:1] == b"\\xff" or ota0 + len(app) > flash_size:
+              if not app or app[:1] == b"\xff" or ota0 + len(app) > flash_size:
                   raise SystemExit(f"{candidate.name} has invalid OTA app image")
               flash[ota0:ota0 + len(app)] = app
               flash[otadata:otadata + len(entry)] = entry
