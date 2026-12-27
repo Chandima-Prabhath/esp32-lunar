@@ -68,6 +68,7 @@ pub enum InstallError {
     ImageDigestMismatch,
     FlashReadbackDigestMismatch,
     InvalidEspImage,
+    TransactionNotStarted,
 }
 
 pub trait ReleaseAuthenticator {
@@ -117,13 +118,13 @@ pub enum TransactionError<SourceError, FlashError> {
 
 /// Authenticate and check every target constraint before requesting image
 /// bytes or touching flash.
-pub fn preflight<'a, A: ReleaseAuthenticator>(
+pub fn preflight<A: ReleaseAuthenticator>(
     authenticator: &A,
     identity: DeviceIdentity,
-    signed: &'a SignedUpdateManifest,
+    signed: &SignedUpdateManifest,
     target: OtaSlot,
     slot_capacity: u32,
-) -> Result<&'a UpdateManifest, InstallError> {
+) -> Result<PreparedUpdate, InstallError> {
     if identity.active_slot == Some(target) {
         return Err(InstallError::ActiveSlotTarget);
     }
@@ -170,11 +171,172 @@ pub fn preflight<'a, A: ReleaseAuthenticator>(
         return Err(InstallError::ImageTooLarge);
     }
 
-    Ok(manifest)
+    Ok(PreparedUpdate { manifest: *manifest, target, slot_capacity })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreparedUpdate {
+    manifest: UpdateManifest,
+    target: OtaSlot,
+    slot_capacity: u32,
+}
+
+impl PreparedUpdate {
+    pub const fn image_size(&self) -> u32 { self.manifest.image_size }
+    pub const fn target_slot(&self) -> OtaSlot { self.target }
+    pub const fn slot_capacity(&self) -> u32 { self.slot_capacity }
 }
 
 /// Stream exactly the signed image into the inactive slot. Memory consumption
 /// is fixed at two 1 KiB buffers, independent of firmware image size.
+/// A validated update may be prepared before opening the image connection.
+/// Constructing this transaction does not erase flash. Call `start` only
+/// after the image HTTP response has passed status and exact-length checks.
+pub struct OtaTransaction<'a, F, H, V>
+where
+    F: OtaFlash,
+    H: Sha256Engine,
+    V: InstalledImageValidator<F>,
+{
+    flash: &'a mut F,
+    hashes: &'a H,
+    validator: &'a mut V,
+    target: OtaSlot,
+    manifest: UpdateManifest,
+    started: bool,
+    received: u32,
+    written: u32,
+    buffered: usize,
+    source_hash: H::State,
+    write_buffer: [u8; OTA_CHUNK_SIZE],
+}
+
+impl<'a, F, H, V> OtaTransaction<'a, F, H, V>
+where
+    F: OtaFlash,
+    H: Sha256Engine,
+    V: InstalledImageValidator<F>,
+{
+    pub fn new(
+        flash: &'a mut F,
+        hashes: &'a H,
+        validator: &'a mut V,
+        prepared: &PreparedUpdate,
+    ) -> Self {
+        Self {
+            flash,
+            hashes,
+            validator,
+            target: prepared.target,
+            manifest: prepared.manifest,
+            started: false,
+            received: 0,
+            written: 0,
+            buffered: 0,
+            source_hash: hashes.start(),
+            write_buffer: [0u8; OTA_CHUNK_SIZE],
+        }
+    }
+
+    /// Erase only after the transport has accepted an unredirected 200
+    /// response and verified its Content-Length against the signed manifest.
+    pub fn start(&mut self) -> Result<(), TransactionError<core::convert::Infallible, F::Error>> {
+        if self.started { return Ok(()); }
+        self.flash.erase(self.target, self.manifest.image_size)
+            .map_err(TransactionError::Flash)?;
+        self.started = true;
+        Ok(())
+    }
+
+    /// Accept an arbitrary response-body fragment and coalesce it into
+    /// fixed, aligned 1 KiB flash writes.
+    pub fn push(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(), TransactionError<core::convert::Infallible, F::Error>> {
+        if !self.started {
+            return Err(TransactionError::Preflight(InstallError::TransactionNotStarted));
+        }
+        let next = self.received.checked_add(bytes.len() as u32)
+            .ok_or(TransactionError::Preflight(InstallError::ImageTooLarge))?;
+        if next > self.manifest.image_size {
+            return Err(TransactionError::Preflight(InstallError::SourceHasTrailingData));
+        }
+
+        self.hashes.update(&mut self.source_hash, bytes);
+        self.received = next;
+        let mut remaining = bytes;
+        while !remaining.is_empty() {
+            let count = core::cmp::min(OTA_CHUNK_SIZE - self.buffered, remaining.len());
+            self.write_buffer[self.buffered..self.buffered + count]
+                .copy_from_slice(&remaining[..count]);
+            self.buffered += count;
+            remaining = &remaining[count..];
+
+            if self.buffered == OTA_CHUNK_SIZE {
+                self.flash.write(self.target, self.written, &self.write_buffer)
+                    .map_err(TransactionError::Flash)?;
+                self.written += OTA_CHUNK_SIZE as u32;
+                self.buffered = 0;
+            }
+        }
+        Ok(())
+    }
+
+    /// Finalize only after exactly the signed image length has arrived. This
+    /// pads the final flash word, checks both hashes, validates the ESP image,
+    /// and finally activates the inactive slot.
+    pub fn finish(
+        mut self,
+    ) -> Result<(), TransactionError<core::convert::Infallible, F::Error>> {
+        if !self.started {
+            return Err(TransactionError::Preflight(InstallError::TransactionNotStarted));
+        }
+        if self.received != self.manifest.image_size {
+            return Err(TransactionError::Preflight(InstallError::SourceEndedEarly));
+        }
+
+        if self.buffered != 0 {
+            let programmed = (self.buffered + FLASH_WRITE_ALIGNMENT - 1)
+                & !(FLASH_WRITE_ALIGNMENT - 1);
+            self.write_buffer[self.buffered..programmed].fill(0xff);
+            self.flash.write(self.target, self.written, &self.write_buffer[..programmed])
+                .map_err(TransactionError::Flash)?;
+            self.written += programmed as u32;
+            self.buffered = 0;
+        }
+
+        if self.hashes.finish(self.source_hash) != self.manifest.image_sha256 {
+            return Err(TransactionError::Preflight(InstallError::ImageDigestMismatch));
+        }
+
+        let mut flash_hash = self.hashes.start();
+        let mut read_buffer = [0u8; OTA_CHUNK_SIZE];
+        let mut offset = 0u32;
+        while offset < self.manifest.image_size {
+            let remaining = (self.manifest.image_size - offset) as usize;
+            let count = core::cmp::min(remaining, read_buffer.len());
+            self.flash.read(self.target, offset, &mut read_buffer[..count])
+                .map_err(TransactionError::Flash)?;
+            self.hashes.update(&mut flash_hash, &read_buffer[..count]);
+            offset += count as u32;
+        }
+        if self.hashes.finish(flash_hash) != self.manifest.image_sha256 {
+            return Err(TransactionError::Preflight(InstallError::FlashReadbackDigestMismatch));
+        }
+
+        self.validator.validate(self.flash, self.target, &self.manifest)
+            .map_err(|_| TransactionError::Preflight(InstallError::InvalidEspImage))?;
+        self.flash.activate(self.target).map_err(TransactionError::Flash)?;
+        Ok(())
+    }
+
+    pub const fn received_bytes(&self) -> u32 { self.received }
+    pub const fn expected_bytes(&self) -> u32 { self.manifest.image_size }
+}
+
+/// Pull-based convenience wrapper for host tests and simple sources. The
+/// network transport uses `OtaTransaction` directly as a streaming sink.
 pub async fn install<S, F, A, H, V>(
     source: &mut S,
     flash: &mut F,
@@ -193,71 +355,44 @@ where
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
-    let manifest = preflight(authenticator, identity, signed, target, slot_capacity)
+    let prepared = preflight(authenticator, identity, signed, target, slot_capacity)
         .map_err(TransactionError::Preflight)?;
-    let reject = |error| TransactionError::Preflight(error);
-    let image_size = manifest.image_size;
-    let expected_digest = manifest.image_sha256;
+    let mut transaction = OtaTransaction::new(flash, hashes, validator, &prepared);
+    transaction.start().map_err(|error| match error {
+        TransactionError::Flash(error) => TransactionError::Flash(error),
+        TransactionError::Preflight(error) => TransactionError::Preflight(error),
+        TransactionError::Source(never) => match never {},
+    })?;
 
-    // This is the first destructive operation; all signature and compatibility
-    // checks above must have completed before reaching it.
-    flash.erase(target, image_size).map_err(TransactionError::Flash)?;
-
-    let mut source_hash = hashes.start();
-    let mut flash_hash = hashes.start();
-    let mut write_buffer = [0u8; OTA_CHUNK_SIZE];
-    let mut read_buffer = [0u8; OTA_CHUNK_SIZE];
-    let mut offset = 0u32;
-
-    while offset < image_size {
-        let remaining = (image_size - offset) as usize;
-        let wanted = core::cmp::min(remaining, write_buffer.len());
-        let mut count = 0usize;
-        while count < wanted {
-            let read = source.read(&mut write_buffer[count..wanted]).await
-                .map_err(TransactionError::Source)?;
-            if read == 0 { return Err(reject(InstallError::SourceEndedEarly)); }
-            if read > wanted - count { return Err(reject(InstallError::SourceHasTrailingData)); }
-            count += read;
+    let mut buffer = [0u8; OTA_CHUNK_SIZE];
+    while transaction.received_bytes() < transaction.expected_bytes() {
+        let remaining = (transaction.expected_bytes() - transaction.received_bytes()) as usize;
+        let wanted = core::cmp::min(remaining, buffer.len());
+        let count = source.read(&mut buffer[..wanted]).await
+            .map_err(TransactionError::Source)?;
+        if count == 0 {
+            return Err(TransactionError::Preflight(InstallError::SourceEndedEarly));
         }
-
-        hashes.update(&mut source_hash, &write_buffer[..count]);
-        let programmed = (count + FLASH_WRITE_ALIGNMENT - 1) & !(FLASH_WRITE_ALIGNMENT - 1);
-        if programmed > count { write_buffer[count..programmed].fill(0xff); }
-        flash.write(target, offset, &write_buffer[..programmed])
-            .map_err(TransactionError::Flash)?;
-        offset += count as u32;
+        if count > wanted {
+            return Err(TransactionError::Preflight(InstallError::SourceHasTrailingData));
+        }
+        transaction.push(&buffer[..count]).map_err(|error| match error {
+            TransactionError::Flash(error) => TransactionError::Flash(error),
+            TransactionError::Preflight(error) => TransactionError::Preflight(error),
+            TransactionError::Source(never) => match never {},
+        })?;
     }
 
-    // The source is length-limited by the HTTP response's authenticated
-    // Content-Length. Ask once for EOF so a transport adapter that observes
-    // bytes beyond that boundary can fail closed rather than truncate them.
     let mut extra = [0u8; 1];
     if source.read(&mut extra).await.map_err(TransactionError::Source)? != 0 {
-        return Err(reject(InstallError::SourceHasTrailingData));
-    }
-    if hashes.finish(source_hash) != expected_digest {
-        return Err(reject(InstallError::ImageDigestMismatch));
+        return Err(TransactionError::Preflight(InstallError::SourceHasTrailingData));
     }
 
-    // Hash what is physically stored, not only the bytes received over TCP.
-    let mut offset = 0u32;
-    while offset < image_size {
-        let remaining = (image_size - offset) as usize;
-        let count = core::cmp::min(remaining, read_buffer.len());
-        flash.read(target, offset, &mut read_buffer[..count])
-            .map_err(TransactionError::Flash)?;
-        hashes.update(&mut flash_hash, &read_buffer[..count]);
-        offset += count as u32;
-    }
-    if hashes.finish(flash_hash) != expected_digest {
-        return Err(reject(InstallError::FlashReadbackDigestMismatch));
-    }
-
-    validator.validate(flash, target, manifest)
-        .map_err(|_| reject(InstallError::InvalidEspImage))?;
-    flash.activate(target).map_err(TransactionError::Flash)?;
-    Ok(())
+    transaction.finish().map_err(|error| match error {
+        TransactionError::Flash(error) => TransactionError::Flash(error),
+        TransactionError::Preflight(error) => TransactionError::Preflight(error),
+        TransactionError::Source(never) => match never {},
+    })
 }
 
 #[cfg(test)]
