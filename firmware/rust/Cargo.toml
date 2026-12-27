@@ -47,9 +47,6 @@ nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }
 # Nanofish 0.18 / embedded-tls uses rand_core 0.6 for TLS 1.3 key generation.
 rand_core = { version = "=0.6.4", default-features = false }
 # Bounded SNTP time bootstrap over the existing Embassy UDP stack.
-sntpc = { version = "=0.10.0", default-features = false }
-sntpc-net-embassy = { version = "=0.10.0", default-features = false }
-sntpc-time-embassy = { version = "=0.6.0", default-features = false }
 
 [profile.dev]
 opt-level = 2

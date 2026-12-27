@@ -16,7 +16,7 @@ use lunar_core::update::{
     ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE,
 };
 use nanofish::{
-    client::stream::{BodySink, StreamedResponse},
+    client::{BodySink, StreamedResponse},
     parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, SmallHttpTlsClient, StatusCode,
 };
 use esp_hal::rng::Rng;
@@ -29,7 +29,6 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
-const REQUEST_BUFFER_SIZE: usize = 512;
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so
@@ -116,10 +115,6 @@ async fn connect_tcp<'a>(
 }
 
 fn path_for(channel: UpdateChannel, manifest: bool) -> &'static str {
-    let tag = match channel {
-        UpdateChannel::Stable => "stable-latest",
-        UpdateChannel::Development => "dev-latest",
-    };
     match manifest {
         true => match channel {
             UpdateChannel::Stable => "/Chandima-Prabhath/esp32-lunar/releases/download/stable-latest/manifest.bin",
