@@ -43,7 +43,7 @@ pub struct DeviceIdentity {
     pub bootloader_abi: u16,
     pub channel: Channel,
     pub current_version: u32,
-    pub active_slot: OtaSlot,
+    pub active_slot: Option<OtaSlot>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,7 +143,7 @@ where
     let image_size = descriptor.image_size[image_index];
     let image_digest = descriptor.image_sha256[image_index];
 
-    if target == identity.active_slot {
+    if identity.active_slot == Some(target) {
         return Err(reject(InstallError::ActiveSlotTarget));
     }
     let signing_payload = descriptor.signing_payload()
@@ -405,7 +405,7 @@ mod tests {
             bootloader_abi: 2,
             channel: Channel::Development,
             current_version: 8,
-            active_slot: OtaSlot::A,
+            active_slot: Some(OtaSlot::A),
         }
     }
 

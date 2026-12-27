@@ -5,7 +5,6 @@
 //! and prevents writes to the currently running application.
 
 use esp_bootloader_esp_idf::{
-    ota::OtaImageState,
     ota_updater::OtaUpdater,
     partitions::{
         read_partition_table, AppPartitionSubType, AutoFlashRegion, PartitionType,
@@ -14,6 +13,42 @@ use esp_bootloader_esp_idf::{
 };
 use esp_hal::{Blocking, flash::Flash};
 use lunar_core::ota::{OtaFlash, OtaSlot};
+
+
+/// Build the immutable identity for the hardware-confirmed classic ESP32
+/// prototype. The running slot is supplied from the actual booted partition,
+/// not inferred from the OTA-data selection record.
+#[cfg(feature = "chip-esp32")]
+pub fn prototype_identity(
+    current_version: u32,
+    channel: lunar_core::ota::protocol::Channel,
+    booted_slot: Option<OtaSlot>,
+) -> lunar_core::ota::DeviceIdentity {
+    const fn fixed<const N: usize>(source: &[u8]) -> [u8; N] {
+        let mut output = [0u8; N];
+        let mut index = 0;
+        while index < source.len() && index < N {
+            output[index] = source[index];
+            index += 1;
+        }
+        output
+    }
+
+    lunar_core::ota::DeviceIdentity {
+        product_id: fixed(b"moon-lamp"),
+        board_id: fixed(b"esp32-prototype"),
+        flash_layout_id: fixed(b"esp32-4mb"),
+        hardware_revision: 1,
+        mcu_family: 1,
+        mcu_variant: 1,
+        mcu_revision: 3,
+        flash_bytes: 4 * 1024 * 1024,
+        bootloader_abi: 2,
+        channel,
+        current_version,
+        active_slot: booted_slot,
+    }
+}
 
 pub struct FlashOtaAdapter<'a> {
     flash: &'a mut Flash<'static, Blocking>,
@@ -115,6 +150,6 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
         drop(region);
         if next_subtype != self.subtype { return Err(()); }
-        updater.activate_next_partition(OtaImageState::New).map_err(|_| ())
+        updater.activate_next_partition().map_err(|_| ())
     }
 }
