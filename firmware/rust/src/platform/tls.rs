@@ -4,7 +4,7 @@
 //! unauthenticated clock. OTA networking must wait until an authenticated
 //! time source has been accepted, then use `TrustedClock` for certificate
 //! validity checks. The time bootstrap and certificate-root policy are
-//! implemented by the OTA transport layer, not by callers bypassing TLS.
+//! not yet implemented. OTA must remain disabled until they are complete.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 

@@ -1,4 +1,4 @@
-//! Bounded HTTP control plane matching the TinyGo Moon Lamp application.
+//! Bounded HTTP control plane for the Moon Lamp product.
 //! The output remains simulated until the product LED driver is selected.
 use core::fmt::Write as FmtWrite;
 use core::sync::atomic::{AtomicU32, Ordering};

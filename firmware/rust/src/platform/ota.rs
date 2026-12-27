@@ -153,3 +153,83 @@ impl OtaFlash for FlashOtaAdapter<'_> {
         updater.activate_next_partition().map_err(|_| ())
     }
 }
+
+
+/// SHA-256 engine used by the portable installer on the ESP32 platform.
+struct FirmwareSha256;
+
+impl lunar_core::ota::Sha256Engine for FirmwareSha256 {
+    type State = lunar_core::ota::crypto::Sha256State;
+
+    fn start(&self) -> Self::State { Self::State::new() }
+    fn update(&self, state: &mut Self::State, bytes: &[u8]) { state.update(bytes); }
+    fn finish(&self, state: Self::State) -> [u8; 32] { state.finalize() }
+}
+
+/// Read-only view of the selected inactive partition for ESP image validation.
+struct FlashImageReader<'a, F> {
+    flash: &'a mut F,
+    slot: OtaSlot,
+}
+
+impl<F: OtaFlash> lunar_core::ota::esp_image::ImageReader for FlashImageReader<'_, F> {
+    type Error = F::Error;
+
+    fn read_exact_at(&mut self, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+        self.flash.read(self.slot, offset, output)
+    }
+}
+
+/// Validates the actual bytes programmed into the inactive partition.
+struct EspImageValidator {
+    chip_id: u16,
+    silicon_revision: u16,
+}
+
+impl<F: OtaFlash> lunar_core::ota::InstalledImageValidator<F> for EspImageValidator {
+    fn validate(
+        &mut self,
+        flash: &mut F,
+        slot: OtaSlot,
+        descriptor: &lunar_core::ota::protocol::ReleaseDescriptor,
+    ) -> Result<(), ()> {
+        let mut reader = FlashImageReader { flash, slot };
+        lunar_core::ota::esp_image::validate(
+            &mut reader,
+            &FirmwareSha256,
+            descriptor.image_size[slot.image_index()],
+            self.chip_id,
+            self.silicon_revision,
+        ).map(|_| ()).map_err(|_| ())
+    }
+}
+
+/// Run the complete signed OTA v2 flash transaction on the confirmed
+/// classic ESP32 prototype. The source must enforce the signed image length.
+#[cfg(feature = "chip-esp32")]
+pub fn install_signed_update<S: lunar_core::ota::ImageSource>(
+    source: &mut S,
+    flash: &mut Flash<'static, Blocking>,
+    table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
+    metadata: &lunar_core::ota::protocol::SignedMetadata,
+    current_version: u32,
+    channel: lunar_core::ota::protocol::Channel,
+) -> Result<(), lunar_core::ota::TransactionError<S::Error, ()>> {
+    use lunar_core::ota::{Ed25519ReleaseAuthenticator, install as install_transaction};
+
+    let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
+        .map_err(lunar_core::ota::TransactionError::Flash)?;
+    let target = adapter.target_slot();
+    let capacity = adapter.slot_capacity();
+    let identity = prototype_identity(current_version, channel, adapter.booted_slot());
+    let mut validator = EspImageValidator {
+        // ESP-IDF image chip ID zero identifies the classic ESP32.
+        chip_id: 0,
+        silicon_revision: identity.mcu_revision,
+    };
+
+    install_transaction(
+        source, &mut adapter, &Ed25519ReleaseAuthenticator, &FirmwareSha256,
+        &mut validator, identity, metadata, target, capacity,
+    )
+}

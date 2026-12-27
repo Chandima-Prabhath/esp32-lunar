@@ -1,6 +1,6 @@
 // Package v2 defines the fixed-width OTA v2 metadata contract.
 // It is deliberately independent of hardware and safe to use from host Go
-// tests and the constrained TinyGo firmware.
+tests and the Rust device firmware.
 package v2
 
 import (

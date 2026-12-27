@@ -18,7 +18,7 @@ These caches are separate so a Rust source edit does not invalidate the Xtensa t
 
 ## Reproducibility
 
-CI generates a Cargo lockfile when one is not present, uses `--locked` for subsequent build/test commands, and uploads the generated lockfile as a short-lived artifact so it can be committed to the workspace.
+CI generates a Cargo lockfile when one is not present and uses `--locked` for all subsequent build/test commands. After a successful push build, CI commits the exact tested `Cargo.lock` back to the development branch. The lockfile-only bot commit does not trigger another build; future source changes use the pinned dependency graph.
 
 ## Artifacts
 

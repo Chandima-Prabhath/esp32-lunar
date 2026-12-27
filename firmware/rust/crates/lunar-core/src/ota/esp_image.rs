@@ -1,7 +1,6 @@
 //! Structural validator for standard Espressif ESP application images.
 //!
-//! This validates the ESP-IDF image format, not the TinyGo Lunar custom image
-//! prefix. The signed OTA descriptor hash is checked separately by the installer.
+//! This validates the standard ESP-IDF application image format. The signed OTA descriptor hash is checked separately by the installer.
 
 use super::Sha256Engine;
 

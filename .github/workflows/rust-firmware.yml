@@ -234,14 +234,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload generated Cargo.lock for repository pinning
-        uses: actions/upload-artifact@v4
-        with:
-          name: rust-cargo-lock-${{ github.sha }}
-          path: firmware/rust/Cargo.lock
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Install pinned Espressif emulator
         shell: bash
         run: |
@@ -389,6 +381,21 @@ jobs:
             ${{ runner.temp }}/ota-confirm-second-boot.log
           if-no-files-found: ignore
           retention-days: 14
+
+      # Pin the exact dependency graph used by this successful push build.
+      # GITHUB_TOKEN pushes do not recursively trigger another Actions run.
+      - name: Commit generated Cargo.lock
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware/rust/Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "Pin Rust workspace dependencies [skip ci]"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
 
       # Publish only after all tests pass. This is not a signed OTA/client release.
       - name: Publish public development flashing package
