@@ -1,15 +1,16 @@
 //! Bounded HTTP control plane for the Moon Lamp product.
 //! The output remains simulated until the product LED driver is selected.
 use core::fmt::Write as FmtWrite;
+use core::future::Future;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
 use lunar_core::{ConfigStore, DeviceConfig};
 use embassy_time::{Duration, Timer};
 use heapless::String;
-use lunar_core::{LampState, rendered_brightness};
+use lunar_core::{LampState, rendered_brightness, health::StartupMilestone};
 use esp_println::println;
-use crate::{platform::network, storage::FlashConfigStore};
+use crate::{platform::health, storage::FlashConfigStore};
 
 const POWER: u32 = 1;
 const BRIGHTNESS_SHIFT: u32 = 8;
@@ -23,10 +24,17 @@ const PULSE: u32 = 2;
 static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
-static TASKS_STARTED: AtomicU32 = AtomicU32::new(0);
 
-pub fn tasks_started() -> bool {
-    TASKS_STARTED.load(Ordering::Acquire) == 0b11
+fn maybe_confirm_pending_ota(store: &mut FlashConfigStore, attempted: &mut bool) {
+    if *attempted || !health::is_ready() {
+        return;
+    }
+    *attempted = true;
+    match store.confirm_pending_ota() {
+        Ok(true) => println!("OTA: pending image confirmed after all startup milestones."),
+        Ok(false) => println!("OTA: no pending image confirmation required."),
+        Err(_) => println!("OTA: could not confirm pending image; rollback remains armed."),
+    }
 }
 
 pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
@@ -40,37 +48,40 @@ const INDEX_HTML: &[u8] = include_bytes!("index.html");
 
 #[embassy_executor::task]
 pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore, mut settings: DeviceConfig) {
-    // Allocate and configure the HTTP socket before reporting this task ready.
-    // This ensures confirmation cannot precede the control plane's resources.
+    // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
+    // one bounded response. The listener milestone is marked only after the
+    // accept future has actually been polled into its listening state.
     let mut rx = [0u8; 512];
     let mut tx = [0u8; 512];
     let mut request = [0u8; 256];
     let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
     socket.set_timeout(Some(Duration::from_secs(8)));
-    TASKS_STARTED.fetch_or(0b01, Ordering::Release);
+    let mut confirmation_attempted = false;
 
-    // Confirm only after the network adapter, HTTP socket and lamp output task
-    // are alive. DHCP/Internet access is not required for operability.
-    let mut waited_ms = 0u32;
-    while !(network::tasks_started() && tasks_started()) && waited_ms < 5_000 {
-        Timer::after(Duration::from_millis(10)).await;
-        waited_ms += 10;
-    }
-    if network::tasks_started() && tasks_started() {
-        match store.confirm_pending_ota() {
-            Ok(true) => println!("OTA: pending image confirmed valid after startup health checks."),
-            Ok(false) => println!("OTA: no pending image confirmation required."),
-            Err(_) => println!("OTA: could not confirm pending image; rollback remains armed."),
-        }
-    } else {
-        println!("OTA: startup health checks did not complete; rollback remains armed.");
-    }
-
-    // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
-    // one bounded response. Requests are processed sequentially.
     loop {
-        if let Err(error) = socket.accept(80).await {
-            println!("HTTP accept failed: {error:?}");
+        let mut accept = core::pin::pin!(socket.accept(80));
+        let accepted = loop {
+            let polled = core::future::poll_fn(|cx| {
+                core::task::Poll::Ready(accept.as_mut().poll(cx))
+            }).await;
+            match polled {
+                core::task::Poll::Pending => {
+                    health::mark(StartupMilestone::ControlListenerReady);
+                    maybe_confirm_pending_ota(store, &mut confirmation_attempted);
+                    Timer::after(Duration::from_millis(10)).await;
+                }
+                core::task::Poll::Ready(Ok(())) => {
+                    health::mark(StartupMilestone::ControlListenerReady);
+                    maybe_confirm_pending_ota(store, &mut confirmation_attempted);
+                    break true;
+                }
+                core::task::Poll::Ready(Err(error)) => {
+                    println!("HTTP accept failed: {error:?}");
+                    break false;
+                }
+            }
+        };
+        if !accepted {
             continue;
         }
         println!("HTTP client connected");
@@ -282,9 +293,9 @@ mod tests {
 
 #[embassy_executor::task]
 pub async fn output_task() {
-    TASKS_STARTED.fetch_or(0b10, Ordering::Release);
     loop {
         poll(embassy_time::Instant::now().as_millis());
+        health::mark(StartupMilestone::LampOutputTicked);
         Timer::after(Duration::from_millis(50)).await;
     }
 }

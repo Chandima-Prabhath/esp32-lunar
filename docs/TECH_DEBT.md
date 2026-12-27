@@ -144,13 +144,14 @@ success is not physical qualification.
   filters, or remove path filters if the runtime cost is acceptable.
 
 ### TD-013 — No typed health model exists for startup/recovery decisions
-- **Severity:** P2 · **Status:** Open
+- **Severity:** P2 · **Status:** Resolved in the startup-health change
 - **Evidence:** Network/control status is represented by task-start atomics
   and serial log messages rather than a shared typed state model.
 - **Risk:** OTA confirmation and future recovery logic infer health from
   implementation details and can report false readiness.
-- **Resolution:** Add a no-allocation health model with explicit states,
-  deadlines and failure causes; logs become an output, not the source of truth.
+- **Resolution:** Added a no-allocation milestone model in
+  `lunar-core::health` and an atomic platform adapter. Serial logs are emitted
+  from the state transition that performs confirmation.
 
 ### TD-014 — Chip-family compile support is conflated with board support
 - **Severity:** P2 · **Status:** Open

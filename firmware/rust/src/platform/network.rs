@@ -3,8 +3,6 @@
 //! Product code receives an Embassy network Stack and does not configure
 //! esp-radio, the RTOS timer, radio credentials, DHCP or chip peripherals.
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
 use embassy_executor::Spawner;
 use embassy_net::{Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
@@ -18,15 +16,11 @@ use esp_radio::wifi::{
     AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface,
     WifiController, sta::StationConfig,
 };
-use lunar_core::{DeviceConfig, ReconnectBackoff};
+use lunar_core::{DeviceConfig, ReconnectBackoff, health::StartupMilestone};
+use crate::platform::health;
 use static_cell::StaticCell;
 
 static STACK_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
-static TASKS_STARTED: AtomicU32 = AtomicU32::new(0);
-
-pub fn tasks_started() -> bool {
-    TASKS_STARTED.load(Ordering::Acquire) == 0b111
-}
 
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
@@ -68,6 +62,7 @@ pub fn start(
     let mut controller = WifiController::new(wifi, controller_config)
         .unwrap_or_else(|error| panic!("Wi-Fi initialization failed: {error:?}"));
     println!("Wi-Fi station initialized");
+    health::mark(StartupMilestone::WifiRadioInitialized);
     report_heap("after Wi-Fi initialization");
 
     // Discovery scans are intentionally excluded from the normal boot path.
@@ -91,13 +86,13 @@ pub fn start(
 
 #[embassy_executor::task]
 async fn net_task(mut runner: Runner<'static, Interface>) {
-    TASKS_STARTED.fetch_or(0b001, Ordering::Release);
+    health::mark(StartupMilestone::NetworkRunnerStarted);
     runner.run().await;
 }
 
 #[embassy_executor::task]
 async fn connection_task(mut controller: WifiController<'static>) {
-    TASKS_STARTED.fetch_or(0b010, Ordering::Release);
+    health::mark(StartupMilestone::ConnectionSupervisorStarted);
     // Exponential backoff prevents repeated association failures from causing
     // a tight retry loop. A connection must survive 60 seconds before the
     // backoff is reset.
@@ -174,7 +169,7 @@ async fn connection_task(mut controller: WifiController<'static>) {
 
 #[embassy_executor::task]
 async fn network_monitor(stack: Stack<'static>) {
-    TASKS_STARTED.fetch_or(0b100, Ordering::Release);
+    health::mark(StartupMilestone::NetworkMonitorStarted);
     loop {
         match embassy_time::with_timeout(
             Duration::from_secs(30),

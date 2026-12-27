@@ -3,6 +3,7 @@
 //! Hardware-independent Moon Lamp domain model, persistence format and
 //! firmware compatibility rules. No ESP-HAL, radio, flash or GPIO dependency.
 
+pub mod health;
 pub mod ota;
 pub mod security;
 

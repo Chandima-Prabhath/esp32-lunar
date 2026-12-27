@@ -175,6 +175,7 @@ async fn main(spawner: Spawner) -> ! {
         Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
     };
+    platform::health::mark(lunar_core::health::StartupMilestone::ConfigurationLoaded);
 
     #[cfg(feature = "ota-confirm-test-candidate")]
     {
