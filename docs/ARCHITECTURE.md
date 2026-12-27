@@ -2,7 +2,7 @@
 
 ## Device firmware
 
-Rust is the only active device-firmware language. The Cargo workspace under `firmware/rust` contains portable domain logic and ESP32-specific adapters. Chip-family selection is explicit; board profiles own flash layout, crystal, pin routing and hardware revision facts.
+Rust is the only active device-firmware language. The Cargo workspace under `firmware/rust` contains portable domain logic and ESP32-specific adapters. Chip-family selection is explicit. The canonical TOML board profile generates firmware identity/configuration constants, and the build script validates its partition CSV geometry. Runtime silicon/flash detection is still a production requirement.
 
 ## OTA status
 

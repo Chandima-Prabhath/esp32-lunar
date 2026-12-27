@@ -35,15 +35,15 @@ pub fn prototype_identity(
     }
 
     lunar_core::ota::DeviceIdentity {
-        product_id: fixed(b"moonlamp"),
-        board_id: fixed(b"esp32-prototype"),
-        flash_layout_id: fixed(b"lunar-esp32-idf-ab-v1"),
-        hardware_revision: 0,
-        mcu_family: 1,
-        mcu_variant: 1,
-        mcu_revision: 301,
-        flash_bytes: 4 * 1024 * 1024,
-        bootloader_abi: 2,
+        product_id: fixed(crate::platform::board::PRODUCT_ID.as_bytes()),
+        board_id: fixed(crate::platform::board::BOARD_ID.as_bytes()),
+        flash_layout_id: fixed(crate::platform::board::FLASH_LAYOUT_ID.as_bytes()),
+        hardware_revision: crate::platform::board::HARDWARE_REVISION_MIN,
+        mcu_family: crate::platform::board::MCU_FAMILY_ID,
+        mcu_variant: crate::platform::board::MCU_VARIANT_ID,
+        mcu_revision: crate::platform::board::MCU_REVISION_MIN,
+        flash_bytes: crate::platform::board::FLASH_BYTES,
+        bootloader_abi: crate::platform::board::BOOTLOADER_ABI,
         channel,
         current_version,
         active_slot: booted_slot,
@@ -242,7 +242,7 @@ pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     let identity = prototype_identity(current_version, channel, adapter.booted_slot());
     let mut validator = EspImageValidator {
         // ESP-IDF image chip ID zero identifies the classic ESP32.
-        chip_id: 0,
+        chip_id: crate::platform::board::ESP_IMAGE_CHIP_ID,
         silicon_revision: identity.mcu_revision,
     };
 
