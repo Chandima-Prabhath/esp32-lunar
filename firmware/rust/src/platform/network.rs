@@ -21,7 +21,7 @@ use esp_radio::wifi::{
 use lunar_core::{DeviceConfig, ReconnectBackoff};
 use static_cell::StaticCell;
 
-static STACK_RESOURCES: StaticCell<StackResources<3>> = StaticCell::new();
+static STACK_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
 static TASKS_STARTED: AtomicU32 = AtomicU32::new(0);
 
 pub fn tasks_started() -> bool {
@@ -74,12 +74,12 @@ pub fn start(
     // Station association uses the configured SSID directly; this avoids
     // delaying reconnection and avoids depending on inconsistent scan results.
 
-    // DHCP and DNS each need one socket slot. The network stack itself is
+    // DHCP, DNS, control and OTA each need a socket slot. The network stack itself is
     // statically provisioned; no unbounded socket or packet allocation.
     let net_config = embassy_net::Config::dhcpv4(Default::default());
     let rng = Rng::new();
     let seed = (rng.random() as u64) << 32 | rng.random() as u64;
-    let resources = STACK_RESOURCES.init(StackResources::<3>::new());
+    let resources = STACK_RESOURCES.init(StackResources::<4>::new());
     let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
 
     spawner.spawn(net_task(runner).unwrap());

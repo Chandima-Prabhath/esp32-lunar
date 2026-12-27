@@ -11,7 +11,7 @@ use esp_bootloader_esp_idf::{
         PARTITION_TABLE_MAX_LEN,
     },
 };
-use esp_hal::{Blocking, flash::Flash};
+use crate::storage::SharedFlash;
 use lunar_core::ota::{OtaFlash, OtaSlot};
 
 
@@ -51,7 +51,7 @@ pub fn prototype_identity(
 }
 
 pub struct FlashOtaAdapter<'a> {
-    flash: &'a mut Flash<'static, Blocking>,
+    flash: &'static SharedFlash,
     table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
     slot: OtaSlot,
     subtype: AppPartitionSubType,
@@ -63,25 +63,28 @@ impl<'a> FlashOtaAdapter<'a> {
     /// Select the next safe OTA slot using the bootloader crate's own
     /// selection logic. The returned booted_slot is None when factory runs.
     pub fn new(
-        flash: &'a mut Flash<'static, Blocking>,
+        flash: &'static SharedFlash,
         table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
     ) -> Result<Self, ()> {
-        let booted_slot = {
-            let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
-            let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
-            match booted.partition_type() {
-                PartitionType::App(AppPartitionSubType::Factory) => None,
-                PartitionType::App(AppPartitionSubType::Ota0) => Some(OtaSlot::A),
-                PartitionType::App(AppPartitionSubType::Ota1) => Some(OtaSlot::B),
-                _ => return Err(()),
-            }
-        };
+        let (booted_slot, subtype, capacity) = flash.lock(|flash| {
+            let booted_slot = {
+                let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
+                let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
+                match booted.partition_type() {
+                    PartitionType::App(AppPartitionSubType::Factory) => None,
+                    PartitionType::App(AppPartitionSubType::Ota0) => Some(OtaSlot::A),
+                    PartitionType::App(AppPartitionSubType::Ota1) => Some(OtaSlot::B),
+                    _ => return Err(()),
+                }
+            };
 
-        let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
-        let (region, subtype) = updater.next_partition().map_err(|_| ())?;
-        let capacity = region.capacity() as u32;
-        drop(region);
-        drop(updater);
+            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
+            let (region, subtype) = updater.next_partition().map_err(|_| ())?;
+            let capacity = region.capacity() as u32;
+            drop(region);
+            drop(updater);
+            Ok((booted_slot, subtype, capacity))
+        })?;
 
         let slot = match subtype {
             AppPartitionSubType::Ota0 => OtaSlot::A,
@@ -107,14 +110,18 @@ impl<'a> FlashOtaAdapter<'a> {
         &mut self,
         operation: impl FnOnce(&mut AutoFlashRegion<'_, '_>) -> Result<R, ()>,
     ) -> Result<R, ()> {
-        let entry = {
-            let table = read_partition_table(self.flash, &mut *self.table_buffer).map_err(|_| ())?;
-            table.find_partition(PartitionType::App(self.subtype))
-                .map_err(|_| ())?
-                .ok_or(())?
-        };
-        let mut region = entry.as_auto_flash_region(self.flash);
-        operation(&mut region)
+        let flash = self.flash;
+        let table_buffer = &mut *self.table_buffer;
+        flash.lock(|flash| {
+            let entry = {
+                let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
+                table.find_partition(PartitionType::App(self.subtype))
+                    .map_err(|_| ())?
+                    .ok_or(())?
+            };
+            let mut region = entry.as_auto_flash_region(flash);
+            operation(&mut region)
+        })
     }
 }
 
@@ -146,11 +153,15 @@ impl OtaFlash for FlashOtaAdapter<'_> {
 
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
-        let mut updater = OtaUpdater::new(self.flash, &mut *self.table_buffer).map_err(|_| ())?;
-        let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
-        drop(region);
-        if next_subtype != self.subtype { return Err(()); }
-        updater.activate_next_partition().map_err(|_| ())
+        let flash = self.flash;
+        let table_buffer = &mut *self.table_buffer;
+        flash.lock(|flash| {
+            let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
+            let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
+            drop(region);
+            if next_subtype != self.subtype { return Err(()); }
+            updater.activate_next_partition().map_err(|_| ())
+        })
     }
 }
 
@@ -209,7 +220,7 @@ impl<F: OtaFlash> lunar_core::ota::InstalledImageValidator<F> for EspImageValida
 #[cfg(feature = "chip-esp32")]
 pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     source: &mut S,
-    flash: &mut Flash<'static, Blocking>,
+    flash: &'static SharedFlash,
     table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
     metadata: &lunar_core::ota::protocol::SignedMetadata,
     current_version: u32,

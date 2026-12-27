@@ -38,7 +38,7 @@ const TARGET_LABEL: &str = "ESP32-S3";
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-static FLASH: StaticCell<Flash<'static, Blocking>> = StaticCell::new();
+static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore> = StaticCell::new();
 
 #[inline(always)]
@@ -150,10 +150,10 @@ async fn main(spawner: Spawner) -> ! {
     println!("CPU clock: 80 MHz");
     report_heap("after allocator initialization");
 
-    let flash = FLASH.init(
+    let flash = FLASH.init(embassy_sync::blocking_mutex::Mutex::new(
         Flash::new(peripherals.FLASH, FlashConfig::default())
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
-    );
+    ));
     let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash));
     let mut settings = match store.load() {
         Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
