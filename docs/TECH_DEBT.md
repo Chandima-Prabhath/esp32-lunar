@@ -1,244 +1,271 @@
 # Technical debt and architecture risk register
 
-**Audit baseline:** `29d1e8ef4932d93d90053a30f7c25c4083d3507c`  
+**Audit baseline:** `d09f7e4302d54740b17ba94799f29003194e0ee0`  
 **Scope:** active Rust firmware, board profiles, flash/storage, network/control,
-OTA, host release tooling and CI. This is a source audit, not hardware
-qualification.
+OTA, release tooling and CI. This is a source audit, not hardware qualification.
 
 Severity: **P0** critical irreversible/security hazard; **P1** production
 blocker or likely field/security failure; **P2** substantial reliability or
-maintenance risk; **P3** cleanup. "Open" means not yet corrected. Emulator
-success is not physical qualification.
+maintenance risk; **P3** cleanup. Emulator success is not physical
+qualification. Resolved findings describe code changes, not proof of hardware
+behavior.
 
 ## Findings
 
 ### TD-001 — OTA is not integrated into the running firmware
 - **Severity:** P1 · **Status:** Open
-- **Evidence:** `src/platform/ota.rs` contains a flash adapter, but
-  `src/main.rs` never invokes it and there is no network image source,
-  metadata fetcher or update scheduler. The CI package README says OTA is not
-  implemented.
-- **Risk:** OTA-looking code and release infrastructure can be mistaken for a
-  working device update path.
-- **Resolution:** Design and implement a Rust-native end-to-end update system:
-  release metadata, transport, installer, activation, recovery and fault tests.
+- **Evidence:** The Rust manifest parser and host release tool exist, and
+  `src/platform/ota.rs` has a flash adapter. There is still no device-side
+  manifest fetch, image source, streaming network downloader or update
+  scheduler. The new release package is not consumed by the running device.
+- **Risk:** OTA-looking components can be mistaken for a working end-to-end
+  update path.
+- **Resolution:** Implement the new Rust-only HTTP transport, signed manifest
+  preflight, streaming flash transaction, inactive-slot activation, first-boot
+  health confirmation and fault-injected recovery tests.
 
-### TD-002 — OTA has multiple protocol/tooling sources of truth
+### TD-002 — Provisional OTA v2 still has duplicate protocol/tooling sources
 - **Severity:** P1 · **Status:** Partially resolved
-- **Evidence:** The protocol exists in Rust
-  (`crates/lunar-core/src/ota/protocol.rs`) and Go (`ota/v2`); signing and
-  packaging live in `tools/ota`; delivery lives in `relay/worker.js`.
-  Go keygen updates `ota/pubkey.go`, while Rust separately embeds the public
-  key in `ota/crypto.rs`.
-- **Risk:** Wire formats and trust anchors can drift; key rotation can update
-  the host but leave devices trusting an old key.
-- **Resolution:** Added a canonical single-image Rust manifest, shared Rust
-  trust-anchor/crypto module and Rust host package tool. The tool refuses keys
-  that do not match firmware. The Go v2 implementation and Worker remain
-  temporarily until the new network-to-flash transaction and recovery tests
-  pass; then they will be removed together.
+- **Evidence:** The new canonical manifest and host tool are Rust
+  (`crates/lunar-core/src/update.rs`, `tools/release`), and the trust anchor
+  is centralized in `crates/lunar-core/src/crypto.rs`. The old Go v2
+  implementation, duplicate Go key and Cloudflare Worker still exist.
+- **Risk:** Two release paths can drift or be used accidentally; the old path
+  retains unnecessary operational complexity.
+- **Resolution:** Finish and qualify the Rust HTTP-to-flash path, migrate
+  release publication, then remove `ota/v2`, `tools/ota`, `ota/pubkey.go`
+  and `relay/` in one deliberate retirement change. CI currently checks the
+  Go/Rust public keys match during the transition.
 
-### TD-003 — Hardware identity is hardcoded, not derived from the board profile
-- **Severity:** P1 · **Status:** Open
-- **Evidence:** `prototype_identity` in `src/platform/ota.rs` hardcodes
-  product/board/layout IDs, hardware revision, MCU revision, 4 MiB flash and
-  bootloader ABI. `board.rs` separately hardcodes profile ID and config
-  offset. TOML/JSON profile files are descriptive and do not drive firmware
-  constants.
-- **Risk:** A new MCU, flash size, board revision or partition map can compile
-  while reporting stale identity and accepting an incompatible image.
-- **Resolution:** One canonical profile schema; generate compile-time
-  constants, partition validation and release metadata from it. Separate
-  runtime-detected silicon/flash facts from board facts; unknown hardware
-  fails closed before flash modification.
+### TD-003 — Runtime hardware identity is not detected
+- **Severity:** P1 · **Status:** Partially resolved
+- **Evidence:** The canonical TOML profile now generates firmware identity and
+  configuration offsets. The build validates partition geometry and checks
+  the legacy JSON mirror. However, MCU revision and flash capacity are still
+  reported from compile-time profile expectations rather than independently
+  read from the actual chip.
+- **Risk:** A mismatched or changed board can report the expected identity and
+  accept an image intended for different hardware.
+- **Resolution:** Add supported ESP32 runtime chip/revision and flash-capacity
+  detection, compare every detected fact with the selected profile, and fail
+  closed before any erase/write. Unknown identities must not be guessed.
 
-### TD-004 — OTA first-boot confirmation is based on task-start flags
-- **Severity:** P1 · **Status:** Open
-- **Evidence:** `control::server` calls `confirm_pending_ota` when
-  `network::tasks_started()` and control task flags are set. Network flags
-  are set at task entry, before Wi-Fi association/DHCP. The control flag is
-  set after socket allocation, before serving a request.
-- **Risk:** A new image can be marked valid when essential services are not
-  actually operational, disabling bootloader rollback.
-- **Resolution:** Define explicit health milestones and a bounded confirmation
-  state machine; test failed startup, no network, task failure, timeout and
-  power loss before confirmation.
+### TD-004 — OTA first-boot health confirmation needed a real readiness contract
+- **Severity:** P1 · **Status:** Partially resolved
+- **Evidence:** A typed, allocation-free startup health model now requires
+  configuration load, radio initialization, network runner, reconnect
+  supervisor, network monitor, a polled/listening HTTP socket and a lamp
+  output tick. Confirmation is attempted only after those milestones.
+- **Risk:** This improves the previous task-entry flags, but host tests do not
+  prove every runtime task-failure, watchdog, timeout or power-loss path.
+- **Resolution:** Add bounded health deadlines and fault-injected reboot tests.
+  Keep external router association/DHCP out of the required health contract:
+  customer router availability is not proof of firmware integrity.
 
 ### TD-005 — Local control is unauthenticated and state-changing GET
 - **Severity:** P1 · **Status:** Open
-- **Evidence:** `src/control.rs` exposes power/brightness/scene changes on
-  unauthenticated TCP port 80 using GET routes; `src/index.html` invokes
-  them using fetch.
+- **Evidence:** `src/control.rs` exposes power/brightness/scene mutations on
+  unauthenticated TCP port 80 using GET routes. The request parser only needs
+  the request line and does not authenticate a paired client.
 - **Risk:** Any LAN peer can control the lamp; browser-originated cross-site
-  requests may trigger state changes.
-- **Resolution:** Define the headless-device access model, use non-GET
-  mutations, validate origin/host and add pairing/authorization and request
-  boundary tests.
+  requests can trigger mutations.
+- **Resolution:** Define a headless-device pairing model, require authorization
+  for mutations, use non-GET methods, validate origin/host and add request
+  boundary, replay and unauthorized-access tests.
 
 ### TD-006 — Customer Wi-Fi credentials are stored in ordinary flash
 - **Severity:** P1 · **Status:** Open
-- **Evidence:** `DeviceConfig` serializes SSID/password into the journal;
-  the current partition map does not enable encrypted storage. The development
-  package README acknowledges plaintext credentials.
+- **Evidence:** Settings records serialize SSID/password into the flash
+  journal. The current profile does not enable or qualify flash encryption.
 - **Risk:** Physical flash extraction/dumps can expose customer credentials.
 - **Resolution:** Design and qualify Secure Boot/flash encryption and verify
-  the encrypted write path; define reset/reprovisioning. No eFuse operation
-  without separate explicit approval.
+  the encrypted write path. Define reset/reprovisioning and recovery. Physical
+  eFuse programming remains prohibited unless separately approved.
 
-### TD-007 — Legacy settings migration reads inside the NVS partition
-- **Severity:** P1 · **Status:** Open
-- **Evidence:** `src/storage.rs` reads a legacy record at `0xA000`; current
-  partition CSV declares NVS at `0x9000` with size `0x6000` (through
-  `0xF000`).
-- **Risk:** Legacy migration and any current/future NVS use overlap the same
-  flash region, causing collisions or ambiguous data interpretation.
-- **Resolution:** Establish which deployed firmware requires migration.
-  Implement a bounded, partition-aware, versioned migration with completion
-  marker, or remove it if unsupported. Never treat an unrelated partition as
-  a legacy store.
+### TD-007 — Legacy configuration occupied a region labelled NVS
+- **Severity:** P1 · **Status:** Resolved at the partition-layout level
+- **Evidence:** The historical record at `0xA000` was inside the old
+  `0x9000..0xF000` partition labelled NVS.
+- **Resolution:** The region is now explicitly named `legacy_cfg`; the
+  historical address is preserved and generated from the canonical profile.
+  A separate NVS partition is reserved at `0x390000`. Build-time validation
+  proves both regions match the partition CSV and the legacy record fits
+  inside its dedicated region. Erasing the old record after successful
+  migration remains tracked under TD-009.
 
-### TD-008 — Board, partition and release geometry is duplicated
-- **Severity:** P1 · **Status:** Open
-- **Evidence:** Offsets/sizes and IDs appear in CSV, TOML/JSON, Rust constants
-  and Go release profile validation.
-- **Risk:** Partial updates can make settings writes, OTA slots and release
-  compatibility checks disagree.
-- **Resolution:** Generate derived values from one canonical board schema;
-  CI validates partition boundaries, offsets, sizes, linker/flash assumptions
-  and generated release metadata against that schema.
+### TD-008 — Board, partition and release geometry was duplicated
+- **Severity:** P1 · **Status:** Partially resolved
+- **Evidence:** The classic ESP32 TOML profile now generates firmware identity
+  and config offsets; build.rs checks flash bounds, alignment, overlaps,
+  config/legacy/NVS geometry and OTA slot count/size. CI compares the old JSON
+  release-tool profile with the TOML source.
+- **Risk:** The old JSON mirror and hardcoded config-size constant remain
+  transition-era duplication; runtime facts are not yet detected (TD-003).
+- **Resolution:** Remove the JSON mirror when Go v2 is retired and generate
+  all remaining storage constants, including config size, from the canonical
+  profile.
 
-### TD-009 — Settings lack a customer reset and migration lifecycle
+### TD-009 — Settings migration/reset lifecycle is incomplete
 - **Severity:** P2 · **Status:** Partially resolved
-- **Evidence:** The record has a format version, but migration is a hardcoded
-  legacy address. `encode_config` rejects empty Wi-Fi credentials and there
-  is no customer credential-clear/factory-reset operation.
-- **Risk:** Schema evolution becomes ad hoc and customers can be trapped with
-  stale credentials or require serial access.
-- **Resolution:** Added an MLR2 settings record that can persist an empty
-  credential state, a RAM credential-clear operation and backward decoding of
-  MLR1 records. New writes migrate to MLR2. A customer-facing authenticated
-  reset/reprovisioning flow and power-loss qualification are still required.
+- **Evidence:** MLR2 records support an empty Wi-Fi credential state, RAM
+  credential clearing and backward decoding of MLR1. New writes use MLR2.
+  There is no customer-facing authenticated reset/reprovisioning flow, and
+  the legacy record is not yet erased after migration.
+- **Risk:** Customers can remain trapped with stale credentials; old plaintext
+  credential bytes may remain in the legacy partition after migration.
+- **Resolution:** Add a safe reset/pairing flow, power-loss-safe migration
+  completion marker and best-effort verified erasure of the legacy region
+  after the new journal record is committed.
 
-### TD-010 — CI grants write permission to build and test steps
-- **Severity:** P2 · **Status:** Open
-- **Evidence:** `.github/workflows/rust-firmware.yml` grants
-  `contents: write` to the job that checks out and executes toolchains,
-  dependencies, tests and firmware builds.
-- **Risk:** A compromised dependency or test step can use the token to modify
-  repository contents.
-- **Resolution:** Split read-only validation from publication; give write
-  permission only to a minimal publishing job. Remove repository mutation
-  from build/test steps.
+### TD-010 — CI write permission was granted to build/test execution
+- **Severity:** P2 · **Status:** Resolved
+- **Evidence:** Previously the firmware build job held repository write access.
+- **Resolution:** Validation now has read-only contents permission. A separate
+  dependent publishing job receives write permission only after validation
+  succeeds.
 
-### TD-011 — One-command flasher queries the wrong workflow filename
-- **Severity:** P2 · **Status:** Open
-- **Evidence:** `flash-latest-linux.sh` requests `rust-experiment.yml`,
-  while the checked-in workflow is `rust-firmware.yml`.
-- **Risk:** Latest-build discovery fails despite successful CI runs.
-- **Resolution:** Correct the workflow identifier and smoke-test the lookup,
-  artifact selection and checksum verification.
+### TD-011 — One-command flasher queried the wrong workflow filename
+- **Severity:** P2 · **Status:** Resolved
+- **Evidence:** The flasher previously requested `rust-experiment.yml`.
+- **Resolution:** It now requests `rust-firmware.yml`; CI checks the reference.
+  The package flasher also verifies `SHA256SUMS` before flashing.
 
-### TD-012 — Documentation and policy changes bypass CI path filters
-- **Severity:** P2 · **Status:** Open
-- **Evidence:** Workflow path filters omit `docs/**`; pull-request filters
-  also omit `POLICIES.md`.
-- **Risk:** Changes to architecture, security policy and this debt register can
-  bypass expected automated review.
-- **Resolution:** Include docs and policy files in push and pull-request
-  filters, or remove path filters if the runtime cost is acceptable.
+### TD-012 — Documentation and policy changes could bypass CI filters
+- **Severity:** P2 · **Status:** Resolved
+- **Resolution:** Push and pull-request path filters include `docs/**` and
+  `POLICIES.md`.
 
-### TD-013 — No typed health model exists for startup/recovery decisions
-- **Severity:** P2 · **Status:** Resolved in the startup-health change
-- **Evidence:** Network/control status is represented by task-start atomics
-  and serial log messages rather than a shared typed state model.
-- **Risk:** OTA confirmation and future recovery logic infer health from
-  implementation details and can report false readiness.
-- **Resolution:** Added a no-allocation milestone model in
-  `lunar-core::health` and an atomic platform adapter. Serial logs are emitted
-  from the state transition that performs confirmation.
+### TD-013 — Startup/recovery decisions lacked a typed health model
+- **Severity:** P2 · **Status:** Resolved in code; runtime qualification open
+- **Resolution:** Added `lunar-core::health::StartupHealth` and an atomic
+  platform adapter. Required startup milestones are explicit and unit-tested.
 
 ### TD-014 — Chip-family compile support is conflated with board support
 - **Severity:** P2 · **Status:** Open
-- **Evidence:** ESP32-S3 is described as emulator-only, while common firmware
-  still compiles shared main/control/storage paths. Profiles are not the
-  authoritative initializer and the physical LED driver is absent.
-- **Risk:** A successful cross-compile/emulator boot can be mistaken for a
-  supported physical board.
-- **Resolution:** Separate chip HAL capability from concrete board support;
-  require explicit board implementation and qualification state before
-  enabling customer/production packaging.
+- **Evidence:** ESP32-S3 remains an emulator/portability target, not an approved
+  physical board. The actual LED driver is also not implemented.
+- **Risk:** A successful cross-compile/emulator boot can be mistaken for
+  manufacturing support.
+- **Resolution:** Require a concrete board profile, pin/clock/flash facts,
+  physical qualification and LED electrical interface before enabling a
+  production package for a new board.
 
 ### TD-015 — CI action/toolchain provenance is not uniformly pinned
 - **Severity:** P2 · **Status:** Open
-- **Evidence:** Actions use mutable major tags (checkout/cache/setup-go);
-  Xtensa setup uses a version tag. Some binary downloads are checksum-pinned,
-  but the approach is not uniform.
+- **Evidence:** Actions use mutable major tags (checkout/cache/setup-go), and
+  some toolchain setup relies on version tags rather than immutable digests.
 - **Risk:** Upstream tag movement or compromise can change build inputs without
   a repository change.
-- **Resolution:** Pin actions to reviewed commit SHAs, document update cadence,
-  verify toolchain downloads and tie caches to exact toolchain identities.
+- **Resolution:** Pin actions to reviewed commit SHAs, verify toolchain
+  downloads, document update cadence and tie caches to exact toolchain
+  identities.
 
-### TD-016 — OTA descriptor encodes two identical slot images
-- **Severity:** P2 · **Status:** Open
-- **Evidence:** The descriptor stores two image sizes/digests and the Go
-  release tool writes the same position-independent image as both
-  `app-a.bin` and `app-b.bin`; platform code selects the index by slot.
-- **Risk:** Release protocol is coupled to storage topology for no useful
-  product-level distinction.
-- **Resolution:** Replacement design authenticates one image artifact and
-  target compatibility; the device chooses the inactive slot from its own
-  validated partition table.
+### TD-016 — Provisional OTA v2 encodes two copies of one image
+- **Severity:** P2 · **Status:** Partially resolved
+- **Evidence:** The new Rust manifest authenticates one application image; the
+  old v2 descriptor still carries two slot hashes and the Go tool emits
+  `app-a.bin` and `app-b.bin`.
+- **Resolution:** Use the new single-image manifest and have the device select
+  its inactive partition from the validated partition table. Remove v2 only
+  after end-to-end replacement validation.
 
-### TD-017 — OTA version check has no persistent anti-rollback authority
+### TD-017 — OTA has no persistent anti-rollback authority
 - **Severity:** P1 · **Status:** Open
-- **Evidence:** Preflight compares the signed version to
-  `DeviceIdentity.current_version`, supplied by the caller. No persistent
-  trusted monotonic version is loaded/enforced before erase.
-- **Risk:** A valid old signed image can be accepted if the caller supplies
-  stale or resettable version state.
-- **Resolution:** Model anti-rollback and reset/power-loss semantics in
-  emulator/fault tests, then select hardware-backed production enforcement.
-  Physical eFuse programming remains disabled until explicitly approved.
+- **Evidence:** The provisional installer compares against a caller-supplied
+  `current_version`; no trusted monotonic floor is loaded and enforced
+  before erase. The new manifest includes a security version but no persistent
+  enforcement path yet.
+- **Risk:** An older, correctly signed release can be replayed if version state
+  is stale or resettable.
+- **Resolution:** Implement and fault-test a persistent development floor,
+  document its physical-attacker limitation, and design hardware-backed
+  production enforcement separately. Do not burn eFuses without explicit
+  approval.
 
-### TD-018 — Platform/storage adapters erase error context
+### TD-018 — Platform/storage adapters erase useful error context
 - **Severity:** P2 · **Status:** Open
 - **Evidence:** Flash, partition and OTA failures are commonly mapped to
   `()`; callers emit generic messages.
-- **Risk:** Permanent layout errors, transient I/O faults and integrity
-  failures cannot be handled or diagnosed differently.
+- **Risk:** Permanent layout errors, transient I/O faults and integrity failures
+  cannot be handled or diagnosed differently.
 - **Resolution:** Introduce typed error categories, bounded diagnostic codes
   and retryability semantics without logging secrets.
 
 ### TD-019 — OTA fault tests do not model the full device transaction
 - **Severity:** P1 · **Status:** Open
-- **Evidence:** Portable tests cover short reads, digests and readback, while
-  emulator rollback tests are separate from a real network-to-flash-to-boot
-  transaction. The fake flash does not model every power-loss/erase/write/
-  activate boundary or encrypted-flash behavior.
+- **Evidence:** Portable tests cover parts of parsing, digest and readback.
+  Emulator rollback tests are separate from a real network-to-flash-to-boot
+  transaction. There is no injected power loss at every erase/write/readback/
+  activate boundary.
 - **Risk:** Unit tests can pass while real interruption/reboot behavior fails.
-- **Resolution:** Add a fault-injecting flash/boot-state model for every
-  erase/write/read/activate boundary, stream truncation/trailing data,
-  alignment, slot bounds and restart; then perform approved hardware tests.
+- **Resolution:** Add a fault-injecting flash/boot model for every transaction
+  boundary, malformed/truncated HTTP response, digest mismatch, slot bounds,
+  restart and rollback. Then perform approved hardware qualification.
 
-The replacement OTA design is specified in [OTA_ARCHITECTURE.md](OTA_ARCHITECTURE.md). It is a deliberate redesign, not an incremental extension of v2.
+### TD-020 — Plain-HTTP update origin has not been selected
+- **Severity:** P1 · **Status:** Open
+- **Evidence:** The new architecture intentionally removes TLS and requires a
+  static HTTP origin that does not redirect to HTTPS. No production host,
+  domain, availability plan or artifact-retention policy is selected.
+- **Risk:** Firmware can be correct but devices cannot reach a reliable update
+  source. A provider that silently redirects to HTTPS breaks the protocol.
+- **Resolution:** Select a stable static HTTP origin, test it from the actual
+  ESP32 HTTP client, define immutable versioned paths and retention/rollback
+  policy. The origin is untrusted for authenticity; signatures remain the
+  authority.
+
+### TD-021 — Local control can cause excessive flash writes
+- **Severity:** P1 · **Status:** Open
+- **Evidence:** A successful state-changing GET currently calls
+  `FlashConfigStore::save`, which erases/writes a journal slot. There is no
+  authorization, rate limit or persistence debounce.
+- **Risk:** A LAN peer or rapidly moving brightness slider can cause avoidable
+  flash wear and degrade device lifetime.
+- **Resolution:** Separate volatile live lamp state from persisted preferences;
+  persist only deliberate changes after a debounce window, enforce request
+  rate limits and authorize writes. Test endurance/write counts.
+
+### TD-022 — 24/7 Wi-Fi, thermal and reconnect behavior is not qualified
+- **Severity:** P2 · **Status:** Open
+- **Evidence:** Station networking is started for normal operation. There is
+  no long-duration power/thermal evidence for the final enclosure, radio
+  duty-cycle policy or brownout/reconnect qualification.
+- **Risk:** Prototype behavior may not be safe or stable in a continuously
+  powered customer lamp.
+- **Resolution:** Measure the final board/enclosure under normal and poor
+  signal conditions; define reconnect/backoff and update-check scheduling;
+  test continuous operation and power interruption.
+
+### TD-023 — Physical LED output is not implemented
+- **Severity:** P1 · **Status:** Open
+- **Evidence:** The firmware currently has a software output/state loop, not a
+  qualified driver for the final warm-white LED strip and electrical
+  interface.
+- **Risk:** UI and state logic can pass tests while the actual lamp has
+  electrical, thermal, flicker or brightness-control defects.
+- **Resolution:** Select the LED strip/driver/interface, implement a
+  board-specific output driver and qualify current limits, thermal behavior,
+  startup/shutdown and fault handling.
 
 ## Resolution order
 
-1. Contain P1 risks: OTA confirmation, unauthenticated control, storage/NVS
-   overlap, hardcoded hardware identity and credential exposure design.
-2. Establish one source of truth for board profile, partition geometry,
-   settings schema and device health.
-3. Replace OTA coherently in Rust: release format/tool, signed metadata,
-   simple HTTP delivery, streaming installation, anti-rollback, activation,
-   rollback and fault injection. Retire Go/Worker only after replacement
-   coverage is complete.
-4. Harden CI permissions, provenance, action pinning and operator tooling.
-5. Complete onboarding, credential protection, physical LED integration and
-   long-duration hardware qualification.
+1. Finish the Rust OTA path: strict HTTP parser/client, static HTTP origin,
+   signed manifest preflight, bounded streaming, flash activation and
+   fault-injected recovery.
+2. Add persistent anti-rollback semantics and complete first-boot health
+   qualification while keeping physical eFuse programming disabled.
+3. Secure local control and stop state changes from causing flash writes on
+   every request.
+4. Complete runtime hardware detection and settings migration/reset.
+5. Define Secure Boot/flash encryption manufacturing and recovery without
+   performing irreversible operations.
+6. Complete captive-portal onboarding, physical LED driver, 24/7 thermal and
+   power qualification.
+7. Pin CI actions/toolchains and retire Go v2/Worker after replacement proof.
 
 ## Audit boundary
 
 This source audit cannot establish silicon eFuse behavior, physical flash
 semantics, RF/electrical/thermal performance or manufacturing recovery. These
-remain hardware qualification tasks under `POLICIES.md`. No hardware was
-flashed or provisioned during this audit.
+remain qualification tasks under `POLICIES.md`. No hardware was flashed or
+provisioned during this audit.
