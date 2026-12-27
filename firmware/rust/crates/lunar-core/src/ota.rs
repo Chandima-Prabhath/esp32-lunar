@@ -212,6 +212,7 @@ where
 {
     let descriptor = preflight(authenticator, identity, metadata, target, slot_capacity)
         .map_err(TransactionError::Preflight)?;
+    let reject = |error| TransactionError::Preflight(error);
     let image_index = target.image_index();
     let image_size = descriptor.image_size[image_index];
     let image_digest = descriptor.image_sha256[image_index];
