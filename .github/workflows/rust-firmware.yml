@@ -196,6 +196,9 @@ jobs:
 
       - name: Build classic ESP32 release firmware
         working-directory: firmware/rust
+        env:
+          LUNAR_FIRMWARE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ota && inputs.firmware_version || '1' }}
+          LUNAR_SECURITY_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ota && inputs.security_version || '0' }}
         run: cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf
 
       - name: Verify physical eFuse provisioning is fail-closed
@@ -422,7 +425,8 @@ jobs:
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-rollback-test-candidate \
             --target-dir target/ota-rollback-candidate
-          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+          LUNAR_FIRMWARE_VERSION=2 LUNAR_SECURITY_VERSION=1 \
+            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-confirm-test-candidate \
             --target-dir target/ota-confirm-candidate
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
@@ -436,7 +440,7 @@ jobs:
             target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-confirm-candidate.bin"
           python3 - <<'PY'
           from pathlib import Path
-          import os, struct, zlib
+          import hashlib, os, struct, zlib
           temp = Path(os.environ["RUNNER_TEMP"])
           flash_size, ota0, otadata = 0x400000, 0x140000, 0xF000
           factory = (temp / "ota-rollback-factory.bin").read_bytes()
@@ -457,21 +461,22 @@ jobs:
               flash[ota0:ota0 + len(app)] = app
               flash[otadata:otadata + len(entry)] = entry
               if output == "ota-confirm-flash.bin":
-                  # Seed the same two-slot OTA-state journal used by firmware.
-                  state_offset = 0x383000  # config 0x381000 + two 4 KiB sectors
-                  state = bytearray(68)
+                  # Seed schema 2 using the exact candidate bytes, digest and length.
+                  state_offset = 0x383000
+                  state = bytearray(72)
                   state[0:4] = b"LSTA"
-                  state[4:6] = struct.pack("<H", 1)
-                  state[8:12] = struct.pack("<I", 1)  # journal generation
-                  state[12:16] = struct.pack("<I", 0)  # confirmed firmware
+                  state[4:6] = struct.pack("<H", 2)
+                  state[8:12] = struct.pack("<I", 1)
+                  state[12:16] = struct.pack("<I", 1)  # confirmed firmware
                   state[16:20] = struct.pack("<I", 0)  # confirmed security
                   state[20:24] = struct.pack("<I", 2)  # pending firmware
                   state[24:28] = struct.pack("<I", 1)  # pending security
                   state[28] = 1  # OtaSlot::A / ota_0
-                  state[32:64] = bytes([0xA5]) * 32
-                  state[64:68] = struct.pack("<I", zlib.crc32(state[:64]) & 0xFFFFFFFF)
-                  flash[state_offset:state_offset + 68] = state
-                  flash[state_offset + 68:state_offset + 72] = struct.pack("<I", 0x4F544143)
+                  state[32:64] = hashlib.sha256(app).digest()
+                  state[64:68] = struct.pack("<I", len(app))
+                  state[68:72] = struct.pack("<I", zlib.crc32(state[:68]) & 0xFFFFFFFF)
+                  flash[state_offset:state_offset + 72] = state
+                  flash[state_offset + 72:state_offset + 76] = struct.pack("<I", 0x4F544143)
               (temp / output).write_bytes(flash)
           make_flash(rollback, "ota-rollback-flash.bin")
           make_flash(confirm, "ota-confirm-flash.bin")

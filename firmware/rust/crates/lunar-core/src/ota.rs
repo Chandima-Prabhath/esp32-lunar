@@ -33,6 +33,7 @@ pub struct PendingOta {
     pub firmware_version: u32,
     pub security_version: u32,
     pub target_slot: OtaSlot,
+    pub image_size: u32,
     pub image_sha256: [u8; 32],
 }
 
@@ -48,11 +49,13 @@ pub enum OtaStateError {
     PendingAlreadyExists,
     FirmwareVersionNotNewer,
     SecurityVersionRollback,
+    InvalidRunningImage,
 }
 
-pub const OTA_STATE_RECORD_SIZE: usize = 68;
+pub const OTA_STATE_RECORD_SIZE: usize = 72;
 const OTA_STATE_MAGIC: [u8; 4] = *b"LSTA";
-const OTA_STATE_SCHEMA: u16 = 1;
+const OTA_STATE_SCHEMA: u16 = 2;
+const OTA_STATE_LEGACY_SCHEMA: u16 = 1;
 
 impl OtaVersionState {
     pub const fn empty() -> Self {
@@ -75,6 +78,45 @@ impl OtaVersionState {
         self.pending
     }
 
+    /// Seed an erased journal from the descriptor embedded in the image that
+    /// is actually running. The caller must persist this before allowing OTA.
+    pub fn from_running_image(
+        firmware_version: u32,
+        security_version: u32,
+    ) -> Result<Self, OtaStateError> {
+        if firmware_version == 0 {
+            return Err(OtaStateError::InvalidRunningImage);
+        }
+        Ok(Self {
+            confirmed_firmware_version: firmware_version,
+            confirmed_security_version: security_version,
+            pending: None,
+        })
+    }
+
+    /// Reconcile a valid journal with the running image descriptor. A pending
+    /// candidate is handled only by bootloader confirmation, never by seeding.
+    pub fn reconcile_running_image(
+        &mut self,
+        firmware_version: u32,
+        security_version: u32,
+    ) -> Result<bool, OtaStateError> {
+        if self.pending.is_some() {
+            return Err(OtaStateError::PendingAlreadyExists);
+        }
+        if firmware_version == 0
+            || firmware_version < self.confirmed_firmware_version
+            || security_version < self.confirmed_security_version
+        {
+            return Err(OtaStateError::InvalidRunningImage);
+        }
+        let changed = firmware_version > self.confirmed_firmware_version
+            || security_version > self.confirmed_security_version;
+        self.confirmed_firmware_version = firmware_version;
+        self.confirmed_security_version = security_version;
+        Ok(changed)
+    }
+
     pub fn stage(
         &mut self,
         manifest: &UpdateManifest,
@@ -93,6 +135,7 @@ impl OtaVersionState {
             firmware_version: manifest.firmware_version,
             security_version: manifest.security_version,
             target_slot,
+            image_size: manifest.image_size,
             image_sha256: manifest.image_sha256,
         });
         Ok(())
@@ -136,13 +179,17 @@ pub fn encode_ota_version_state(
         if pending.security_version < state.confirmed_security_version {
             return Err(OtaStateError::SecurityVersionRollback);
         }
+        if pending.image_size == 0 || pending.image_sha256.iter().all(|byte| *byte == 0) {
+            return Err(OtaStateError::InvalidRunningImage);
+        }
         output[20..24].copy_from_slice(&pending.firmware_version.to_le_bytes());
         output[24..28].copy_from_slice(&pending.security_version.to_le_bytes());
         output[28] = match pending.target_slot { OtaSlot::A => 1, OtaSlot::B => 2 };
         output[32..64].copy_from_slice(&pending.image_sha256);
+        output[64..68].copy_from_slice(&pending.image_size.to_le_bytes());
     }
-    let crc = ota_state_crc32(&output[..64]);
-    output[64..68].copy_from_slice(&crc.to_le_bytes());
+    let crc = ota_state_crc32(&output[..68]);
+    output[68..72].copy_from_slice(&crc.to_le_bytes());
     Ok(())
 }
 
@@ -150,27 +197,48 @@ pub fn decode_ota_version_state(
     input: &[u8; OTA_STATE_RECORD_SIZE],
 ) -> Option<(u32, OtaVersionState)> {
     if input[0..4] != OTA_STATE_MAGIC
-        || u16::from_le_bytes([input[4], input[5]]) != OTA_STATE_SCHEMA
         || input[6..8] != [0, 0]
         || input[29..32] != [0, 0, 0]
-        || u32::from_le_bytes(input[64..68].try_into().ok()?) != ota_state_crc32(&input[..64])
     {
         return None;
     }
+
+    let schema = u16::from_le_bytes([input[4], input[5]]);
+    let (crc_offset, crc_end) = match schema {
+        OTA_STATE_LEGACY_SCHEMA => (64, 68),
+        OTA_STATE_SCHEMA => (68, 72),
+        _ => return None,
+    };
+    let crc = u32::from_le_bytes(input[crc_offset..crc_end].try_into().ok()?);
+    if crc != ota_state_crc32(&input[..crc_offset]) {
+        return None;
+    }
+
     let generation = u32::from_le_bytes(input[8..12].try_into().ok()?);
     let confirmed_firmware_version = u32::from_le_bytes(input[12..16].try_into().ok()?);
     let confirmed_security_version = u32::from_le_bytes(input[16..20].try_into().ok()?);
     let pending_firmware_version = u32::from_le_bytes(input[20..24].try_into().ok()?);
     let pending_security_version = u32::from_le_bytes(input[24..28].try_into().ok()?);
+    let pending_image_size = if schema == OTA_STATE_SCHEMA {
+        u32::from_le_bytes(input[64..68].try_into().ok()?)
+    } else {
+        // Schema 1 did not persist the signed image length. Such a pending
+        // record is retained for recovery but cannot be confirmed by digest.
+        0
+    };
     let pending = match input[28] {
         0 if pending_firmware_version == 0
             && pending_security_version == 0
-            && input[32..64].iter().all(|byte| *byte == 0) => None,
+            && input[32..64].iter().all(|byte| *byte == 0)
+            && pending_image_size == 0 => None,
         1 | 2 if pending_firmware_version > confirmed_firmware_version
-            && pending_security_version >= confirmed_security_version => Some(PendingOta {
+            && pending_security_version >= confirmed_security_version
+            && input[32..64].iter().any(|byte| *byte != 0)
+            && (schema == OTA_STATE_LEGACY_SCHEMA || pending_image_size > 0) => Some(PendingOta {
                 firmware_version: pending_firmware_version,
                 security_version: pending_security_version,
                 target_slot: if input[28] == 1 { OtaSlot::A } else { OtaSlot::B },
+                image_size: pending_image_size,
                 image_sha256: input[32..64].try_into().ok()?,
             }),
         _ => return None,
@@ -181,6 +249,43 @@ pub fn decode_ota_version_state(
         pending,
     }))
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OtaJournalSlot {
+    A,
+    B,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OtaJournalSlotState {
+    Erased,
+    Valid(u32, OtaVersionState),
+    Corrupt,
+}
+
+/// Select the newest recoverable OTA journal slot. A torn peer does not hide
+/// a valid committed record; two invalid/non-erased slots are a hard error.
+pub fn select_newest_ota_state(
+    a: OtaJournalSlotState,
+    b: OtaJournalSlotState,
+) -> Result<Option<(u32, OtaVersionState, OtaJournalSlot)>, ()> {
+    match (a, b) {
+        (OtaJournalSlotState::Valid(ga, sa), OtaJournalSlotState::Valid(gb, sb)) => {
+            if crate::sequence_is_newer(gb, ga) {
+                Ok(Some((gb, sb, OtaJournalSlot::B)))
+            } else {
+                Ok(Some((ga, sa, OtaJournalSlot::A)))
+            }
+        }
+        (OtaJournalSlotState::Valid(generation, state), _) =>
+            Ok(Some((generation, state, OtaJournalSlot::A))),
+        (_, OtaJournalSlotState::Valid(generation, state)) =>
+            Ok(Some((generation, state, OtaJournalSlot::B))),
+        (OtaJournalSlotState::Erased, OtaJournalSlotState::Erased) => Ok(None),
+        _ => Err(()),
+    }
+}
+
 
 fn ota_state_crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
@@ -802,8 +907,65 @@ mod tests {
         let (generation, decoded) = decode_ota_version_state(&encoded).unwrap();
         assert_eq!(generation, 17);
         assert_eq!(decoded, state);
+        assert_eq!(decoded.pending().unwrap().image_size, bytes.len() as u32);
         encoded[20] ^= 1;
         assert!(decode_ota_version_state(&encoded).is_none());
+    }
+
+    #[test]
+    fn schema_one_pending_record_is_read_but_cannot_be_digest_confirmed() {
+        let mut legacy = [0u8; OTA_STATE_RECORD_SIZE];
+        legacy[0..4].copy_from_slice(&OTA_STATE_MAGIC);
+        legacy[4..6].copy_from_slice(&OTA_STATE_LEGACY_SCHEMA.to_le_bytes());
+        legacy[8..12].copy_from_slice(&7u32.to_le_bytes());
+        legacy[12..16].copy_from_slice(&6u32.to_le_bytes());
+        legacy[16..20].copy_from_slice(&1u32.to_le_bytes());
+        legacy[20..24].copy_from_slice(&8u32.to_le_bytes());
+        legacy[24..28].copy_from_slice(&1u32.to_le_bytes());
+        legacy[28] = 2;
+        legacy[32..64].copy_from_slice(&[0x5a; 32]);
+        let crc = ota_state_crc32(&legacy[..64]);
+        legacy[64..68].copy_from_slice(&crc.to_le_bytes());
+        let (generation, state) = decode_ota_version_state(&legacy).unwrap();
+        assert_eq!(generation, 7);
+        assert_eq!(state.pending().unwrap().image_size, 0);
+        assert_eq!(state.pending().unwrap().target_slot, OtaSlot::B);
+    }
+
+    #[test]
+    fn ota_journal_selection_fails_closed_without_a_valid_committed_slot() {
+        let state = OtaVersionState::from_running_image(4, 1).unwrap();
+        assert_eq!(
+            select_newest_ota_state(
+                OtaJournalSlotState::Valid(9, state),
+                OtaJournalSlotState::Corrupt,
+            ),
+            Ok(Some((9, state, OtaJournalSlot::A))),
+        );
+        assert_eq!(
+            select_newest_ota_state(
+                OtaJournalSlotState::Erased,
+                OtaJournalSlotState::Corrupt,
+            ),
+            Err(()),
+        );
+        assert_eq!(
+            select_newest_ota_state(
+                OtaJournalSlotState::Erased,
+                OtaJournalSlotState::Erased,
+            ),
+            Ok(None),
+        );
+    }
+
+    #[test]
+    fn running_image_seeds_and_reconciles_the_confirmed_floor() {
+        let mut state = OtaVersionState::from_running_image(10, 2).unwrap();
+        assert_eq!(state.confirmed_firmware_version(), 10);
+        assert_eq!(state.confirmed_security_version(), 2);
+        assert_eq!(state.reconcile_running_image(11, 2), Ok(true));
+        assert_eq!(state.confirmed_firmware_version(), 11);
+        assert_eq!(state.reconcile_running_image(10, 1), Err(OtaStateError::InvalidRunningImage));
     }
 
     #[test]

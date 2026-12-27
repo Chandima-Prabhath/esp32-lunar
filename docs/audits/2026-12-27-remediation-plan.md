@@ -36,6 +36,17 @@ The storage pool occupies 12 of the 16 sectors in lunar_cfg (48 KiB), after two 
 
 **Hardware qualification still required:** verify the flash part and datasheet; measure worst-case save/GC latency, heap/stack high-water marks and temperature; power-cut real hardware through erase/program/commit/migration; validate the module's flash multiwrite behavior; and migrate a real device containing the oldest supported journal format. The 48 KiB map remains on experimental; do not promote it to production until these gates are signed off.
 
+
+### OTA transaction hardening (2026-12-27)
+
+The OTA journal is schema 2 and stores the signed image length alongside its SHA-256 digest. Schema-1 records remain readable; legacy pending records lack an image length and cannot be digest-confirmed. The two-slot reader distinguishes erased, valid and corrupt records: a valid slot survives a torn peer, while two non-erased invalid slots fail closed instead of resetting the downgrade floor.
+
+On first use of a genuinely erased journal, the confirmed firmware/security floor is seeded from the numeric version and secure-version fields embedded in the running ESP application descriptor. A valid older journal is reconciled upward to the running descriptor only when no candidate is pending; it is never lowered. Release packaging now builds the application descriptor with the same firmware/security version inputs used by the signed manifest.
+
+Boot confirmation is bound to the pending target slot, the running application descriptor's firmware/security versions, and a SHA-256 readback of the actual booted application partition over the exact signed image length. The bootloader is marked valid only after all checks pass and startup health is ready. A factory/previous-slot boot discards orphan pending metadata so rollback does not permanently block recovery. Transient confirmation errors receive a bounded five-second retry.
+
+CI confirmation fixtures seed schema 2 using the actual candidate image digest and length. This remains emulator evidence; physical brownout and bootloader behavior still require hardware qualification.
+
 ## 3. Dependency-ordered remediation
 
 ### Phase 0 — Preserve evidence and establish invariants

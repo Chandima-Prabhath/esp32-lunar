@@ -36,7 +36,19 @@ const TARGET_LABEL: &str = "ESP32";
 #[cfg(feature = "chip-esp32s3")]
 const TARGET_LABEL: &str = "ESP32-S3";
 
-esp_bootloader_esp_idf::esp_app_desc!();
+include!(concat!(env!("OUT_DIR"), "/ota_build_identity.rs"));
+
+esp_bootloader_esp_idf::esp_app_desc!(
+    env!("LUNAR_FIRMWARE_VERSION_STR"),
+    env!("CARGO_PKG_NAME"),
+    esp_bootloader_esp_idf::BUILD_TIME,
+    esp_bootloader_esp_idf::BUILD_DATE,
+    esp_bootloader_esp_idf::ESP_IDF_COMPATIBLE_VERSION,
+    esp_bootloader_esp_idf::MMU_PAGE_SIZE,
+    0,
+    u16::MAX,
+    LUNAR_SECURITY_VERSION
+);
 
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();

@@ -102,7 +102,34 @@ fn generate_board_profile(profile_source: &str, profile_path: &Path, chip: &str)
     fs::write(out.join("board_profile.rs"), generated).expect("Cannot write generated board profile");
 }
 
+fn parse_build_version(value: &str, name: &str) -> u32 {
+    let parsed = if let Some(hex) = value.strip_prefix("0x") {
+        u32::from_str_radix(hex, 16)
+    } else {
+        value.parse::<u32>()
+    };
+    parsed.unwrap_or_else(|_| panic!("{name} must be an unsigned integer"))
+}
+
+fn generate_ota_build_identity() {
+    println!("cargo:rerun-if-env-changed=LUNAR_FIRMWARE_VERSION");
+    println!("cargo:rerun-if-env-changed=LUNAR_SECURITY_VERSION");
+    let firmware_input = env::var("LUNAR_FIRMWARE_VERSION").unwrap_or_else(|_| "1".into());
+    let security_input = env::var("LUNAR_SECURITY_VERSION").unwrap_or_else(|_| "0".into());
+    let firmware_number = parse_build_version(&firmware_input, "LUNAR_FIRMWARE_VERSION");
+    let security_number = parse_build_version(&security_input, "LUNAR_SECURITY_VERSION");
+    assert!(firmware_number > 0, "LUNAR_FIRMWARE_VERSION must be nonzero");
+    println!("cargo:rustc-env=LUNAR_FIRMWARE_VERSION_STR={firmware_number}");
+    let generated = format!(
+        "pub const LUNAR_FIRMWARE_VERSION: u32 = {firmware_number};\npub const LUNAR_SECURITY_VERSION: u32 = {security_number};\n"
+    );
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR missing"));
+    fs::write(out.join("ota_build_identity.rs"), generated)
+        .expect("Cannot write OTA build identity");
+}
+
 fn main() {
+    generate_ota_build_identity();
     let policy_path = PathBuf::from("security/efuse-policy.toml");
     println!("cargo:rerun-if-changed={}", policy_path.display());
     println!("cargo:rerun-if-env-changed=LUNAR_CONFIRM_PHYSICAL_EFUSE_BURNS");

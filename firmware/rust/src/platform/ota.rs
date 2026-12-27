@@ -246,16 +246,38 @@ pub async fn check_and_install(
 
     let mut state_store = FlashConfigStore::new(flash, table_buffer)
         .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
-    let version_state = state_store.load_ota_version_state()
+    let running_version = crate::ESP_APP_DESC.version().parse::<u32>()
         .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+    let running_security_version = crate::ESP_APP_DESC.secure_version();
+    let mut version_state = state_store.load_ota_version_state()
+        .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+    let version_state = match version_state.as_mut() {
+        Some(state) => {
+            if state.pending().is_some() {
+                return Err(super::ota_transport::OtaTransportError::PendingCandidate);
+            }
+            let changed = state.reconcile_running_image(running_version, running_security_version)
+                .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+            if changed {
+                state_store.save_ota_version_state(state)
+                    .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+            }
+            *state
+        }
+        None => {
+            let seeded = lunar_core::ota::OtaVersionState::from_running_image(
+                running_version, running_security_version,
+            ).map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+            state_store.seed_ota_version_state(&seeded)
+                .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+            seeded
+        }
+    };
     let runtime = crate::platform::board::verify_runtime_identity(
         state_store.flash_capacity(),
         state_store.flash_jedec_id(),
     ).map_err(|_| super::ota_transport::OtaTransportError::HardwareIdentityMismatch)?;
     drop(state_store);
-    if version_state.pending().is_some() {
-        return Err(super::ota_transport::OtaTransportError::PendingCandidate);
-    }
     let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
         .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
     let identity = prototype_identity(

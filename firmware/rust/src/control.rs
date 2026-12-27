@@ -23,20 +23,34 @@ const BREATHING: u32 = 1;
 const PULSE: u32 = 2;
 const SETTINGS_DEBOUNCE_MS: u64 = 1_000;
 const SETTINGS_RETRY_MS: u64 = 5_000;
+const OTA_CONFIRM_RETRY_MS: u64 = 5_000;
 
 static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 
-fn maybe_confirm_pending_ota(store: &mut FlashConfigStore, attempted: &mut bool) {
-    if *attempted || !health::is_ready() {
+fn maybe_confirm_pending_ota(
+    store: &mut FlashConfigStore,
+    attempted: &mut bool,
+    retry_at_ms: &mut u64,
+) {
+    let now = Instant::now().as_millis();
+    if *attempted || !health::is_ready() || now < *retry_at_ms {
         return;
     }
-    *attempted = true;
     match store.confirm_pending_ota() {
-        Ok(true) => println!("OTA: pending image confirmed after all startup milestones."),
-        Ok(false) => println!("OTA: no pending image confirmation required."),
-        Err(_) => println!("OTA: could not confirm pending image; rollback remains armed."),
+        Ok(true) => {
+            *attempted = true;
+            println!("OTA: pending image confirmed after digest verification and startup health.");
+        }
+        Ok(false) => {
+            *attempted = true;
+            println!("OTA: no pending image confirmation required (or bootloader rollback recovered).");
+        }
+        Err(_) => {
+            *retry_at_ms = now.saturating_add(OTA_CONFIRM_RETRY_MS);
+            println!("OTA: confirmation failed; retry scheduled while rollback remains armed.");
+        }
     }
 }
 
@@ -50,18 +64,35 @@ async fn accept_or_flush_pending_settings(
     last_persisted: &mut DeviceConfig,
     save_deadline_ms: &mut Option<u64>,
     confirmation_attempted: &mut bool,
+    confirmation_retry_at_ms: &mut u64,
 ) -> bool {
-    enum Event { Accepted, Failed, FlushSettings }
+    enum Event { Accepted, Failed, FlushSettings, RetryConfirmation }
     let mut accept = core::pin::pin!(socket.accept(80));
     loop {
-        let event = if let Some(deadline) = *save_deadline_ms {
-            let remaining = deadline.saturating_sub(Instant::now().as_millis());
+        let now = Instant::now().as_millis();
+        let confirmation_deadline = if !*confirmation_attempted {
+            Some(if *confirmation_retry_at_ms > now {
+                *confirmation_retry_at_ms
+            } else {
+                now.saturating_add(OTA_CONFIRM_RETRY_MS)
+            })
+        } else {
+            None
+        };
+        let deadline = match (*save_deadline_ms, confirmation_deadline) {
+            (Some(settings), Some(confirm)) => Some(core::cmp::min(settings, confirm)),
+            (Some(settings), None) => Some(settings),
+            (None, Some(confirm)) => Some(confirm),
+            (None, None) => None,
+        };
+        let event = if let Some(deadline) = deadline {
+            let remaining = deadline.saturating_sub(now);
             let mut timer = core::pin::pin!(Timer::after(Duration::from_millis(remaining)));
             core::future::poll_fn(|cx| {
                 match accept.as_mut().poll(cx) {
                     Poll::Ready(Ok(())) => {
                         health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        maybe_confirm_pending_ota(store, confirmation_attempted, confirmation_retry_at_ms);
                         Poll::Ready(Event::Accepted)
                     }
                     Poll::Ready(Err(error)) => {
@@ -70,9 +101,14 @@ async fn accept_or_flush_pending_settings(
                     }
                     Poll::Pending => {
                         health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        maybe_confirm_pending_ota(store, confirmation_attempted, confirmation_retry_at_ms);
                         if timer.as_mut().poll(cx).is_ready() {
-                            Poll::Ready(Event::FlushSettings)
+                            let now = Instant::now().as_millis();
+                            if save_deadline_ms.is_some_and(|settings| now >= settings) {
+                                Poll::Ready(Event::FlushSettings)
+                            } else {
+                                Poll::Ready(Event::RetryConfirmation)
+                            }
                         } else {
                             Poll::Pending
                         }
@@ -84,7 +120,7 @@ async fn accept_or_flush_pending_settings(
                 match accept.as_mut().poll(cx) {
                     Poll::Ready(Ok(())) => {
                         health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        maybe_confirm_pending_ota(store, confirmation_attempted, confirmation_retry_at_ms);
                         Poll::Ready(Event::Accepted)
                     }
                     Poll::Ready(Err(error)) => {
@@ -93,7 +129,7 @@ async fn accept_or_flush_pending_settings(
                     }
                     Poll::Pending => {
                         health::mark(StartupMilestone::ControlListenerReady);
-                        maybe_confirm_pending_ota(store, confirmation_attempted);
+                        maybe_confirm_pending_ota(store, confirmation_attempted, confirmation_retry_at_ms);
                         Poll::Pending
                     }
                 }
@@ -103,6 +139,7 @@ async fn accept_or_flush_pending_settings(
         match event {
             Event::Accepted => return true,
             Event::Failed => return false,
+            Event::RetryConfirmation => continue,
             Event::FlushSettings => {
                 *save_deadline_ms = None;
                 if *settings == *last_persisted {
@@ -143,6 +180,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
     let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
     socket.set_timeout(Some(Duration::from_secs(8)));
     let mut confirmation_attempted = false;
+    let mut confirmation_retry_at_ms = 0;
     let mut last_persisted = settings;
     let mut save_deadline_ms: Option<u64> = None;
 
@@ -154,6 +192,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
             &mut last_persisted,
             &mut save_deadline_ms,
             &mut confirmation_attempted,
+            &mut confirmation_retry_at_ms,
         ).await;
         if !accepted {
             continue;
