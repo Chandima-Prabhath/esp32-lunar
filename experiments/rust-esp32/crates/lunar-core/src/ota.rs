@@ -934,10 +934,7 @@ pub mod http {
                 b"Sun, 27 Dec 2026 09:00:00 PST".as_slice(),
                 b"Sun, 27 Dec 2026 09:00:60 GMT".as_slice(),
             ] {
-                let mut response = std::vec::Vec::from(&b"HTTP/1.1 200 OK\\r\\nDate: "[..]);
-                response.extend_from_slice(date);
-                response.extend_from_slice(b"\\r\\n\\r\\n");
-                assert_eq!(parse_response_head(&response), Err(ParseError::InvalidDate));
+                assert_eq!(parse_http_date(date), Err(ParseError::InvalidDate));
             }
             assert_eq!(
                 parse_response_head(b"HTTP/1.1 200 OK\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\nDate: Sun, 27 Dec 2026 09:00:00 GMT\\r\\n\\r\\n"),
