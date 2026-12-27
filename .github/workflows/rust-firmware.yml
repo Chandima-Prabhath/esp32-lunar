@@ -467,6 +467,24 @@ jobs:
                   raise SystemExit(f"{candidate.name} does not contain standalone app bytes")
               flash[ota0:ota0 + len(app)] = app
               flash[otadata:otadata + len(entry)] = entry
+              if output == "ota-rollback-flash.bin":
+                  # The candidate must leave this record pending; after the
+                  # bootloader rolls back to factory, firmware must clear it.
+                  state_offset = 0x383000
+                  state = bytearray(72)
+                  state[0:4] = b"LSTA"
+                  state[4:6] = struct.pack("<H", 2)
+                  state[8:12] = struct.pack("<I", 1)
+                  state[12:16] = struct.pack("<I", 1)
+                  state[16:20] = struct.pack("<I", 0)
+                  state[20:24] = struct.pack("<I", 2)
+                  state[24:28] = struct.pack("<I", 1)
+                  state[28] = 1
+                  state[32:64] = bytes([0x5A]) * 32
+                  state[64:68] = struct.pack("<I", 1)
+                  state[68:72] = struct.pack("<I", zlib.crc32(state[:68]) & 0xFFFFFFFF)
+                  flash[state_offset:state_offset + 72] = state
+                  flash[state_offset + 72:state_offset + 76] = struct.pack("<I", 0x4F544143)
               if output == "ota-confirm-flash.bin":
                   # Seed schema 2 using the exact candidate bytes, digest and length.
                   state_offset = 0x383000
@@ -489,7 +507,7 @@ jobs:
           make_flash(confirm, "ota-confirm-flash.bin", confirm_app)
           PY
 
-      - name: Verify unconfirmed OTA candidate rolls back
+      - name: Verify unconfirmed OTA candidate rolls back and clears orphan state
         shell: bash
         run: |
           set -euo pipefail
@@ -518,6 +536,30 @@ jobs:
             --exit-on "OTA_CONFIRM_TEST: PERSISTED" 2>&1 | tee "$second"
           grep -F "OTA_CONFIRM_TEST: PERSISTED" "$second"
           ! grep -Fq "OTA_CONFIRM_TEST: CONFIRMED" "$second"
+
+      - name: Verify OTA version floor seeds from the running descriptor
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          LUNAR_FIRMWARE_VERSION=7 LUNAR_SECURITY_VERSION=2 \
+            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-state-seed-test \
+            --target-dir target/ota-state-seed-test
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/ota-state-seed-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            "$RUNNER_TEMP/ota-state-seed-test.bin"
+          image="$RUNNER_TEMP/ota-state-seed-test.bin"
+          first="$RUNNER_TEMP/ota-state-seed-first-boot.log"
+          second="$RUNNER_TEMP/ota-state-seed-second-boot.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_STATE_SEED_TEST: SEEDED" --save-state 2>&1 | tee "$first"
+          grep -F "OTA_STATE_SEED_TEST: SEEDED" "$first"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+            --exit-on "OTA_STATE_SEED_TEST: PERSISTED" 2>&1 | tee "$second"
+          grep -F "OTA_STATE_SEED_TEST: PERSISTED" "$second"
 
       # ESP32-S3 is a compile/emulator portability target, not approved hardware.
       - name: Build ESP32-S3 portability target

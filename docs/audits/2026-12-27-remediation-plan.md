@@ -45,7 +45,9 @@ On first use of a genuinely erased journal, the confirmed firmware/security floo
 
 Boot confirmation is bound to the pending target slot, the running application descriptor's firmware/security versions, and a SHA-256 readback of the actual booted application partition over the exact signed image length. The bootloader is marked valid only after all checks pass and startup health is ready. A factory/previous-slot boot discards orphan pending metadata so rollback does not permanently block recovery. Transient confirmation errors receive a bounded five-second retry.
 
-CI confirmation fixtures seed schema 2 using the actual candidate image digest and length. This remains emulator evidence; physical brownout and bootloader behavior still require hardware qualification.
+CI confirmation fixtures seed schema 2 using the actual candidate image digest and length.
+
+Additional OTA emulator qualification covers two persistence boundaries: a factory rollback must clear the orphan pending record before declaring recovery, and a genuinely erased OTA journal must seed its confirmed firmware/security floor from the running application descriptor and retain it across a simulated reboot. This remains emulator evidence; physical brownout and bootloader behavior still require hardware qualification.
 
 ## 3. Dependency-ordered remediation
 

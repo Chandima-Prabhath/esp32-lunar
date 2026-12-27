@@ -153,8 +153,8 @@ async fn main(spawner: Spawner) -> ! {
 
     println!("ESP32 Lunar Rust experiment");
     println!("Target: {TARGET_LABEL} (selected by an explicit build feature)");
-    #[cfg(feature = "ota-rollback-test-factory")]
-    println!("OTA_ROLLBACK_TEST: FACTORY");
+    // The factory rollback marker is emitted only after orphan OTA metadata is
+    // cleared and verified below.
     #[cfg(feature = "ota-rollback-test-candidate")]
     println!("OTA_ROLLBACK_TEST: CANDIDATE");
     println!("Board profile: {}", platform::board::PROFILE_ID);
@@ -188,6 +188,62 @@ async fn main(spawner: Spawner) -> ! {
     );
     store.validate_partition_layout()
         .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
+
+    #[cfg(feature = "ota-rollback-test-factory")]
+    {
+        let confirmed = store.confirm_pending_ota()
+            .unwrap_or_else(|_| panic!("Factory rollback could not reconcile OTA journal"));
+        if confirmed {
+            panic!("Factory boot must never confirm an OTA candidate");
+        }
+        let state = store.load_ota_version_state()
+            .unwrap_or_else(|_| panic!("Factory rollback could not read OTA journal"))
+            .unwrap_or_else(|| panic!("Factory rollback lost the OTA journal"));
+        if state.pending().is_some() {
+            panic!("Factory rollback left orphan pending OTA metadata");
+        }
+        println!("OTA_ROLLBACK_TEST: FACTORY");
+        loop {
+            core::future::pending::<()>().await;
+        }
+    }
+
+    #[cfg(feature = "ota-state-seed-test")]
+    {
+        let running_version = crate::ESP_APP_DESC.version().parse::<u32>()
+            .unwrap_or_else(|_| panic!("OTA seed test descriptor version is invalid"));
+        let running_security = crate::ESP_APP_DESC.secure_version();
+        match store.load_ota_version_state()
+            .unwrap_or_else(|_| panic!("OTA seed test could not read OTA journal"))
+        {
+            None => {
+                let seeded = lunar_core::ota::OtaVersionState::from_running_image(
+                    running_version, running_security,
+                ).unwrap_or_else(|_| panic!("OTA seed test rejected running image identity"));
+                store.seed_ota_version_state(&seeded)
+                    .unwrap_or_else(|_| panic!("OTA seed test could not persist running floor"));
+                let readback = store.load_ota_version_state()
+                    .unwrap_or_else(|_| panic!("OTA seed test could not read back floor"))
+                    .unwrap_or_else(|| panic!("OTA seed test did not persist floor"));
+                if readback != seeded {
+                    panic!("OTA seed test readback mismatch");
+                }
+                println!("OTA_STATE_SEED_TEST: SEEDED");
+            }
+            Some(state) => {
+                if state.confirmed_firmware_version() != running_version
+                    || state.confirmed_security_version() != running_security
+                    || state.pending().is_some()
+                {
+                    panic!("OTA seed test persisted floor does not match running image");
+                }
+                println!("OTA_STATE_SEED_TEST: PERSISTED");
+            }
+        }
+        loop {
+            core::future::pending::<()>().await;
+        }
+    }
 
     // Never allow a firmware built for another package, silicon revision or
     // flash density to proceed into network setup or OTA.

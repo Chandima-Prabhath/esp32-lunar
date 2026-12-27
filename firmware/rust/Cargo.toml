@@ -15,6 +15,7 @@ chip-esp32s3 = ["esp-hal/esp32s3", "esp-println/esp32s3", "esp-bootloader-esp-id
 ota-rollback-test-factory = []
 ota-rollback-test-candidate = []
 ota-confirm-test-candidate = []
+ota-state-seed-test = []
 efuse-emulator-model = []
 # CI-only marker: skips physical identity probing in esp-emu's synthetic silicon model.
 ci-emulator = []
