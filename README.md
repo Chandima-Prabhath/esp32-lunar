@@ -41,9 +41,11 @@ bodies and unexpected content types. It authenticates the signed manifest before
 requesting the image and does not erase until the image response headers pass
 validation.
 
-Automatic OTA scheduling is **not enabled yet**. A persistent firmware/security
-version floor must be integrated before the update check is scheduled. The
-Cloudflare Worker source is updated but has not been deployed, and no OTA
+Automatic OTA scheduling is **not enabled yet**. A CRC-checked two-slot
+firmware/security version journal is now staged before boot selection and
+committed only after startup health confirmation. It survives ordinary
+settings updates and power loss, but is not resistant to a full flash rewrite.
+The Cloudflare Worker source is updated but has not been deployed, and no OTA
 release assets have been published.
 
 A manually dispatched workflow can publish development OTA assets to the

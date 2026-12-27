@@ -40,9 +40,11 @@ application image; the device chooses its own inactive slot.
 8. Leave ESP-IDF rollback armed until mandatory startup health milestones pass.
 
 The network entry point is implemented but deliberately not scheduled. It
-currently receives current firmware/security versions from its caller; a
-persistent, power-loss-safe version floor is a release blocker. A software
-journal alone is not a physical anti-rollback guarantee.
+loads a CRC-checked two-slot version journal. The pending candidate is written
+before boot selection changes and the confirmed floor is committed only after
+bootloader confirmation and startup health. The journal survives ordinary
+settings writes and power loss, but is not resistant to a full flash rewrite.
+Production still requires a hardware-backed anti-rollback mechanism.
 
 ## Hosting and release status
 

@@ -59,9 +59,13 @@ manufacturing workflow and client devices.
   requesting the image. It must validate response headers before erasing the
   inactive slot, stream through fixed buffers, verify the image digest,
   read-back bytes, validate the ESP image and only then activate.
-- A persistent firmware/security-version floor is mandatory before automatic
-  OTA scheduling or production use. Current prototype code does not yet have
-  that persistent floor and must not auto-update.
+- A CRC-checked two-slot firmware/security-version journal is implemented.
+  Pending state is persisted before boot selection; the confirmed floor is
+  committed only after bootloader confirmation and startup health.
+- The journal is not resistant to a full flash rewrite. Production requires a
+  qualified hardware-backed monotonic anti-rollback mechanism.
+- Automatic OTA scheduling remains disabled until runtime identity and live
+  end-to-end recovery tests are complete.
 - Bootloader rollback remains armed until startup health milestones pass.
 
 ## 5. Signing-key custody

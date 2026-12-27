@@ -12,10 +12,10 @@ part of this audit.
 
 | ID | Finding | Status | Required outcome |
 |---|---|---|---|
-| TD-001 | OTA network client was disconnected from the signed flash transaction. | Partially resolved | Nanofish TLS/HTTP client, signed-manifest fetch, streaming sink and `check_and_install` now exist. Do not schedule until persistent version/security state is implemented. |
+| TD-001 | OTA network client was disconnected from the signed flash transaction. | Partially resolved | Nanofish TLS/HTTP client, signed-manifest fetch, streaming sink and `check_and_install` now exist. A persistent software version journal is integrated; keep scheduling disabled until runtime identity and live end-to-end recovery tests pass. |
 | TD-002 | Go OTA v2 host tooling duplicated the Rust manifest/release implementation. | Resolved in this change | Remove Go module, v2 packages and Go CI; Rust `lunar-release` is canonical. |
 | TD-003 | Device identity is still partly derived from compile-time constants. | Open | Read actual chip family/variant/revision and flash capacity; compare to profile before erase. |
-| TD-004 | Firmware/security version floor is not persistent. | Open / release blocker | Add a dedicated power-loss-safe OTA state journal, reconcile it with boot confirmation and reject downgrade/replay before network update. |
+| TD-004 | OTA version floor is software-persistent but not hardware-backed. | Partially resolved | Two-slot CRC journal stages candidates before activation and commits after health confirmation. Qualify hardware-backed anti-rollback for production; a full flash rewrite can erase the journal. |
 | TD-005 | Development and production signing trust are not separated in firmware. | Open / release blocker | Introduce a production keyring/trust-anchor migration and offline production key custody. Current key is development-only. |
 | TD-006 | Cloudflare Worker source is updated but not deployed or live-tested. | Open | Deploy only with explicit approval; test real TLS, release redirects, lengths and streaming against GitHub assets. |
 | TD-007 | Full device-side OTA has not been exercised on physical hardware. | Open | Controlled test of network download, inactive-slot writes, readback, boot, confirmation and rollback. Never flash without approval. |
@@ -60,20 +60,20 @@ part of this audit.
 
 ## Recommended remediation order
 
-1. Implement a dedicated persistent OTA version/security-state journal and
-   power-loss-safe interaction with boot confirmation.
-2. Add runtime silicon, flash and partition identity checks.
-3. Measure TLS/HTTP memory use and test concurrent local-control traffic.
-4. Complete fault-injection coverage and a controlled physical-device test
+1. Add runtime silicon, flash and partition identity checks.
+2. Measure TLS/HTTP memory use and test concurrent local-control traffic.
+3. Complete fault-injection coverage and a controlled physical-device test
    plan (execution still requires explicit approval).
-5. Separate production signing trust and define key rotation/recovery.
-6. Deploy and live-test the Worker only after explicit approval.
-7. Complete local API authentication, credential protection and onboarding.
-8. Finalize LED hardware, power/thermal and manufacturing qualification.
+4. Qualify hardware-backed production anti-rollback, signing trust and key
+   rotation/recovery.
+5. Deploy and live-test the Worker only after explicit approval.
+6. Complete local API authentication, credential protection and onboarding.
+7. Finalize LED hardware, power/thermal and manufacturing qualification.
 
 ## Current boundaries
 
-- The OTA transport is compiled but not automatically scheduled.
+- The OTA transport is compiled but not automatically scheduled; the
+  power-loss-safe software version journal is implemented.
 - The Worker is source only; it has not been deployed.
 - No OTA release assets have been published.
 - No development signing secret is assumed to exist.

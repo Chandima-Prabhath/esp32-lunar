@@ -97,19 +97,32 @@ The transaction leaves the active image selected on every download, framing,
 flash, digest or validation failure. A partial write may damage only the
 inactive slot.
 
-The `check_and_install` entry point is implemented but not scheduled. It still
-receives current version/security values from its caller. Persistent,
-power-loss-safe version state and its interaction with boot confirmation are
-release blockers.
+The `check_and_install` entry point is implemented but not scheduled. It
+loads a CRC-checked two-slot journal stored in reserved sectors of the
+configuration partition. The pending version/security floor, target slot and
+image digest are persisted before boot selection changes. After startup health
+passes, the bootloader state is marked valid and the confirmed floor is
+committed. If power is lost between those operations, the next boot reconciles
+the pending record. Ordinary settings writes do not erase the OTA journal.
+
+This is software rollback protection against network replay, not physical
+tamper resistance. A full flash rewrite can erase it; production still needs a
+qualified hardware-backed monotonic mechanism. OTA scheduling remains disabled
+until runtime identity and live end-to-end recovery tests are complete.
 
 ## 6. Anti-rollback
 
 A signed version prevents an attacker from inventing a new version, but does
-not by itself stop replay of an older valid release. Implement a persistent
-version-floor state machine and test every power-loss boundary. A normal flash
-journal detects accidental downgrade but is not resistant to an attacker who
-can rewrite flash. Production-grade physical rollback resistance requires a
-qualified hardware-backed monotonic mechanism and Secure Boot policy.
+not by itself stop replay of an older valid release. The two-slot OTA journal
+now records the pending candidate before activation and advances the confirmed
+firmware/security floor only after health confirmation. Power loss before
+activation, during first boot or between bootloader confirmation and journal
+commit is reconciled without advancing the floor prematurely.
+
+The journal detects network replay and accidental downgrade but is not
+resistant to an attacker who can rewrite flash. Production-grade physical
+rollback resistance requires a qualified hardware-backed monotonic mechanism
+and Secure Boot policy.
 
 The eFuse interlock remains closed. Do not add or invoke physical eFuse-writing
 code as part of OTA without separate explicit approval.

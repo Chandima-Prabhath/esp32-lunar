@@ -23,9 +23,13 @@ engineering prototype and is not a client production release.
   flash readback and ESP image validation before activation.
 - [x] Rollback-enabled ESP-IDF bootloader build and emulator tests for failed
   candidate rollback and healthy candidate confirmation.
-- [ ] Implement a persistent firmware/security version floor and reconcile it
-  with boot confirmation and power-loss recovery. Automatic OTA scheduling is
-  disabled until this is complete.
+- [x] Implement a CRC-checked two-slot firmware/security version journal. The
+  pending candidate is written before boot selection; the confirmed floor is
+  committed only after bootloader confirmation and startup health milestones.
+- [ ] Qualify a hardware-backed anti-rollback mechanism for production. The
+  flash journal is not resistant to a full flash rewrite.
+- [ ] Enable OTA scheduling only after runtime identity checks and live
+  end-to-end transport/recovery tests are complete.
 - [ ] Add runtime MCU family/variant/revision and flash-capacity discovery;
   compile-time board constants alone are not sufficient for production.
 - [ ] Deploy the Cloudflare Worker and run live TLS/HTTP interoperability tests

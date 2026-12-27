@@ -29,9 +29,12 @@ image chunks into the inactive-slot transaction. The transaction verifies
 length, digest, flash readback and ESP image structure before activation.
 
 The public `check_and_install` entry point is intentionally not scheduled.
-It still receives the current firmware/security version floor from its caller;
-a dedicated persistent, power-loss-safe floor and its interaction with boot
-confirmation must be implemented before automatic OTA checks are enabled.
+It loads a CRC-checked two-slot firmware/security version journal. The pending
+candidate record is committed before boot selection changes; the version floor
+is advanced only after bootloader confirmation and startup health milestones.
+The journal is power-loss-safe and independent of ordinary settings writes, but
+is not resistant to a full flash rewrite. Production still requires a
+hardware-backed anti-rollback mechanism and runtime identity qualification.
 The Worker source is updated but has not been deployed, and no OTA release
 assets have been published.
 

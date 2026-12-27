@@ -248,14 +248,22 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Create standalone OTA application image
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_ota == true && github.ref == 'refs/heads/experimental'
         working-directory: firmware/rust
         run: |
           set -euo pipefail
           espflash save-image --chip esp32 \
             target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             "$RUNNER_TEMP/ota-firmware.bin"
-          test -s "$RUNNER_TEMP/ota-firmware.bin"
+          python3 - <<'PY'
+          from pathlib import Path
+          image = Path(__import__("os").environ["RUNNER_TEMP"]) / "ota-firmware.bin"
+          data = image.read_bytes()
+          if not data or data[0] != 0xE9:
+              raise SystemExit("Standalone OTA image is not a valid ESP application image")
+          if len(data) > 0x120000:
+              raise SystemExit(f"Standalone OTA image exceeds the 0x120000-byte slot: {len(data)}")
+          print(f"Standalone OTA image: {len(data)} bytes")
+          PY
 
       - name: Upload standalone OTA application image
         if: github.event_name == 'workflow_dispatch' && inputs.publish_ota == true && github.ref == 'refs/heads/experimental'
