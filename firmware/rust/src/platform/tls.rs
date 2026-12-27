@@ -58,7 +58,7 @@ pub enum TimeUpdateError {
 /// A plain unauthenticated NTP response is not sufficient. The OTA transport
 /// will supply a signed time statement and persist the accepted value before
 /// invoking this function.
-pub fn publish_authenticated_time(unix_seconds: u64) -> Result<(), TimeUpdateError> {
+fn publish_authenticated_time(unix_seconds: u64) -> Result<(), TimeUpdateError> {
     // Product support window: 2024-01-01 through 2100-01-01.
     const MIN_TIME: u64 = 1_704_067_200;
     const MAX_TIME: u64 = 4_102_444_800;
@@ -82,6 +82,36 @@ pub fn publish_authenticated_time(unix_seconds: u64) -> Result<(), TimeUpdateErr
             Err(observed) => previous = observed,
         }
     }
+}
+
+/// Dedicated Ed25519 public key for the nonce-bound time service.
+/// Its private counterpart is configured only as a Cloudflare Worker secret.
+pub const TIME_SIGNING_PUBLIC_KEY: [u8; 32] = [
+    0x08, 0xaa, 0x19, 0x2b, 0x78, 0xc7, 0xdd, 0x80,
+    0x62, 0xb0, 0x56, 0x9f, 0x1b, 0x38, 0x22, 0x1d,
+    0x07, 0x20, 0x3c, 0xfe, 0xe5, 0x4a, 0x94, 0xbc,
+    0x83, 0x0b, 0xa5, 0x0d, 0xb8, 0x6b, 0x59, 0x81,
+];
+
+/// Authenticate a complete signed time response against the request nonce.
+/// This is intentionally the only public path that can publish TLS time.
+pub fn authenticate_time_response(
+    response: &[u8],
+    request_nonce: &[u8; 32],
+) -> Result<u64, TimeBootstrapError> {
+    let unix_seconds = lunar_core::trusted_time::verify_response(
+        response,
+        request_nonce,
+        &TIME_SIGNING_PUBLIC_KEY,
+    ).map_err(TimeBootstrapError::Signature)?;
+    publish_authenticated_time(unix_seconds).map_err(TimeBootstrapError::Clock)?;
+    Ok(unix_seconds)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TimeBootstrapError {
+    Signature(lunar_core::trusted_time::TimeResponseError),
+    Clock(TimeUpdateError),
 }
 
 /// Whether a cryptographically authenticated wall-clock value is available.

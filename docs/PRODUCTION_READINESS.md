@@ -4,7 +4,7 @@ Rust is the sole firmware implementation, but this branch is still an engineerin
 
 ## OTA security and recovery
 
-- [ ] Implement a nonce-bound, cryptographically authenticated time bootstrap. Never trust HTTP Date, ordinary NTP, or an unauthenticated clock to establish certificate validity.
+- [x] Define a nonce-bound Ed25519 time-response protocol and Worker endpoint. The Worker requires the out-of-band `TIME_SIGNING_KEY_PKCS8` secret; device-side network transport is still pending. Never trust HTTP Date, ordinary NTP, or an unauthenticated clock to establish certificate validity.
 - [ ] Select trust anchors for the actual OTA delivery hostname; validate hostname, chain, validity dates, and TLS handshake signatures.
 - [ ] Implement bounded DNS/TCP/TLS transport with strict HTTP framing, redirect policy, timeouts, retry/backoff, and connection-loss handling.
 - [ ] Wire signed metadata and image downloading into the ESP32 flash transaction. The portable OTA transaction and partition flash adapter exist, but no network update task currently invokes them.
