@@ -641,6 +641,32 @@ pub mod http {
         Ok((result, consumed))
     }
 
+    /// Require an exact, unredirected 200 response for a signed OTA object.
+    ///
+    /// The expected length comes from already-authenticated metadata. This
+    /// check must run before handing the body to the flash transaction.
+    pub fn validate_object_response(
+        head: &ResponseHead,
+        expected_length: u32,
+    ) -> Result<(), ParseError> {
+        if head.status != 200 || head.location().is_some() {
+            return Err(ParseError::InvalidStatusLine);
+        }
+        match head.content_length {
+            Some(length) if length == expected_length => Ok(()),
+            _ => Err(ParseError::InvalidContentLength),
+        }
+    }
+
+    /// Require a redirect response with one allowlisted HTTPS Location.
+    pub fn redirect_target(head: &ResponseHead) -> Result<RedirectHost, ParseError> {
+        if !(300..400).contains(&head.status) {
+            return Err(ParseError::InvalidStatusLine);
+        }
+        let location = head.location().ok_or(ParseError::InvalidLocation)?;
+        validate_https_redirect(location)
+    }
+
     fn parse_decimal(value: &[u8]) -> Result<u32, ParseError> {
         if value.is_empty() {
             return Err(ParseError::InvalidContentLength);
@@ -773,6 +799,40 @@ pub mod http {
             ] {
                 assert!(validate_https_redirect(location).is_err(), "{location:?}");
             }
+        }
+
+        #[test]
+        fn object_response_must_match_authenticated_length_exactly() {
+            let (head, _) = parse_response_head(
+                b"HTTP/1.1 200 OK\\r\\nContent-Length: 268\\r\\n\\r\\n"
+            ).unwrap();
+            assert_eq!(validate_object_response(&head, 268), Ok(()));
+            assert_eq!(validate_object_response(&head, 267), Err(ParseError::InvalidContentLength));
+            assert_eq!(validate_object_response(&head, 269), Err(ParseError::InvalidContentLength));
+        }
+
+        #[test]
+        fn object_response_rejects_redirects_and_missing_lengths() {
+            let (redirect, _) = parse_response_head(
+                b"HTTP/1.1 302 Found\\r\\nLocation: https://github.com/file\\r\\nContent-Length: 0\\r\\n\\r\\n"
+            ).unwrap();
+            assert_eq!(validate_object_response(&redirect, 10), Err(ParseError::InvalidStatusLine));
+
+            let (missing, _) = parse_response_head(b"HTTP/1.1 200 OK\\r\\n\\r\\n").unwrap();
+            assert_eq!(validate_object_response(&missing, 10), Err(ParseError::InvalidContentLength));
+        }
+
+        #[test]
+        fn redirect_requires_redirect_status_and_allowlisted_location() {
+            let (redirect, _) = parse_response_head(
+                b"HTTP/1.1 302 Found\\r\\nLocation: https://github.com/file\\r\\n\\r\\n"
+            ).unwrap();
+            assert_eq!(redirect_target(&redirect), Ok(RedirectHost::Github));
+
+            let (success, _) = parse_response_head(
+                b"HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n"
+            ).unwrap();
+            assert_eq!(redirect_target(&success), Err(ParseError::InvalidStatusLine));
         }
 
         #[test]
