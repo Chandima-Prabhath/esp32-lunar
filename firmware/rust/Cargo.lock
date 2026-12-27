@@ -1723,9 +1723,6 @@ dependencies = [
  "lunar-storage",
  "nanofish",
  "rand_core 0.6.4",
- "sntpc 0.10.0",
- "sntpc-net-embassy",
- "sntpc-time-embassy",
  "static_cell",
  "toml",
 ]
@@ -2279,44 +2276,6 @@ dependencies = [
  "cfg-if",
  "heapless 0.9.4",
  "managed",
-]
-
-[[package]]
-name = "sntpc"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66b3ac9f7cb9a68b53d6e6b841eed54aaf670be78d6922733dbb57b2fc9f16ea"
-dependencies = [
- "cfg-if",
-]
-
-[[package]]
-name = "sntpc"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "294278b134cd7d06d7f22eca970aebe38707864c080f66547f9ad26327534af3"
-dependencies = [
- "cfg-if",
-]
-
-[[package]]
-name = "sntpc-net-embassy"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c450c686c9762eff9878ac3dbd14094b9f76ea63cd383a21afbe8787c5bff9d4"
-dependencies = [
- "embassy-net",
- "sntpc 0.10.0",
-]
-
-[[package]]
-name = "sntpc-time-embassy"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "184c354de440d7b2e95a547eb16f2527a1eba1bb666f322782cdb4d4668fc66f"
-dependencies = [
- "embassy-time",
- "sntpc 0.11.0",
 ]
 
 [[package]]
