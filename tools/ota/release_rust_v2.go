@@ -1,3 +1,24 @@
+package main
+
+import (
+    "crypto/ed25519"
+    "crypto/sha256"
+    "bytes"
+    "encoding/json"
+    "io"
+    "encoding/base64"
+    "encoding/binary"
+    "encoding/hex"
+    "errors"
+    "flag"
+    "fmt"
+    "os"
+    "path/filepath"
+    "strings"
+
+    fwota "esp32-wifi/ota/v2"
+)
+
 type rustOTAProfile struct {
     SchemaVersion uint32 `json:"schema_version"`
     Platform string `json:"platform"`
@@ -49,27 +70,6 @@ func (p rustOTAProfile) validate() error {
     }
     return nil
 }
-
-package main
-
-import (
-    "crypto/ed25519"
-    "crypto/sha256"
-    "bytes"
-    "encoding/json"
-    "io"
-    "encoding/base64"
-    "encoding/binary"
-    "encoding/hex"
-    "errors"
-    "flag"
-    "fmt"
-    "os"
-    "path/filepath"
-    "strings"
-
-    fwota "esp32-wifi/ota/v2"
-)
 
 func releaseRustV2(args []string) error {
     fs := flag.NewFlagSet("release-rust-v2", flag.ContinueOnError)
@@ -197,3 +197,4 @@ func validateRustESPImage(image []byte, expectedChip uint16, minRevision, maxRev
     if string(digest[:]) != string(image[hashOffset:]) { return errors.New("ESP image appended SHA-256 mismatch") }
     return nil
 }
+

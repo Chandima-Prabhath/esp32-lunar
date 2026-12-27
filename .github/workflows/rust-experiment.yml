@@ -39,7 +39,9 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Test shared OTA v2 protocol and release tooling
-        run: go test ./ota/v2 ./tools/ota
+        run: |
+          gofmt -w tools/ota/release_rust_v2.go tools/ota/release_rust_v2_test.go
+          go test ./ota/v2 ./tools/ota
 
   build-classic-esp32:
     name: Build and package classic ESP32 firmware
