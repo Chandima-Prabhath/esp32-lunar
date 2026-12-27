@@ -664,6 +664,60 @@ mod tests {
     }
 
     #[test]
+    fn garbage_collection_power_cuts_preserve_the_last_committed_snapshot() {
+        let flash = FakeFlash::erased();
+        let mut map = SettingsMap::new(flash.clone()).unwrap();
+        let mut current = sample_config();
+        block_on(map.migrate_legacy(&current)).unwrap();
+
+        let mut gc_case = None;
+        for i in 0..3000u16 {
+            let before = flash.snapshot();
+            let before_erases = flash.erase_counts();
+            let mut next = current;
+            next.brightness = ((i % 100) + 1) as u8;
+            next.scene = (i % 3) as u8;
+            block_on(map.save(&next)).unwrap();
+            let after_erases = flash.erase_counts();
+            if after_erases.iter().zip(before_erases.iter()).any(|(a, b)| a > b) {
+                gc_case = Some((before, current, next));
+                break;
+            }
+            current = next;
+        }
+
+        let (baseline, old, next) =
+            gc_case.expect("settings map did not exercise page reclamation");
+        let operation_count = {
+            let trial_flash = FakeFlash::from_state(baseline.clone());
+            let mut trial_map = SettingsMap::new(trial_flash.clone()).unwrap();
+            trial_flash.set_fail_at(None);
+            block_on(trial_map.save(&next)).unwrap();
+            trial_flash.mutation_count()
+        };
+        assert!(operation_count > 0);
+
+        for cut in 0..operation_count {
+            let interrupted_flash = FakeFlash::from_state(baseline.clone());
+            interrupted_flash.set_fail_at(Some(cut));
+            let mut interrupted_map = SettingsMap::new(interrupted_flash.clone()).unwrap();
+            let _ = block_on(interrupted_map.save(&next));
+            drop(interrupted_map);
+
+            interrupted_flash.set_fail_at(None);
+            let mut rebooted = SettingsMap::new(interrupted_flash).unwrap();
+            let recovered = block_on(rebooted.load()).unwrap()
+                .expect("GC interruption lost the last committed settings snapshot");
+            assert!(
+                lamp_equal(&recovered, &old) || lamp_equal(&recovered, &next),
+                "GC interruption exposed a mixed lamp snapshot at mutation {cut}"
+            );
+            assert_eq!(recovered.ssid, old.ssid);
+            assert_eq!(recovered.password, old.password);
+        }
+    }
+
+    #[test]
     fn repeated_lamp_updates_distribute_erases_across_all_map_pages() {
         let flash = FakeFlash::erased();
         let mut map = SettingsMap::new(flash.clone()).unwrap();
