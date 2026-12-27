@@ -35,7 +35,7 @@ Exit: clean baseline, evidence retained, no hidden deployment or provisioning pa
 ### Phase 1 — One canonical hardware and flash contract
 
 1. Replace independent profile and partition line scanners with a shared typed schema and real TOML/CSV parsers. Build tooling, firmware and release tooling consume the same validated model.
-2. Create an immutable runtime identity object populated from actual silicon package/variant/revision and flash JEDEC identity/capacity. Never substitute profile minima for detected values.
+2. Create an immutable runtime identity object populated from actual silicon package/variant/revision and flash JEDEC ID/capacity. esp-hal exposes a JEDEC-derived chip ID and capacity, but its reported page/sector/block geometry is fixed API metadata rather than a fresh geometry probe. Bind the exact flash part/endurance rating to the manufacturing BOM and board revision; do not infer a part number or endurance from capacity alone. Never substitute profile minima for detected values.
 3. Treat physical board revision as manufacturing identity, not a compile-time constant. Define how it is provisioned and authenticated. If required identity cannot be established, reject OTA.
 4. Parse the actual on-device partition table at startup. Validate types, subtypes, labels, offsets, sizes, alignment, overlap, flash bounds, active app slot and reserved storage ranges before any persistent write or OTA erase.
 5. Generate or validate build, flashing, runtime and release partition descriptions from the same canonical model. Eliminate duplicated offsets and image-size ceilings.
@@ -57,8 +57,8 @@ The current two-sector alternating settings journal erases a sector for every ch
 
 Evaluate in this order:
 
-1. Preferred candidate: Rust sequential-storage Map over the existing embedded-storage boundary. It is no_std, append-oriented, CRC-protected, power-failure recoverable and cycles pages to distribute erase wear. Store one versioned settings snapshot under one key; this avoids needing multi-key transactions.
-2. Validate the exact pinned version, on-flash compatibility policy, flash alignment/erase geometry, memory cost, worst-case scan/GC latency and documented future-cancellation caveat. Flash mutations must be owned by one storage worker or non-cancellable critical operation; do not race or cancel an in-progress flash future.
+1. Preferred candidate: Rust sequential-storage Map, subject to an adapter proof. The current esp-hal 1.3 Flash driver is blocking and explicitly does not implement embedded-storage traits; sequential-storage 8.x consumes embedded-storage-async NorFlash. A project-owned adapter is therefore required, not a direct dependency swap. The crate is no_std, append-oriented, CRC-protected, power-failure recoverable and cycles pages to distribute erase wear. Store one versioned settings snapshot per key; do not require multi-key transactions.
+2. Validate the exact pinned version, on-flash compatibility policy, adapter semantics, flash alignment/erase geometry, memory cost, worst-case scan/GC latency and documented future-cancellation caveat. The adapter must make each underlying blocking flash operation indivisible from the executor's perspective, enforce partition bounds, serialize access and never yield while a flash mutation is in progress. Test cancellation before poll, between operations and after power interruption.
 3. Compare against Espressif NVS only if a supported, maintainable integration exists for the selected Rust/ESP-HAL runtime. NVS has built-in wear levelling and power-loss-safe atomic updates, but is intended for relatively stable configuration rather than high-rate logs and raises an ESP-IDF integration question.
 4. Do not adopt a filesystem for a handful of bounded records without evidence. Do not write a custom flash database unless candidate libraries fail explicit compatibility or qualification tests.
 
@@ -168,7 +168,7 @@ For the current 64 KiB lunar_cfg partition (16 × 4 KiB sectors), investigate a 
 - Rust sequential-storage documentation: https://docs.rs/sequential-storage/latest/sequential_storage/
 - Embassy ekv design and limitations: https://docs.embassy.dev/ekv/1.0.0/default/index.html
 
-Research conclusion: Espressif documents built-in NVS wear levelling and atomic updates for small, relatively stable configuration; its wear-levelling layer documents power-loss trade-offs for smaller logical sectors. Rust sequential-storage is a plausible fit for this project's no_std raw-flash architecture, but its documented format-versioning and future-cancellation caveats must be addressed before adoption. Embassy ekv provides stronger transactional semantics but is aimed at larger key sets and currently documents an unstable on-flash format and integration limitations. No backend is accepted until it passes adapter, memory, power-cut and endurance tests.
+Research conclusion: Espressif documents built-in NVS wear levelling and atomic updates for small, relatively stable configuration; its wear-levelling layer documents power-loss trade-offs for smaller logical sectors. Rust sequential-storage is a plausible fit, but it is not a drop-in: its current implementation consumes embedded-storage-async, while esp-hal 1.3 Flash is blocking and implements neither embedded-storage nor embedded-storage-async. A narrow adapter must be proven and tested. Its format-versioning and future-cancellation caveats must also be addressed. Embassy ekv provides stronger transactional semantics but is aimed at larger key sets and currently documents an unstable on-flash format and integration limitations. No backend is accepted until it passes adapter, memory, power-cut and endurance tests.
 
 ## 6. Global acceptance rules
 
