@@ -191,6 +191,7 @@ jobs:
         run: |
           cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu
           cargo test --locked -p lunar-board-config --target x86_64-unknown-linux-gnu
+          cargo test --locked -p lunar-storage --target x86_64-unknown-linux-gnu
           cargo test --locked -p lunar-release --target x86_64-unknown-linux-gnu
 
       - name: Build classic ESP32 release firmware

@@ -1,0 +1,10 @@
+[package]
+name = "lunar-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lunar-core = { path = "../lunar-core" }
+embedded-storage-async = "=0.4.1"
+sequential-storage = "=8.0.2"

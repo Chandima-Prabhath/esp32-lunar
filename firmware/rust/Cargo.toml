@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [workspace]
-members = [".", "crates/lunar-core", "crates/lunar-board-config", "tools/release"]
+members = [".", "crates/lunar-core", "crates/lunar-board-config", "crates/lunar-storage", "tools/release"]
 resolver = "3"
 
 [features]
@@ -25,6 +25,7 @@ lunar-board-config = { path = "crates/lunar-board-config" }
 toml = "=0.8.23"
 
 [dependencies]
+lunar-storage = { path = "crates/lunar-storage" }
 embassy-sync = { version = "=0.8.0", default-features = false }
 lunar-core = { path = "crates/lunar-core" }
 esp-hal = { version = "=1.3.0", default-features = false, features = ["rt", "unstable"] }
