@@ -131,10 +131,10 @@ struct FlashConfigStoreInner<'a> {
     flash: &'a mut Flash<'static, Blocking>,
 }
 
-impl FlashConfigStore<'_> {
+impl<'a> FlashConfigStore<'a> {
     pub fn new(
         flash: &'static SharedFlash,
-        table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
+        table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
     ) -> Self {
         Self { flash, table_buffer }
     }

@@ -47,7 +47,7 @@ pub fn initialize_state(power: bool, brightness: u8, scene: u8) {
 const INDEX_HTML: &[u8] = include_bytes!("index.html");
 
 #[embassy_executor::task]
-pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore, mut settings: DeviceConfig) {
+pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<'static>, mut settings: DeviceConfig) {
     // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
     // one bounded response. The listener milestone is marked only after the
     // accept future has actually been polled into its listening state.
