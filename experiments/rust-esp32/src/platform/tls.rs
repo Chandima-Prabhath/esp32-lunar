@@ -6,7 +6,7 @@
 //! validity checks. The time bootstrap and certificate-root policy are
 //! implemented by the OTA transport layer, not by callers bypassing TLS.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_crypto::driver::Rng as CryptoRngDriver;
 
@@ -35,12 +35,12 @@ pub use embedded_tls::{Aes128GcmSha256, TlsConfig, TlsConnection, TlsContext};
 /// `time_is_authenticated()` becomes true.
 pub struct TrustedClock;
 
-static AUTHENTICATED_UNIX_TIME: AtomicU64 = AtomicU64::new(0);
+static AUTHENTICATED_UNIX_TIME: AtomicU32 = AtomicU32::new(0);
 
 impl embedded_tls::TlsClock for TrustedClock {
     fn now() -> Option<u64> {
         let value = AUTHENTICATED_UNIX_TIME.load(Ordering::Acquire);
-        (value != 0).then_some(value)
+        (value != 0).then_some(value as u64)
     }
 }
 
@@ -66,6 +66,7 @@ pub fn publish_authenticated_time(unix_seconds: u64) -> Result<(), TimeUpdateErr
         return Err(TimeUpdateError::Implausible);
     }
 
+    let unix_seconds = unix_seconds as u32;
     let mut previous = AUTHENTICATED_UNIX_TIME.load(Ordering::Acquire);
     loop {
         if previous != 0 && unix_seconds < previous {
