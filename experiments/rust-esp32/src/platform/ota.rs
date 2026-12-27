@@ -32,7 +32,7 @@ impl<'a> FlashOtaAdapter<'a> {
         table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
     ) -> Result<Self, ()> {
         let booted_slot = {
-            let table = read_partition_table(flash, &mut **table_buffer).map_err(|_| ())?;
+            let table = read_partition_table(flash, table_buffer).map_err(|_| ())?;
             let booted = table.booted_partition().map_err(|_| ())?.ok_or(())?;
             match booted.partition_type() {
                 PartitionType::App(AppPartitionSubType::Factory) => None,
@@ -42,7 +42,7 @@ impl<'a> FlashOtaAdapter<'a> {
             }
         };
 
-        let mut updater = OtaUpdater::new(flash, &mut **table_buffer).map_err(|_| ())?;
+        let mut updater = OtaUpdater::new(flash, table_buffer).map_err(|_| ())?;
         let (region, subtype) = updater.next_partition().map_err(|_| ())?;
         let capacity = region.capacity() as u32;
         drop(region);
@@ -73,7 +73,7 @@ impl<'a> FlashOtaAdapter<'a> {
         operation: impl FnOnce(&mut AutoFlashRegion<'_, '_>) -> Result<R, ()>,
     ) -> Result<R, ()> {
         let entry = {
-            let table = read_partition_table(self.flash, &mut **self.table_buffer).map_err(|_| ())?;
+            let table = read_partition_table(self.flash, &mut *self.table_buffer).map_err(|_| ())?;
             table.find_partition(PartitionType::App(self.subtype))
                 .map_err(|_| ())?
                 .ok_or(())?
@@ -111,7 +111,7 @@ impl OtaFlash for FlashOtaAdapter<'_> {
 
     fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
         if slot != self.slot { return Err(()); }
-        let mut updater = OtaUpdater::new(self.flash, &mut **self.table_buffer).map_err(|_| ())?;
+        let mut updater = OtaUpdater::new(self.flash, &mut *self.table_buffer).map_err(|_| ())?;
         let (region, next_subtype) = updater.next_partition().map_err(|_| ())?;
         drop(region);
         if next_subtype != self.subtype { return Err(()); }
