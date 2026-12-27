@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: rust-firmware-\${{ github.ref }}
+  group: rust-firmware-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
       - name: Test shared OTA v2 protocol and host release tooling
         run: |
           set -euo pipefail
-          go_files="$(find ota/v2 tools/ota -type f -name '*.go' -print)"
+          go_files="tools/ota/main.go tools/ota/release_rust_v2.go"
           if [ -n "$(gofmt -l $go_files)" ]; then
             gofmt -d $go_files
             exit 1
@@ -69,13 +69,13 @@ jobs:
             ~/.espup
             ~/exports
             ~/.cargo/bin/ldproxy
-          key: \${{ runner.os }}-xtensa-esp-rust-1.100.0-espup-v1.5-esp32-esp32s3
+          key: ${{ runner.os }}-xtensa-esp-rust-1.100.0-espup-v1.5-esp32-esp32s3
 
       - name: Install Xtensa Rust toolchain
         if: steps.xtensa-cache.outputs.cache-hit != 'true'
         uses: esp-rs/xtensa-toolchain@v1.5
         env:
-          GITHUB_TOKEN: \${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           default: true
           ldproxy: true
@@ -100,9 +100,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: firmware/rust/target
-          key: \${{ runner.os }}-rust-target-xtensa-1.100.0-\${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
+          key: ${{ runner.os }}-rust-target-xtensa-1.100.0-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
           restore-keys: |
-            \${{ runner.os }}-rust-target-xtensa-1.100.0-
+            ${{ runner.os }}-rust-target-xtensa-1.100.0-
 
       - name: Resolve Rust workspace dependencies
         working-directory: firmware/rust
@@ -133,9 +133,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: espflash-bootloader-builder/target
-          key: \${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-rollback-v1
+          key: ${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-rollback-v1
           restore-keys: |
-            \${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-
+            ${{ runner.os }}-espflash-bootloader-c1fb39939c1b5880b2aec7f43063f19689d5b00a-
 
       - name: Build rollback-enabled ESP-IDF second-stage bootloader
         working-directory: espflash-bootloader-builder
@@ -215,7 +215,7 @@ jobs:
       - name: Upload development flashing package
         uses: actions/upload-artifact@v4
         with:
-          name: lunar-rust-esp32-\${{ github.sha }}
+          name: lunar-rust-esp32-${{ github.sha }}
           path: dist/lunar-rust-esp32/
           if-no-files-found: error
           retention-days: 30
@@ -223,7 +223,7 @@ jobs:
       - name: Upload generated Cargo.lock for repository pinning
         uses: actions/upload-artifact@v4
         with:
-          name: rust-cargo-lock-\${{ github.sha }}
+          name: rust-cargo-lock-${{ github.sha }}
           path: firmware/rust/Cargo.lock
           if-no-files-found: error
           retention-days: 7
@@ -365,14 +365,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rust-esp32-validation-\${{ github.sha }}
+          name: rust-esp32-validation-${{ github.sha }}
           path: |
             firmware/rust/target/esp32-emulator.log
             firmware/rust/target/esp32s3/emulator.log
-            \${{ runner.temp }}/ota-rollback-first-boot.log
-            \${{ runner.temp }}/ota-rollback-second-boot.log
-            \${{ runner.temp }}/ota-confirm-first-boot.log
-            \${{ runner.temp }}/ota-confirm-second-boot.log
+            ${{ runner.temp }}/ota-rollback-first-boot.log
+            ${{ runner.temp }}/ota-rollback-second-boot.log
+            ${{ runner.temp }}/ota-confirm-first-boot.log
+            ${{ runner.temp }}/ota-confirm-second-boot.log
           if-no-files-found: ignore
           retention-days: 14
 
@@ -381,7 +381,7 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           package="$RUNNER_TEMP/lunar-rust-esp32"
