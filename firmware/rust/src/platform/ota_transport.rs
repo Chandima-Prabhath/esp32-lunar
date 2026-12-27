@@ -7,12 +7,12 @@ use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
 use embassy_time::Duration;
 use lunar_core::ota::{
     InstallError, InstalledImageValidator, OtaFlash, OtaTransaction, PreparedUpdate,
-    Sha256Engine, TransactionError, OTA_CHUNK_SIZE,
+    Sha256Engine, TransactionError,
 };
 use lunar_core::update::{ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE};
 use nanofish::{
     client::{BodySink, StreamedResponse},
-    Error as HttpError, HttpClient, HttpClientRequest, HttpMethod, HttpResponse, StatusCode,
+    Error as HttpError, HttpClient, HttpClientOptions, HttpClientRequest, HttpMethod, HttpResponse, StatusCode,
 };
 use core::convert::Infallible;
 
@@ -124,7 +124,7 @@ pub async fn fetch_manifest(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let client = HttpClient::<REQUEST_BUFFER_SIZE>::new();
+    let client = HttpClient::<REQUEST_BUFFER_SIZE>::with_options(HttpClientOptions::default());
     let mut response_buffer = [0u8; 2048];
     let (response, _) = client.request(
         &mut socket, request_for(channel, true), &mut response_buffer
@@ -208,7 +208,7 @@ where
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let client = HttpClient::<REQUEST_BUFFER_SIZE>::new();
+    let client = HttpClient::<REQUEST_BUFFER_SIZE>::with_options(HttpClientOptions::default());
     let mut response_buffer = [0u8; 2048];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
