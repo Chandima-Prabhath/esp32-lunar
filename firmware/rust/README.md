@@ -59,6 +59,29 @@ digest authorize firmware; a network attacker can still observe, block, replay
 or redirect transport traffic, but cannot forge an image accepted by the
 signature and rollback checks.
 
+## One-command development flashing
+
+On Linux x86_64, you can download, verify, extract and flash the latest
+validated development package in one command. No manual browser download or
+extraction is needed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experimental/firmware/rust/flash-latest.sh | bash
+```
+
+If you want to select the serial port explicitly:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/experimental/firmware/rust/flash-latest.sh | bash -s -- /dev/ttyUSB0
+```
+
+The installer fetches the current package from the public
+`rust-esp32-artifacts` branch, verifies every packaged file against
+`SHA256SUMS`, and runs the bundled `espflash`. It requires `curl`, `tar`,
+and `sha256sum` on the host. It supports Linux x86_64, matching the bundled
+flasher. Review the script before running it if you prefer not to pipe remote
+scripts directly into a shell.
+
 ## Host release tooling
 
 The Rust host tool packages one ESP application image and signs one canonical
