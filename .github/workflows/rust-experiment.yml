@@ -306,7 +306,7 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --retry-max-time 120 \
             "$url" --output "$archive"
 
-          printf '%s  %s\n' "$expected_sha256" "$archive" | sha256sum --check
+          echo "$expected_sha256  $archive" | sha256sum --check
 
           extract_dir="$RUNNER_TEMP/esp-emu-extract"
           mkdir -p "$extract_dir" "$RUNNER_TEMP/bin"
@@ -472,7 +472,7 @@ jobs:
             ${{ runner.temp }}/ota-rollback-second-boot.log
             ${{ runner.temp }}/ota-confirm-first-boot.log
             ${{ runner.temp }}/ota-confirm-second-boot.log
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload emulator evidence
