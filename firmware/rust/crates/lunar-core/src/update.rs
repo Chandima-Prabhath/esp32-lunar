@@ -225,6 +225,12 @@ mod tests {
     use super::*;
 
     fn sample() -> UpdateManifest {
+        let mut product_id = [0u8; 16];
+        product_id[..8].copy_from_slice(b"moonlamp");
+        let mut board_id = [0u8; 24];
+        board_id[..15].copy_from_slice(b"esp32-prototype");
+        let mut layout_id = [0u8; 16];
+        layout_id[..14].copy_from_slice(b"lunar-esp32-ab");
         UpdateManifest {
             firmware_version: 42,
             security_version: 1,
@@ -238,9 +244,9 @@ mod tests {
             bootloader_abi: 2,
             minimum_flash_bytes: 4 * 1024 * 1024,
             image_size: 4096,
-            product_id: *b"moonlamp\0\0\0\0\0\0\0\0",
-            board_id: *b"esp32-prototype\0\0\0\0\0\0\0\0",
-            layout_id: *b"lunar-esp32-ab\0\0",
+            product_id,
+            board_id,
+            layout_id,
             image_sha256: [0x5a; 32],
             key_id: [0x11; 8],
         }
