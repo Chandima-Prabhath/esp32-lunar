@@ -8,6 +8,7 @@ use core::{convert::Infallible, str};
 
 use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
 use embassy_time::Duration;
+use super::ota::FlashOtaError;
 use lunar_core::ota::{
     InstallError, InstalledImageValidator, OtaFlash, OtaTransaction, PreparedUpdate,
     Sha256Engine, TransactionError,
@@ -83,7 +84,7 @@ pub enum OtaTransportError {
     PendingCandidate,
     HardwareIdentityMismatch,
     HardwareRevisionUnavailable,
-    FlashFailure,
+    FlashFailure(FlashOtaError),
     Install(InstallError),
 }
 
@@ -240,10 +241,10 @@ fn validate_response(
     Ok(())
 }
 
-fn map_transaction_error<E>(error: TransactionError<Infallible, E>) -> OtaTransportError {
+fn map_transaction_error(error: TransactionError<Infallible, FlashOtaError>) -> OtaTransportError {
     match error {
         TransactionError::Preflight(error) => OtaTransportError::Install(error),
-        TransactionError::Flash(_) => OtaTransportError::FlashFailure,
+        TransactionError::Flash(error) => OtaTransportError::FlashFailure(error),
         TransactionError::Source(never) => match never {},
     }
 }
@@ -284,7 +285,7 @@ pub async fn fetch_manifest(
 
 struct FlashBodySink<'a, F, H, V>
 where
-    F: OtaFlash,
+    F: OtaFlash<Error = FlashOtaError>,
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
@@ -295,7 +296,7 @@ where
 
 impl<'a, F, H, V> FlashBodySink<'a, F, H, V>
 where
-    F: OtaFlash,
+    F: OtaFlash<Error = FlashOtaError>,
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
@@ -315,7 +316,7 @@ where
 
 impl<F, H, V> BodySink for FlashBodySink<'_, F, H, V>
 where
-    F: OtaFlash,
+    F: OtaFlash<Error = FlashOtaError>,
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
@@ -350,7 +351,7 @@ pub async fn stream_image<F, H, V>(
     transaction: OtaTransaction<'_, F, H, V>,
 ) -> Result<(), OtaTransportError>
 where
-    F: OtaFlash,
+    F: OtaFlash<Error = FlashOtaError>,
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
