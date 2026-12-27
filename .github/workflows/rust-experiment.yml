@@ -44,6 +44,7 @@ jobs:
           go test ./ota/v2 ./tools/ota
 
   build-classic-esp32:
+    needs: test-go-ota-tooling
     name: Build and package classic ESP32 firmware
     runs-on: ubuntu-latest
     steps:
