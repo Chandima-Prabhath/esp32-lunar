@@ -84,6 +84,25 @@ scripts directly into a shell.
 
 ## Host release tooling
 
+### Generate or rotate the development signing key
+
+From `firmware/rust`, run:
+
+```sh
+cargo run --locked -p lunar-release -- keygen
+```
+
+The tool obtains 32 random bytes from the operating-system CSPRNG, derives the Ed25519 public key, updates `crates/lunar-core/src/crypto.rs`, and saves the private seed to `.ota-development-signing-seed.hex` with owner-only permissions. It refuses to overwrite an existing seed file. The seed file is ignored by Git and must never be committed or shared. The command prints the `gh secret set` command but never prints the private key.
+
+After key generation, commit the public trust-anchor change and rebuild/reflash the device over USB. Existing firmware contains the old public key and will reject signatures from the new key. Then set the repository Actions secret:
+
+```sh
+gh secret set LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX < .ota-development-signing-seed.hex
+```
+
+This requires the GitHub CLI to be authenticated with permission to manage repository Actions secrets. If you do not use `gh`, add the file contents as the repository Actions secret manually. Keep the private seed in secure local storage and back it up securely; losing it means another deliberate trust-anchor rotation and device reflash.
+
+
 The Rust host tool packages one ESP application image and signs one canonical
 manifest. From `firmware/rust`, run:
 

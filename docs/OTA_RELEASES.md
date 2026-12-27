@@ -22,12 +22,11 @@ Ordinary pushes and CI runs do not create OTA releases.
 
 ## Signing key setup
 
+Generate a fresh development keypair from `firmware/rust` with `cargo run --locked -p lunar-release -- keygen`. The tool updates the Rust firmware trust anchor and writes the private seed to an ignored, owner-only local file. Commit the public-key change, rebuild and USB-flash the device before publishing any OTA signed with the new key. Then set the repository Actions secret using `gh secret set LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX < .ota-development-signing-seed.hex` (or paste the file contents into GitHub Actions Secrets manually).
+
 Before the first OTA release, add a repository Actions secret named
 `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519
-signing seed as exactly 64 hexadecimal characters. This must be a
-development-only key, never the production key. It must derive the public key
-already embedded in
-`firmware/rust/crates/lunar-core/src/crypto.rs`.
+signing seed as exactly 64 hexadecimal characters. This must be a development-only key, never the production key. It must derive the public key embedded in `firmware/rust/crates/lunar-core/src/crypto.rs`.
 
 Never commit this seed, put it in a workflow input, pass it as a command-line
 argument, or print it in logs. The release tool refuses to package an image if

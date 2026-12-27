@@ -1,4 +1,4 @@
-use std::{env, fs, path::Path, process};
+use std::{env, fs, io::Read, path::Path, process};
 
 use ed25519_dalek::{Signer, SigningKey};
 use lunar_board_config::BoardProfile;
@@ -43,9 +43,15 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "keygen") {
+        if args.len() != 2 {
+            return Err("usage: lunar-release keygen".into());
+        }
+        return generate_development_keypair();
+    }
     if args.len() != 8 || args[1] != "package" {
         return Err(
-            "usage: lunar-release package <firmware.bin> <profile.toml> <firmware-version> <security-version> <stable|development> <output-dir>".into()
+            "usage: lunar-release package <firmware.bin> <profile.toml> <firmware-version> <security-version> <stable|development> <output-dir>\n       lunar-release keygen".into()
         );
     }
 
@@ -176,6 +182,80 @@ fn run() -> Result<(), String> {
         image_size,
         firmware_version
     );
+    Ok(())
+}
+
+
+/// Generate a fresh development Ed25519 keypair, persist the private seed locally,
+/// and replace the firmware's public trust anchor. The private seed is never
+/// written to stdout or to a tracked file.
+fn generate_development_keypair() -> Result<(), String> {
+    let seed_path = Path::new(".ota-development-signing-seed.hex");
+    if seed_path.exists() {
+        return Err(format!(
+            "{} already exists; refusing to overwrite an existing private key",
+            seed_path.display()
+        ));
+    }
+
+    // Read directly from the operating system CSPRNG. /dev/urandom is available
+    // on Linux and macOS, the supported development hosts for this tool.
+    let mut random = fs::File::open("/dev/urandom")
+        .map_err(|error| format!("cannot open operating-system CSPRNG (/dev/urandom): {error}"))?;
+    let mut seed = [0u8; 32];
+    random.read_exact(&mut seed)
+        .map_err(|error| format!("cannot read signing seed from operating-system CSPRNG: {error}"))?;
+
+    let signing_key = SigningKey::from_bytes(&seed);
+    let public_key = signing_key.verifying_key().to_bytes();
+    let crypto_path = Path::new("crates/lunar-core/src/crypto.rs");
+    let source = fs::read_to_string(crypto_path)
+        .map_err(|error| format!("cannot read {}: {error}", crypto_path.display()))?;
+    let start_marker = "pub const RELEASE_PUBLIC_KEY: [u8; 32] = [";
+    let start = source.find(start_marker)
+        .ok_or("cannot locate RELEASE_PUBLIC_KEY declaration; no files changed")?;
+    let body_start = start + start_marker.len();
+    let end_rel = source[body_start..].find("];")
+        .ok_or("cannot locate end of RELEASE_PUBLIC_KEY declaration; no files changed")?;
+    let end = body_start + end_rel + 2;
+    let replacement = format!(
+        "{start_marker}\n{}\n];",
+        public_key.chunks(4).map(|chunk| {
+            format!("    {}", chunk.iter().map(|byte| format!("0x{byte:02x}")).collect::<Vec<_>>().join(", "))
+        }).collect::<Vec<_>>().join(",\n")
+    );
+    let updated_source = format!("{}{}{}", &source[..start], replacement, &source[end..]);
+
+    // Create the secret with owner-only permissions and O_EXCL semantics.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut secret = fs::OpenOptions::new()
+            .write(true).create_new(true).mode(0o600).open(seed_path)
+            .map_err(|error| format!("cannot securely create {}: {error}", seed_path.display()))?;
+        use std::io::Write;
+        let encoded = to_hex(&seed);
+        if let Err(error) = secret.write_all(encoded.as_bytes()).and_then(|_| secret.write_all(b"\n")) {
+            let _ = fs::remove_file(seed_path);
+            return Err(format!("cannot write private seed file: {error}"));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        return Err("key generation currently supports Unix development hosts only".into());
+    }
+
+    if let Err(error) = fs::write(crypto_path, updated_source) {
+        let _ = fs::remove_file(seed_path);
+        return Err(format!("cannot update firmware trust anchor: {error}"));
+    }
+
+    println!("Generated a new development Ed25519 keypair.");
+    println!("Updated firmware trust anchor: {}", crypto_path.display());
+    println!("Private seed saved with owner-only permissions: {}", seed_path.display());
+    println!("Next: commit the public-key change, rebuild and USB-flash that firmware, then set the Actions secret with:");
+    println!("  gh secret set LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX < {}", seed_path.display());
+    println!("Do not publish OTA assets until the device is running firmware built with this public key.");
     Ok(())
 }
 

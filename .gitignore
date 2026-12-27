@@ -6,3 +6,6 @@ config.bin
 ota_private_key.txt
 *.elf
 *.bin
+
+# Local OTA signing material (never commit)
+firmware/rust/.ota-development-signing-seed.hex
