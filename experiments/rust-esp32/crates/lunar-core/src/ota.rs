@@ -546,7 +546,7 @@ pub mod http {
                 ParseError::Incomplete
             })?;
         let consumed = terminator + 4;
-        let header = &input[..terminator];
+        let header = &input[..terminator + 2];
 
         let status_end = header
             .windows(2)
@@ -652,7 +652,7 @@ pub mod http {
             }
             result = result
                 .checked_mul(10)
-                .and_then(|number| number.checked_add((byte - b'0') as u32))
+                .and_then(|number| number.checked_add((*byte - b'0') as u32))
                 .ok_or(ParseError::InvalidContentLength)?;
         }
         Ok(result)
