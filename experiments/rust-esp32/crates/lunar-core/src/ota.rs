@@ -6,6 +6,7 @@
 //! descriptor and every device compatibility requirement have passed.
 
 pub mod crypto;
+pub mod esp_image;
 pub mod protocol;
 
 use crate::ChipFamily;
@@ -225,15 +226,25 @@ where
     while offset < descriptor.image_size {
         let remaining = (descriptor.image_size - offset) as usize;
         let wanted = core::cmp::min(remaining, write_buffer.len());
-        let count = source.read(&mut write_buffer[..wanted]).map_err(TransactionError::Source)?;
-        if count == 0 {
-            return Err(reject(InstallError::SourceEndedEarly));
-        }
-        if count > wanted {
-            return Err(reject(InstallError::SourceHasTrailingData));
+        // Fill the bounded staging window despite arbitrarily short network reads.
+        // Every flash write is word-aligned; only the final word is padded.
+        let mut count = 0usize;
+        while count < wanted {
+            let read = source.read(&mut write_buffer[count..wanted]).map_err(TransactionError::Source)?;
+            if read == 0 {
+                return Err(reject(InstallError::SourceEndedEarly));
+            }
+            if read > wanted - count {
+                return Err(reject(InstallError::SourceHasTrailingData));
+            }
+            count += read;
         }
         hashes.update(&mut source_hash, &write_buffer[..count]);
-        flash.write(target, offset, &write_buffer[..count]).map_err(TransactionError::Flash)?;
+        let programmed = (count + 3) & !3;
+        if programmed > count {
+            write_buffer[count..programmed].fill(0xff);
+        }
+        flash.write(target, offset, &write_buffer[..programmed]).map_err(TransactionError::Flash)?;
         offset += count as u32;
     }
 
@@ -274,7 +285,7 @@ mod tests {
     impl ImageSource for Source {
         type Error = ();
         fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error> {
-            let count = core::cmp::min(output.len(), self.bytes.len().saturating_sub(self.offset));
+            let count = core::cmp::min(17, core::cmp::min(output.len(), self.bytes.len().saturating_sub(self.offset)));
             output[..count].copy_from_slice(&self.bytes[self.offset..self.offset + count]);
             self.offset += count;
             Ok(count)
