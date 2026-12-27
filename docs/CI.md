@@ -1,25 +1,47 @@
 # CI and build caching
 
-## Routine push / pull-request checks
+## Routine checks
 
-One firmware job runs host-side OTA protocol/release-tool tests, Cloudflare Worker tests, portable Rust domain tests, a classic ESP32 release build, rollback-enabled ESP-IDF bootloader packaging, and emulator tests for OTA rollback and first-boot confirmation.
+The Rust firmware workflow runs on pushes to `experimental` and pull requests
+targeting `dev`. It runs Cloudflare Worker v3 tests, portable Rust domain and
+release-tool tests, the classic ESP32 release build, eFuse fail-closed checks,
+the rollback-enabled ESP-IDF bootloader build, and emulator tests for OTA
+rollback and first-boot confirmation.
 
-ESP32-S3 is currently a portability/emulator target rather than approved hardware. Its extra build and emulator run are kept behind **Actions → Rust firmware CI → Run workflow** so routine firmware changes do not pay for a second target build.
+ESP32-S3 remains a portability/emulator target rather than approved hardware.
+Its extra build is available through **Actions → Rust firmware CI → Run
+workflow** so routine classic ESP32 changes do not pay for a second target.
 
 ## Persistent caches
 
-The workflow maintains three independent caches:
+Three independent caches are maintained:
 
-1. **Xtensa toolchain:** Espressif Rust, Xtensa GCC/LLVM, `ldproxy` and espup environment. A cache hit skips the toolchain installer.
-2. **Cargo build outputs:** `firmware/rust/target`, including compiled dependencies, `core`/`alloc`, firmware artifacts and OTA test variants. The cache key changes when workspace manifests or target configuration changes; Cargo fingerprints still decide what must rebuild.
-3. **ESP-IDF bootloader builder:** the pinned espflash builder's `target/` directory, including ESP-IDF tools and incremental CMake/Ninja outputs.
+1. **Xtensa toolchain:** Espressif Rust, Xtensa GCC/LLVM, `ldproxy` and espup.
+2. **Cargo outputs:** `firmware/rust/target`, including compiled dependencies,
+   firmware and OTA test variants.
+3. **ESP-IDF bootloader builder:** pinned espflash builder tools and incremental
+   CMake/Ninja outputs.
 
-These caches are separate so a Rust source edit does not invalidate the Xtensa toolchain or ESP-IDF installation. Cache keys are tied to toolchain/builder versions; bump the relevant key when upgrading those components. GitHub may evict old caches, so a cold build remains possible after eviction or a toolchain upgrade.
+The caches are versioned separately so Rust source changes do not invalidate
+the toolchain or bootloader installation. GitHub may evict caches; cold builds
+remain supported.
 
 ## Reproducibility
 
-CI generates a Cargo lockfile when one is not present and uses `--locked` for all subsequent build/test commands. After a successful push build, CI commits the exact tested `Cargo.lock` back to the development branch. The lockfile-only bot commit does not trigger another build; future source changes use the pinned dependency graph.
+`firmware/rust/Cargo.lock` is committed and all builds/tests use `--locked`.
+Dependency updates are explicit: a commit to `experimental` with
+`[refresh-lockfile]` runs the lockfile refresh job, commits the resulting
+lockfile and dispatches a full validation run against that new commit. CI does
+not silently resolve dependencies during ordinary builds.
 
-## Artifacts
+## Artifacts and releases
 
-The workflow uploads the portable Linux flashing package and emulator/rollback logs. Only a successful push to `experiment/rust-esp32` publishes the development flasher package to `rust-esp32-artifacts`. This is not a signed OTA release or client production release.
+A successful push to `experimental` publishes the development flashing
+package to the dedicated `rust-esp32-artifacts` branch. This is not an OTA
+release or a client production release.
+
+OTA release publishing is a separate manual workflow dispatch on
+`experimental`. It requires `publish_ota=true`, a firmware version and the
+development-only Actions secret `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`.
+Ordinary pushes and pull requests never publish OTA assets. The workflow does
+not deploy the Cloudflare Worker, flash hardware or program eFuses.

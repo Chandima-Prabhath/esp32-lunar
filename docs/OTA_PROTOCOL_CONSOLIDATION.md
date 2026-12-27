@@ -1,56 +1,71 @@
 # OTA protocol consolidation
 
-The active firmware now has exactly one OTA release contract:
+## Canonical protocol
 
-- `lunar_core::update::UpdateManifest` is the canonical signed metadata.
-- `lunar_core::update::SignedUpdateManifest` is the only signed envelope.
-- `lunar_core::update::http` owns strict HTTP response framing.
-- `lunar_core::ota` owns the transport-independent flash transaction.
-- `src/platform/ota.rs` adapts the ESP-IDF A/B partitions to that transaction.
-- `tools/release` is the only release package implementation.
+Rust OTA v3 is the only active OTA contract:
 
-The previous `LUNAROTA` v2 descriptor, its two-slot image hashes, duplicate HTTP
-parser (including redirect and HTTP-Date policy), and duplicate protocol
-signature adapter have been removed from the active Rust firmware. The new
-manifest authenticates one application image. The device chooses its inactive
-slot from the bootloader's actual partition state.
+- `lunar_core::update::UpdateManifest` defines the canonical 152-byte manifest
+  body.
+- `SignedUpdateManifest` adds a 64-byte Ed25519 signature; `manifest.bin` is
+  exactly 216 bytes.
+- `lunar_core::ota` owns compatibility preflight and the flash transaction.
+- `src/platform/ota_transport.rs` owns the fixed-origin Nanofish HTTP/TLS
+  client and streams image chunks into the transaction.
+- `src/platform/ota.rs` adapts ESP-IDF A/B partitions and exposes
+  `check_and_install`.
+- `tools/release` is the sole release package implementation.
+- `relay/worker.js` serves GitHub Release assets through the fixed Worker host.
 
-The transaction rejects an invalid signature, product/board/layout mismatch,
-MCU or silicon mismatch, unsupported hardware revision, insufficient flash,
-bootloader ABI mismatch, wrong release channel, non-increasing firmware
-version, security-version downgrade, oversize image, early EOF, trailing data,
-digest mismatch, flash readback mismatch, and invalid ESP image before changing
-boot selection.
+The duplicate Go OTA v2 descriptor, two-slot image hashes, Go packager, Go
+public-key source and JSON board-profile mirror have been removed. The Worker
+no longer exposes v2 endpoints. One signed manifest authorizes one raw ESP
+application image; the device chooses its own inactive slot.
 
-The anti-rollback security-version field is a policy input, not yet a
-hardware-backed guarantee. The current software floor is not resistant to an
-attacker who can rewrite ordinary flash. Physical eFuse provisioning remains
-disabled and approval-gated.
+## Network-to-flash flow
 
-This consolidation does not yet connect the transaction to a live network
-source. DNS/TCP/TLS-or-HTTP transport, endpoint hosting, update scheduling,
-runtime chip/flash identity discovery, and end-to-end fault injection remain
-open work. No device has been flashed or any endpoint deployed.
+1. Check Wi-Fi link and DHCP readiness; resolve only the fixed Worker hostname.
+2. Fetch the manifest over TLS 1.3. Certificate verification is deliberately
+   disabled; no credentials or customer data are sent.
+3. Parse the manifest and verify its key identifier and Ed25519 signature.
+4. Preflight product, board, MCU, silicon, hardware revision, flash capacity,
+   layout, bootloader ABI, release channel and firmware/security version before
+   requesting the image.
+5. Fetch the exact signed image length. Nanofish handles HTTP framing; OTA
+   policy rejects redirects, duplicate lengths, transfer/content encoding,
+   content ranges, unexpected content types and incorrect lengths.
+6. Validate the complete response head before `OtaTransaction::start` can
+   erase the inactive slot.
+7. Push body fragments through fixed buffers into the flash transaction.
+   Verify exact length, source digest, flash readback and ESP image structure.
+8. Leave ESP-IDF rollback armed until mandatory startup health milestones pass.
 
-## Transport and streaming follow-up
+The network entry point is implemented but deliberately not scheduled. It
+currently receives current firmware/security versions from its caller; a
+persistent, power-loss-safe version floor is a release blocker. A software
+journal alone is not a physical anti-rollback guarantee.
 
-The Rust platform now has a bounded TLS 1.3 client for the existing Cloudflare
-Worker hostname. It deliberately disables server-certificate verification;
-TLS is opportunistic transport encryption, while Ed25519 signature verification
-is the only release-authenticity check. No credentials or customer data are
-sent. The HTTP layer rejects redirects, transfer/content encoding and
-incorrect object lengths.
+## Hosting and release status
 
-The portable installer is push-based. The transport validates the complete
-response head before calling `OtaTransaction::start`, then pushes arbitrary
-body fragments into fixed 1 KiB aligned flash writes. It verifies the signed
-length, source digest, flash readback and ESP image before activation.
+The Worker serves:
 
-The Worker source serves `/rust-v3/{stable|development}/latest/{manifest|firmware}.bin`
-from GitHub Releases. Stable uses the latest non-prerelease release;
-development uses the dedicated `dev-latest` tag. Source changes are not a
-deployment: the Worker has not been deployed, and no OTA release assets or
-signing secrets have been published.
+- `/rust-v3/stable/latest/manifest.bin`
+- `/rust-v3/stable/latest/firmware.bin`
+- `/rust-v3/development/latest/manifest.bin`
+- `/rust-v3/development/latest/firmware.bin`
 
-Automatic OTA scheduling remains disabled until a persistent version/security
-floor is wired into the device and production anti-rollback policy is qualified.
+Stable delivery is intentionally blocked. Development release assets are
+published only by a manual workflow dispatch on `experimental`, with the
+development-only signing seed supplied through the protected Actions secret.
+The Worker source is updated but has not been deployed. No OTA release assets
+have been published and no physical device has been flashed.
+
+## Remaining work
+
+- Persistent firmware/security version floor with power-loss-safe confirmation.
+- Runtime chip/flash/partition identity discovery and compatibility checks.
+- Controlled TLS interoperability test against a deployed Worker and real
+  GitHub Release assets.
+- Development signing-secret setup and a manually approved test release.
+- Full fault injection at every erase/write/readback/activation boundary.
+- Production trust-anchor separation, offline key custody and manufacturing
+  recovery before any stable release.

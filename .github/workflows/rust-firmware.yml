@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_ota:
-        description: "Publish signed development OTA assets (requires the LUNAR_OTA_SIGNING_KEY_HEX Actions secret)"
+        description: "Publish signed development OTA assets (requires the LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX Actions secret)"
         type: boolean
         required: false
         default: false
@@ -539,13 +539,13 @@ jobs:
       - name: Create signed OTA release package
         working-directory: firmware/rust
         env:
-          LUNAR_OTA_SIGNING_KEY_HEX: ${{ secrets.LUNAR_OTA_SIGNING_KEY_HEX }}
+          LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX: ${{ secrets.LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX }}
           FIRMWARE_VERSION: ${{ inputs.firmware_version }}
           SECURITY_VERSION: ${{ inputs.security_version }}
         run: |
           set -euo pipefail
-          test -n "${LUNAR_OTA_SIGNING_KEY_HEX:-}" || {
-            echo "::error::Add LUNAR_OTA_SIGNING_KEY_HEX in repository Actions secrets before publishing OTA."
+          test -n "${LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX:-}" || {
+            echo "::error::Add LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX in repository Actions secrets before publishing OTA."
             exit 1
           }
           test -n "${FIRMWARE_VERSION:-}" || {

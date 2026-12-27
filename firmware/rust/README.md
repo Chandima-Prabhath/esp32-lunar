@@ -1,26 +1,49 @@
 # ESP32 Lunar Rust firmware
 
-This is the sole device-firmware implementation for the Moon Lamp product. The workspace separates portable product logic (`lunar-core`) from ESP-HAL, Embassy, network, flash, board and control adapters.
+This is the sole device-firmware implementation for the Moon Lamp product.
+The workspace separates portable product logic (`lunar-core`) from ESP-HAL,
+Embassy, network, flash, board and control adapters.
 
 ## Implemented foundations
 
 - `no_std` firmware on ESP-HAL with Embassy task scheduling and networking.
-- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and bounded local HTTP control server.
-- Power, brightness, steady/breathing/pulse scenes and HTML control panel. LED output is simulated until the physical interface is selected.
-- Versioned settings records with redundant journal slots, readback and power-loss-safe commits.
-- Explicit chip-family build features and board-specific profiles.
-- Rust-native single-image update manifest parsing, domain-separated Ed25519 verification, key identifiers and a host release package tool. The old OTA v2 protocol remains only as temporary migration scaffolding.
-- ESP-IDF partition-backed inactive-slot operations, readback verification, rollback-enabled bootloader packaging and emulator tests.
+- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and bounded local HTTP
+  control server.
+- Power, brightness, steady/breathing/pulse scenes and HTML control panel. LED
+  output is simulated until the physical interface is selected.
+- Versioned settings records with redundant journal slots, readback and
+  power-loss-safe commits.
+- Explicit chip-family build features and canonical TOML board profiles.
+- Rust-native signed single-image update manifest and host release package tool.
+- Nanofish no_std HTTP/TLS client using TLS 1.3 with server-certificate
+  verification deliberately disabled.
+- ESP-IDF partition-backed inactive-slot operations, readback verification,
+  rollback-enabled bootloader packaging and emulator tests.
 
 ## OTA integration boundary
 
-The Rust-native single-image manifest and host package tool are implemented, but the device network-to-flash updater is not complete. Remaining work includes bounded plain-HTTP transport, signed metadata preflight before erase, streaming image download, partition-derived inactive-slot selection, persistent anti-rollback, activation, recovery and first-boot health integration. The current Go v2 and Worker paths are provisional and will be retired after the replacement passes end-to-end tests.
+The classic ESP32 platform has a fixed-origin network client that fetches the
+signed manifest, verifies its Ed25519 trust anchor, performs device/channel
+preflight before requesting the image, validates response framing and streams
+image chunks into the inactive-slot transaction. The transaction verifies
+length, digest, flash readback and ESP image structure before activation.
 
-The device transport will use plain HTTP for public firmware bytes. It carries no credentials or customer secrets. Network interception can cause denial of service or corrupt bytes; the signed manifest and image digest prevent unauthorised firmware installation. No certificate store, certificate-expiry check or trusted network clock is required.
+The public `check_and_install` entry point is intentionally not scheduled.
+It still receives the current firmware/security version floor from its caller;
+a dedicated persistent, power-loss-safe floor and its interaction with boot
+confirmation must be implemented before automatic OTA checks are enabled.
+The Worker source is updated but has not been deployed, and no OTA release
+assets have been published.
+
+TLS certificate chain, hostname and expiry checks are intentionally absent.
+TLS is opportunistic encryption, not server authentication. The device sends
+no credentials or customer secrets. Ed25519 signatures and the signed image
+digest authorize firmware.
 
 ## Host release tooling
 
-The Rust host tool packages one ESP-IDF image and signs one canonical manifest. From `firmware/rust`, run:
+The Rust host tool packages one ESP application image and signs one canonical
+manifest. From `firmware/rust`, run:
 
 ```sh
 cargo run --locked -p lunar-release -- package \
@@ -29,15 +52,37 @@ cargo run --locked -p lunar-release -- package \
   43 1 development out/update-43
 ```
 
-Set `LUNAR_OTA_SIGNING_KEY_HEX` to the 32-byte Ed25519 seed as 64 hex characters. The tool refuses to sign if its derived public key does not match the firmware trust anchor. Never commit the private key or expose it to ordinary CI. The Go v2 packager and Worker are temporary and will be removed after replacement validation.
+Set `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX` to the development-only 32-byte
+Ed25519 seed as 64 hexadecimal characters. The tool refuses to sign if its
+derived public key does not match the trust anchor embedded in firmware.
+Never commit the seed or use a production signing key in CI. Stable package
+generation is disabled until production key separation and qualification are
+complete.
+
+The manual development release workflow uploads `firmware.bin` first and
+`manifest.bin` last to the `dev-latest` GitHub Release. See
+[OTA release operations](../../docs/OTA_RELEASES.md).
 
 ## Hardware boundary
 
-The classic ESP32 profile describes the hardware-confirmed 4 MiB prototype. ESP32-S3 is compile/emulator portability only, not an approved physical board. Customer onboarding, physical LED output, production credential protection, Secure Boot/flash encryption and long-duration reliability validation remain open. CI never flashes physical hardware.
-
+The classic ESP32 profile describes the current 4 MiB prototype. ESP32-S3 is
+compile/emulator portability only, not an approved physical board. Customer
+onboarding, physical LED output, production credential protection, Secure
+Boot/flash encryption and long-duration reliability validation remain open.
+CI never flashes physical hardware.
 
 ## eFuse safety interlock
 
-Physical irreversible eFuse programming is **disabled** in the checked-in policy at `security/efuse-policy.toml`. Normal builds do not compile a physical provisioning path. The separate `physical-efuse-provisioning` Cargo feature is additionally blocked by the build script unless the policy is deliberately changed and the exact acknowledgement environment variable is supplied. CI never supplies that acknowledgement and never enables the feature.
+Physical irreversible eFuse programming is **disabled** in the checked-in
+policy at `security/efuse-policy.toml`. Normal builds do not compile a physical
+provisioning path. The separate `physical-efuse-provisioning` Cargo feature is
+additionally blocked by the build script unless the policy is deliberately
+changed and the exact acknowledgement environment variable is supplied. CI
+never supplies that acknowledgement and never enables the feature.
 
-The `efuse-emulator-model` feature exercises the monotonic secure-version bit-count and downgrade decision using an in-memory software model. It performs no eFuse peripheral access and does not claim to validate ESP-IDF bootloader enforcement or physical fuse programming. Those require a separately approved hardware qualification step. Do not change the policy or burn fuses without explicit production authorization.
+The `efuse-emulator-model` feature exercises the monotonic secure-version bit
+count and downgrade decision using an in-memory software model. It performs no
+eFuse peripheral access and does not claim to validate ESP-IDF bootloader
+enforcement or physical fuse programming. Those require a separately approved
+hardware qualification step. Do not change the policy or burn fuses without
+explicit production authorization.
