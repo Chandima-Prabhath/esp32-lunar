@@ -224,6 +224,36 @@ async fn main(spawner: Spawner) -> ! {
     };
     platform::health::mark(lunar_core::health::StartupMilestone::ConfigurationLoaded);
 
+    #[cfg(feature = "storage-map-emulator-test")]
+    {
+        let mut expected = storage::Settings::defaults();
+        expected.set_wifi(b"MoonLamp-MapTest", b"map-test-password-123").unwrap();
+        expected.power = false;
+        expected.brightness = 42;
+        expected.scene = 2;
+        store.save(&expected).unwrap_or_else(|_| panic!("Settings map initial write failed"));
+        let first = store.load().unwrap_or_else(|_| panic!("Settings map first read failed"))
+            .unwrap_or_else(|| panic!("Settings map did not commit its initial snapshot"));
+        if first != expected {
+            panic!("Settings map initial readback mismatch");
+        }
+
+        // Lamp-only updates must not damage or rewrite the Wi-Fi domain.
+        expected.power = true;
+        expected.brightness = 77;
+        expected.scene = 1;
+        store.save(&expected).unwrap_or_else(|_| panic!("Settings map lamp update failed"));
+        let second = store.load().unwrap_or_else(|_| panic!("Settings map second read failed"))
+            .unwrap_or_else(|| panic!("Settings map lost its committed snapshot"));
+        if second != expected {
+            panic!("Settings map lamp update or credential retention mismatch");
+        }
+        println!("SETTINGS_MAP_EMULATOR_TEST: PASS");
+        loop {
+            core::future::pending::<()>().await;
+        }
+    }
+
     #[cfg(feature = "ota-confirm-test-candidate")]
     {
         match store.confirm_pending_ota() {

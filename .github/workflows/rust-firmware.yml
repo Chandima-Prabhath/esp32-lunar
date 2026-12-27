@@ -374,6 +374,24 @@ jobs:
             --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
           grep -F "No valid saved configuration" "$log"
 
+      - name: Exercise wear-levelled settings adapter in ESP32 emulator
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,storage-map-emulator-test \
+            --target-dir target/storage-map-emulator
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/storage-map-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/storage-map-emulator-merged.bin
+          log="target/storage-map-emulator.log"
+          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/storage-map-emulator-merged.bin \
+            --timeout 30s --exit-on "SETTINGS_MAP_EMULATOR_TEST: PASS" 2>&1 | tee "$log"
+          grep -F "SETTINGS_MAP_EMULATOR_TEST: PASS" "$log"
+
       - name: Build and boot software-only eFuse security-version model
         working-directory: firmware/rust
         shell: bash

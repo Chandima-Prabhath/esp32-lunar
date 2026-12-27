@@ -18,6 +18,8 @@ ota-confirm-test-candidate = []
 efuse-emulator-model = []
 # CI-only marker: skips physical identity probing in esp-emu's synthetic silicon model.
 ci-emulator = []
+# CI-only: exercises real esp-hal flash reads, writes, erases and map recovery in esp-emu.
+storage-map-emulator-test = ["ci-emulator"]
 physical-efuse-provisioning = []
 
 [build-dependencies]
