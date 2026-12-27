@@ -20,6 +20,10 @@ efuse-emulator-model = []
 ci-emulator = []
 physical-efuse-provisioning = []
 
+[build-dependencies]
+lunar-board-config = { path = "crates/lunar-board-config" }
+toml = "=0.8.23"
+
 [dependencies]
 embassy-sync = { version = "=0.8.0", default-features = false }
 lunar-core = { path = "crates/lunar-core" }
