@@ -39,7 +39,7 @@ pub fn prototype_identity(
         }
         output
     }
-    lunar_core::ota::DeviceIdentity {
+    Ok(lunar_core::ota::DeviceIdentity {
         product_id: fixed(crate::platform::board::PRODUCT_ID.as_bytes()),
         board_id: fixed(crate::platform::board::BOARD_ID.as_bytes()),
         layout_id: fixed(crate::platform::board::FLASH_LAYOUT_ID.as_bytes()),
