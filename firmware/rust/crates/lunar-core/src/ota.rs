@@ -119,6 +119,79 @@ pub enum TransactionError<SourceError, FlashError> {
 /// Authenticate, preflight, stream, hash, read back, validate and only then
 /// activate the requested inactive A/B slot. Memory usage is fixed at two 1 KiB
 /// buffers regardless of firmware image size.
+/// Authenticate signed metadata and reject every incompatible target before any image download or flash operation.
+pub fn preflight<'a, A: ReleaseAuthenticator>(
+    authenticator: &A,
+    identity: DeviceIdentity,
+    metadata: &'a SignedMetadata,
+    target: OtaSlot,
+    slot_capacity: u32,
+) -> Result<&'a ReleaseDescriptor, InstallError> {
+    let descriptor = &metadata.descriptor;
+    let image_index = target.image_index();
+    let image_size = descriptor.image_size[image_index];
+
+    if identity.active_slot == Some(target) {
+        return Err(InstallError::ActiveSlotTarget);
+    }
+    let signing_payload = descriptor.signing_payload()
+        .map_err(|_| InstallError::InvalidSignature)?;
+    if !authenticator.verify(&signing_payload, &metadata.signature) {
+        return Err(InstallError::InvalidSignature);
+    }
+    if descriptor.product_id != identity.product_id {
+        return Err(InstallError::WrongProduct);
+    }
+    if descriptor.board_id != identity.board_id {
+        return Err(InstallError::WrongBoard);
+    }
+    if descriptor.flash_layout_id != identity.flash_layout_id {
+        return Err(InstallError::WrongFlashLayout);
+    }
+    if descriptor.mcu_family != identity.mcu_family {
+        return Err(InstallError::WrongMcuFamily);
+    }
+    if descriptor.mcu_variant != identity.mcu_variant {
+        return Err(InstallError::WrongMcuVariant);
+    }
+    if identity.hardware_revision < descriptor.hardware_revision_min
+        || identity.hardware_revision > descriptor.hardware_revision_max
+    {
+        return Err(InstallError::UnsupportedHardwareRevision);
+    }
+    if identity.mcu_revision < descriptor.mcu_revision_min
+        || identity.mcu_revision > descriptor.mcu_revision_max
+    {
+        return Err(InstallError::UnsupportedMcuRevision);
+    }
+    if identity.flash_bytes < descriptor.minimum_flash_bytes {
+        return Err(InstallError::InsufficientFlash);
+    }
+    if descriptor.required_bootloader_abi != identity.bootloader_abi {
+        return Err(InstallError::WrongBootloaderAbi);
+    }
+    if descriptor.channel != identity.channel {
+        return Err(InstallError::WrongReleaseChannel);
+    }
+    if descriptor.channel == Channel::Stable && identity.hardware_revision == 0 {
+        return Err(InstallError::UnsupportedHardwareRevision);
+    }
+    if descriptor.firmware_version <= identity.current_version {
+        return Err(InstallError::NotNewer);
+    }
+    if image_index > 1 {
+        return Err(InstallError::InvalidImageIndex);
+    }
+    if image_size == 0 {
+        return Err(InstallError::EmptyImage);
+    }
+    if image_size > slot_capacity {
+        return Err(InstallError::ImageTooLarge);
+    }
+
+    Ok(descriptor)
+}
+
 pub async fn install<S, F, A, H, V>(
     source: &mut S,
     flash: &mut F,
@@ -137,69 +210,11 @@ where
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
-    let reject = |error| TransactionError::Preflight(error);
-    let descriptor = &metadata.descriptor;
+    let descriptor = preflight(authenticator, identity, metadata, target, slot_capacity)
+        .map_err(TransactionError::Preflight)?;
     let image_index = target.image_index();
     let image_size = descriptor.image_size[image_index];
     let image_digest = descriptor.image_sha256[image_index];
-
-    if identity.active_slot == Some(target) {
-        return Err(reject(InstallError::ActiveSlotTarget));
-    }
-    let signing_payload = descriptor.signing_payload()
-        .map_err(|_| reject(InstallError::InvalidSignature))?;
-    if !authenticator.verify(&signing_payload, &metadata.signature) {
-        return Err(reject(InstallError::InvalidSignature));
-    }
-    if descriptor.product_id != identity.product_id {
-        return Err(reject(InstallError::WrongProduct));
-    }
-    if descriptor.board_id != identity.board_id {
-        return Err(reject(InstallError::WrongBoard));
-    }
-    if descriptor.flash_layout_id != identity.flash_layout_id {
-        return Err(reject(InstallError::WrongFlashLayout));
-    }
-    if descriptor.mcu_family != identity.mcu_family {
-        return Err(reject(InstallError::WrongMcuFamily));
-    }
-    if descriptor.mcu_variant != identity.mcu_variant {
-        return Err(reject(InstallError::WrongMcuVariant));
-    }
-    if identity.hardware_revision < descriptor.hardware_revision_min
-        || identity.hardware_revision > descriptor.hardware_revision_max
-    {
-        return Err(reject(InstallError::UnsupportedHardwareRevision));
-    }
-    if identity.mcu_revision < descriptor.mcu_revision_min
-        || identity.mcu_revision > descriptor.mcu_revision_max
-    {
-        return Err(reject(InstallError::UnsupportedMcuRevision));
-    }
-    if identity.flash_bytes < descriptor.minimum_flash_bytes {
-        return Err(reject(InstallError::InsufficientFlash));
-    }
-    if descriptor.required_bootloader_abi != identity.bootloader_abi {
-        return Err(reject(InstallError::WrongBootloaderAbi));
-    }
-    if descriptor.channel != identity.channel {
-        return Err(reject(InstallError::WrongReleaseChannel));
-    }
-    if descriptor.channel == Channel::Stable && identity.hardware_revision == 0 {
-        return Err(reject(InstallError::UnsupportedHardwareRevision));
-    }
-    if descriptor.firmware_version <= identity.current_version {
-        return Err(reject(InstallError::NotNewer));
-    }
-    if image_index > 1 {
-        return Err(reject(InstallError::InvalidImageIndex));
-    }
-    if image_size == 0 {
-        return Err(reject(InstallError::EmptyImage));
-    }
-    if image_size > slot_capacity {
-        return Err(reject(InstallError::ImageTooLarge));
-    }
 
     // No flash operation is allowed before signed metadata and compatibility
     // checks have completed.
