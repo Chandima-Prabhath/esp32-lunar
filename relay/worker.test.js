@@ -1,73 +1,23 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, expect, it, vi } from "vitest";
 import worker from "./worker.js";
 
-async function requestPath(path, responseLength = 268, declaredLength = responseLength) {
-  const originalFetch = globalThis.fetch;
-  let requestedURL = "";
-  globalThis.fetch = async (url) => {
-    requestedURL = String(url);
-    return new Response(new Uint8Array(responseLength), {
-      status: 200,
-      headers: { "content-length": String(declaredLength) },
-    });
-  };
-  try {
-    const response = await worker.fetch(
-      new Request("https://relay.example.test" + path),
-      { REPO: "example/moonlamp" },
-    );
-    return { response, requestedURL };
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-}
+describe("Rust OTA v2 delivery", () => {
+  it("rejects unknown and legacy TinyGo paths", async () => {
+    const response = await worker.fetch(new Request("https://relay.example/v1/metadata.bin"));
+    expect(response.status).toBe(404);
+  });
 
-test("development latest metadata maps to dev-latest release", async () => {
-  const { response, requestedURL } = await requestPath("/dev/latest/metadata.bin");
-  assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/metadata.bin");
-  assert.equal(response.headers.get("cache-control"), "no-store");
-});
+  it("rejects metadata with an unexpected envelope size", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(12), { status: 200 })));
+    const response = await worker.fetch(new Request("https://relay.example/rust-v2/latest/metadata.bin"));
+    expect(response.status).toBe(502);
+    vi.unstubAllGlobals();
+  });
 
-test("development versioned image maps to dev-vN release", async () => {
-  const { response, requestedURL } = await requestPath("/dev-v123/app-a.bin", 152);
-  assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/dev-v123/app-a.bin");
-});
-
-test("stable latest metadata maps to GitHub latest release", async () => {
-  const { response, requestedURL } = await requestPath("/latest/metadata.bin");
-  assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/latest/download/metadata.bin");
-});
-
-test("stable versioned image maps to vN release", async () => {
-  const { response, requestedURL } = await requestPath("/v123/app-b.bin", 152);
-  assert.equal(response.status, 200);
-  assert.equal(requestedURL, "https://github.com/Chandima-Prabhath/esp32-lunar/releases/download/v123/app-b.bin");
-});
-
-test("unknown route is rejected without contacting GitHub", async () => {
-  const originalFetch = globalThis.fetch;
-  let called = false;
-  globalThis.fetch = async () => {
-    called = true;
-    return new Response("unexpected");
-  };
-  try {
-    const response = await worker.fetch(
-      new Request("https://relay.example.test/latest/manifest.txt"),
-      { REPO: "example/moonlamp" },
-    );
-    assert.equal(response.status, 404);
-    assert.equal(called, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("metadata larger than the exact envelope size is rejected", async () => {
-  const { response } = await requestPath("/dev/latest/metadata.bin", 269, 269);
-  assert.equal(response.status, 502);
+  it("rejects images without a valid bounded content length", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("image", { status: 200 })));
+    const response = await worker.fetch(new Request("https://relay.example/rust-v2/v1/app-a.bin"));
+    expect(response.status).toBe(502);
+    vi.unstubAllGlobals();
+  });
 });

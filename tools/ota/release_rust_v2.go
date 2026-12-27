@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	fwota "esp32-wifi/ota/v2"
+	fwota "github.com/Chandima-Prabhath/esp32-lunar/ota/v2"
 )
 
 type rustOTAProfile struct {
@@ -78,7 +78,7 @@ func (p rustOTAProfile) validate() error {
 func releaseRustV2(args []string) error {
 	fs := flag.NewFlagSet("release-rust-v2", flag.ContinueOnError)
 	imagePath := fs.String("bin", "", "standard ESP-IDF application image")
-	profilePath := fs.String("profile", "experiments/rust-esp32/boards/profiles/esp32-prototype.json", "Rust ESP32 board profile")
+	profilePath := fs.String("profile", "firmware/rust/boards/profiles/esp32-prototype.json", "Rust ESP32 board profile")
 	version := fs.Uint("version", 0, "monotonically increasing firmware version")
 	outDir := fs.String("o", "dist/rust-v2", "output directory")
 	if err := fs.Parse(args); err != nil {

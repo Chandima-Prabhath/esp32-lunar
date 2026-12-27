@@ -1,84 +1,49 @@
-# ESP32 Lunar — Rust firmware
+# ESP32 Lunar
 
-Rust is the selected implementation for the Moon Lamp firmware. New firmware
-features and architecture work belong in the Rust workspace; TinyGo is legacy
-and is not the target for new development.
+ESP32 Lunar is the firmware platform for the Moon Lamp product. **Rust is the sole device-firmware implementation.** The repository's active firmware workspace is `firmware/rust/`; new device features, hardware support, tests and architecture work belong there.
 
-The active Rust workspace currently lives at
-[`experiments/rust-esp32/`](experiments/rust-esp32/). Its CI builds the classic
-ESP32 target and the ESP32-S3 portability target, runs portable domain tests,
-boots both images in the Espressif emulator, and exercises ESP-IDF OTA rollback
-and image confirmation.
+## Firmware architecture
 
-## Current Rust capabilities
+- `firmware/rust/crates/lunar-core`: portable, `no_std` product and OTA domain logic.
+- `firmware/rust/src/platform`: ESP-HAL, Embassy, chip and board adapters.
+- `firmware/rust/boards`: partition layouts and explicit hardware profiles.
+- `firmware/rust/src/control.rs`: bounded local control API and dashboard.
+- `ota/v2`: shared, versioned OTA descriptor, compatibility and image protocol.
+- `tools/ota`: host-side Rust OTA release packager and signing-key utility.
+- `relay`: Cloudflare delivery Worker for the Rust OTA v2 namespace.
+- `.github/workflows/rust-firmware.yml`: Rust build, package, emulator and OTA rollback validation.
 
-- `no_std` firmware using the Espressif HAL and Embassy async runtime.
-- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff, and local HTTP control
-  application.
-- Power, brightness, and steady/breathing/pulse scenes, with simulated output
-  while the physical LED driver remains unselected.
-- Versioned, journaled settings storage with readback and power-loss handling.
-- Explicit MCU build features and board profiles, keeping chip-family support
-  separate from board wiring.
-- Portable OTA transaction logic with signed OTA v2 metadata, Ed25519
-  verification, SHA-256 streaming, ESP image validation, inactive-slot writes,
-  and readback verification.
-- Rollback-enabled ESP-IDF bootloader packaging and emulator tests for
-  unconfirmed-image rollback and successful confirmation.
+TinyGo application code, the custom C bootloader, Go device adapters, and their build/emulator scripts have been removed from this branch. The historical `main` and `dev` branches are intentionally untouched and remain the recovery/reference path until a separately approved migration.
 
-## Work still required before production
+## Current firmware foundations
 
-Rust is the chosen direction, but the firmware is not yet a production release.
-The remaining product work is to complete and validate:
+- `no_std` Rust firmware using ESP-HAL and Embassy.
+- Classic ESP32 Wi-Fi station, DHCP, reconnect backoff and local HTTP control application.
+- Power, brightness, steady/breathing/pulse scenes; LED output remains simulated pending final hardware selection.
+- Versioned journaled settings with readback and power-loss-safe commits.
+- Explicit MCU build features and board profiles.
+- Signed OTA v2 parsing and verification, Ed25519, SHA-256, ESP image validation, inactive-slot operations and readback checks.
+- Rollback-enabled ESP-IDF bootloader packaging plus emulator coverage for rollback and first-boot confirmation.
 
-1. **End-to-end OTA:** authenticated time bootstrap, certificate trust policy,
-   HTTPS transport, signed metadata and image downloads, activation, reboot,
-   and first-boot health confirmation. The portable OTA transaction is not yet
-   connected to a network downloader.
-2. **Customer onboarding:** replace prototype serial Wi-Fi provisioning with
-   the intended credential-only onboarding flow.
-3. **LED hardware:** implement the driver behind a board-independent output
-   interface after the LED strip and electrical interface are finalized.
-4. **Reliability and security:** persistent anti-rollback time/version state,
-   credential protection, production Secure Boot and flash-encryption policy,
-   and long-duration power/network testing.
-5. **Manufacturing profiles:** validate each actual MCU, module, flash layout,
-   board revision, crystal, and pin map before enabling that profile for
-   signed releases.
+## Production readiness
 
-Do not bypass certificate date validation or accept an unauthenticated clock
-to make OTA appear functional. The HTTP Date parser is only a parser; it does
-not authenticate time.
+This branch is the Rust development line, not a client production release. Before production OTA or manufacturing, finish and validate:
 
-## Build and validation
+1. Authenticated time bootstrap, certificate roots/hostname policy, HTTPS transport, signed metadata/image download and end-to-end OTA activation.
+2. Persistent anti-rollback state and first-boot health confirmation integrated with the real update flow.
+3. Customer Wi-Fi onboarding that replaces prototype serial provisioning.
+4. Physical LED driver after the strip and electrical interface are finalized.
+5. Credential protection, Secure Boot/flash-encryption manufacturing policy and 24/7 power/network reliability testing.
+6. Each physical MCU/module/flash/board profile. ESP32-S3 is currently an emulator portability target, not an approved physical profile.
 
-Firmware builds are performed in GitHub Actions. No local Rust installation is
-required. The Rust workflow produces a Linux flashing package and CI artifacts;
-the one-command Linux flasher retrieves the latest successful CI package.
+Never weaken TLS certificate date validation or trust an unauthenticated network clock. The HTTP Date parser does not authenticate time.
 
-The current workflow is
-[`.github/workflows/rust-experiment.yml`](.github/workflows/rust-experiment.yml).
-The branch name remains `experiment/rust-esp32` while this migration is being
-completed. CI success is not permission to flash hardware or publish a client
-release.
+## Build and development workflow
 
-## OTA delivery and release safety
+GitHub Actions builds the firmware and creates a Linux flashing package; a local Rust toolchain is not required for the normal development flash workflow. The workflow publishes development artifacts to the dedicated `rust-esp32-artifacts` branch for the one-command flasher. These are not signed OTA releases or client releases.
 
-The Rust release tooling currently reuses the repository's OTA v2 protocol and
-host-side Go packager. This is build tooling, not a second firmware
-implementation. The existing Cloudflare Worker remains a delivery component
-until direct, authenticated HTTPS downloads from GitHub are implemented and
-verified end to end.
+The active working branch remains `experiment/rust-esp32` for now. CI success does not authorize physical flashing, deployment or production release. `main` and `dev` are not changed by this cleanup.
 
-The dedicated `rust-esp32-artifacts` branch contains immutable, SHA-256
-manifested CI flashing packages for the one-command development flasher. These
-are development build artifacts, not signed OTA releases and not client
-firmware releases.
+## OTA delivery
 
-## Legacy implementation
-
-The root-level TinyGo application and custom bootloader are retained as legacy
-reference material while the Rust implementation replaces their product
-capabilities. They are not the architecture for new work. They should only be
-removed after the Rust replacements, migration tooling, and recovery path have
-been validated; `main` and `dev` remain untouched during this migration.
+The Rust host packager signs the shared OTA v2 format using the external `OTA_PRIVATE_KEY`; the matching public key is committed in `ota/pubkey.go`. The Cloudflare Worker currently provides the `/rust-v2/` delivery namespace. Keep this relay until direct authenticated HTTPS delivery from GitHub is implemented and verified end to end.
