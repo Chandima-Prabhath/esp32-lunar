@@ -597,7 +597,7 @@ impl ConfigStore for FlashConfigStore<'_> {
         self.validate_partition_layout()?;
         let started = embassy_time::Instant::now();
         let result = block_on_storage(self.settings_map.save(config)).map_err(|_| ());
-        let elapsed = Instant::now().as_millis().saturating_sub(started.as_millis());
+        let elapsed = embassy_time::Instant::now().as_millis().saturating_sub(started.as_millis());
         let elapsed_ms = elapsed.min(u32::MAX as u64) as u32;
         let previous_max = MAX_SETTINGS_SAVE_MS.fetch_max(elapsed_ms, Ordering::Relaxed);
         println!(
