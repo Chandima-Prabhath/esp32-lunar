@@ -232,5 +232,5 @@ pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
     install_transaction(
         source, &mut adapter, &Ed25519ReleaseAuthenticator, &FirmwareSha256,
         &mut validator, identity, metadata, target, capacity,
-    )
+    ).await
 }

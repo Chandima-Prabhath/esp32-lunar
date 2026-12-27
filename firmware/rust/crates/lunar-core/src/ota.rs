@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod esp_image;
 pub mod protocol;
 
+use core::future::Future;
 use protocol::{Channel, ReleaseDescriptor, SignedMetadata, SIGNING_PAYLOAD_SIZE};
 
 pub const OTA_CHUNK_SIZE: usize = 1024;
@@ -78,7 +79,7 @@ pub trait ImageSource {
     type Error;
     /// Return zero only at EOF. Implementations must not return more bytes
     /// than the supplied output buffer can hold.
-    async fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error>;
+    fn read<'a>(&'a mut self, output: &'a mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> + 'a;
 }
 
 pub trait Sha256Engine {
@@ -293,14 +294,16 @@ mod tests {
     struct Source { bytes: Vec<u8>, offset: usize }
     impl ImageSource for Source {
         type Error = ();
-        async fn read(&mut self, output: &mut [u8]) -> Result<usize, Self::Error> {
-            // Simulate an HTTP reader that frequently returns short chunks.
-            let count = core::cmp::min(17, core::cmp::min(
-                output.len(), self.bytes.len().saturating_sub(self.offset)
-            ));
-            output[..count].copy_from_slice(&self.bytes[self.offset..self.offset + count]);
-            self.offset += count;
-            Ok(count)
+        fn read<'a>(&'a mut self, output: &'a mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> + 'a {
+            async move {
+                // Simulate an HTTP reader that frequently returns short chunks.
+                let count = core::cmp::min(17, core::cmp::min(
+                    output.len(), self.bytes.len().saturating_sub(self.offset)
+                ));
+                output[..count].copy_from_slice(&self.bytes[self.offset..self.offset + count]);
+                self.offset += count;
+                Ok(count)
+            }
         }
     }
 
@@ -451,8 +454,8 @@ mod tests {
         let mut source = Source { bytes, offset: 0 };
         let mut flash = Flash::new(4096);
         let mut validator = Validator(true);
-        let result = install(&mut source, &mut flash, &Auth(false), &Hashes, &mut validator,
-            identity(), &metadata, OtaSlot::B, 4096);
+        let result = block_on(install(&mut source, &mut flash, &Auth(false), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096));
         assert_eq!(result, Err(TransactionError::Preflight(InstallError::InvalidSignature)));
         assert!(!flash.erased && !flash.activated);
     }
@@ -465,8 +468,8 @@ mod tests {
         let mut source = Source { bytes, offset: 0 };
         let mut flash = Flash::new(4096);
         let mut validator = Validator(true);
-        let result = install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
-            identity(), &metadata, OtaSlot::B, 4096);
+        let result = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096));
         assert_eq!(result, Err(TransactionError::Preflight(InstallError::WrongMcuFamily)));
         assert!(!flash.erased && !flash.activated);
     }
@@ -479,8 +482,8 @@ mod tests {
         let mut source = Source { bytes, offset: 0 };
         let mut flash = Flash::new(4096);
         let mut validator = Validator(true);
-        let result = install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
-            identity(), &metadata, OtaSlot::B, 4096);
+        let result = block_on(install(&mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096));
         assert_eq!(result, Err(TransactionError::Preflight(InstallError::ImageDigestMismatch)));
         assert!(!flash.activated);
     }
