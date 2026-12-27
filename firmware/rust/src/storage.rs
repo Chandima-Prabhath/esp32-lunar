@@ -7,6 +7,7 @@ use esp_bootloader_esp_idf::{
     partitions::{read_partition_table, AppPartitionSubType, DataPartitionSubType, PartitionType, PARTITION_TABLE_MAX_LEN},
 };
 use static_cell::StaticCell;
+use esp_println::println;
 use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash, NorFlash, NorFlashErrorKind, ReadNorFlash};
 use lunar_storage::{SettingsMap, SETTINGS_MAP_BYTES};
 use lunar_core::{
