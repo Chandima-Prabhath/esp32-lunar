@@ -53,6 +53,44 @@ esp_bootloader_esp_idf::esp_app_desc!(
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
 
+#[cfg(feature = "chip-esp32")]
+#[embassy_executor::task]
+async fn ota_button_task(
+    stack: embassy_net::Stack<'static>,
+    flash: &'static storage::SharedFlash,
+    mut button: esp_hal::gpio::Input<'static>,
+) {
+    use embassy_time::{Duration, Timer};
+    use lunar_core::update::UpdateChannel;
+
+    // This buffer is separate from the configuration store buffer because
+    // both services can be active concurrently. It is claimed once and reused.
+    let table_buffer = storage::ota_partition_table_buffer();
+    loop {
+        if button.is_low() {
+            Timer::after(Duration::from_secs(3)).await;
+            if button.is_low() {
+                println!("Development OTA requested. Fetching signed release from GitHub...");
+                match platform::ota::check_and_install(
+                    stack,
+                    flash,
+                    table_buffer,
+                    UpdateChannel::Development,
+                ).await {
+                    Ok(()) => println!("OTA image staged and selected. Power-cycle the lamp to boot the candidate."),
+                    Err(error) => println!("OTA check/install failed: {error:?}"),
+                }
+                // Require a release before another attempt so one long press
+                // cannot repeatedly start downloads or rewrite OTA metadata.
+                while button.is_low() {
+                    Timer::after(Duration::from_millis(100)).await;
+                }
+            }
+        }
+        Timer::after(Duration::from_millis(100)).await;
+    }
+}
+
 #[inline(always)]
 fn idle_until_interrupt() {
     unsafe {
@@ -361,6 +399,15 @@ async fn main(spawner: Spawner) -> ! {
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
+    #[cfg(feature = "chip-esp32")]
+    {
+        let button = esp_hal::gpio::Input::new(
+            peripherals.GPIO0,
+            esp_hal::gpio::InputConfig::default().with_pull(esp_hal::gpio::Pull::Up),
+        );
+        spawner.spawn(ota_button_task(stack, flash, button).unwrap());
+        println!("Development OTA trigger armed: after Wi-Fi connects, hold BOOT for 3 seconds.");
+    }
     println!("Moon Lamp control server task started on TCP port 80.");
 
     println!("Wi-Fi station, DHCP and network monitoring are managed by the platform adapter.");

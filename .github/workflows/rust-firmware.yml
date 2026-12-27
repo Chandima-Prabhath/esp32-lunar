@@ -333,7 +333,12 @@ jobs:
           not exposed through HTTP. The device then connects in station mode and
           serves the local control app. Power, brightness and steady/breathing/
           pulse scenes are supported; LED output is simulated until the physical
-          driver is finalized. OTA download/activation is not implemented.
+          driver is finalized. After Wi-Fi connects, hold BOOT (GPIO0) for 3
+          seconds to request a development OTA from GitHub Releases. HTTPS uses
+          TLS 1.3 without server-certificate verification; the Ed25519 manifest
+          signature and image digest remain mandatory. A successful update is
+          staged for the next power cycle. This prototype uses unknown board
+          revision sentinel 0 for development only; production OTA is blocked.
 
           Verify integrity with: sha256sum --check SHA256SUMS
           EOF

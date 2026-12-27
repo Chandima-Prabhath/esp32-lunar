@@ -23,11 +23,20 @@ pub fn prototype_identity(
     booted_slot: Option<OtaSlot>,
     runtime: crate::platform::board::RuntimeIdentity,
 ) -> Result<lunar_core::ota::DeviceIdentity, crate::platform::board::RuntimeIdentityError> {
-    if !crate::platform::board::HARDWARE_REVISION_VERIFIED {
+    // The current engineering prototype has no qualified physical board-
+    // revision reader. Development OTA may use revision 0 as an explicit
+    // unknown-revision sentinel, but only for this exact prototype profile.
+    // Stable/production OTA remains blocked until a real identity source exists.
+    let hardware_revision = if crate::platform::board::HARDWARE_REVISION_VERIFIED {
+        runtime.hardware_revision
+            .ok_or(crate::platform::board::RuntimeIdentityError::HardwareRevisionUnavailable)?
+    } else if crate::platform::board::PROFILE_ID == "esp32-prototype"
+        && matches!(channel, UpdateChannel::Development)
+    {
+        0
+    } else {
         return Err(crate::platform::board::RuntimeIdentityError::HardwareRevisionUnavailable);
-    }
-    let hardware_revision = runtime.hardware_revision
-        .ok_or(crate::platform::board::RuntimeIdentityError::HardwareRevisionUnavailable)?;
+    };
     let flash_bytes = u32::try_from(runtime.flash_bytes)
         .map_err(|_| crate::platform::board::RuntimeIdentityError::FlashCapacityNotRepresentable)?;
     const fn fixed<const N: usize>(source: &[u8]) -> [u8; N] {

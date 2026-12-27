@@ -47,10 +47,16 @@ const JOURNAL_COMMIT_WORD: usize = JOURNAL_PAYLOAD_WORDS;
 const SETTINGS_MAP_OFFSET: u32 = CONFIG_OFFSET + CONFIG_SLOT_SIZE * 4;
 
 static PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
+static OTA_PARTITION_TABLE_BUFFER: StaticCell<[u8; PARTITION_TABLE_MAX_LEN]> = StaticCell::new();
 
 /// Claim the one shared partition-table scratch buffer during startup.
 pub fn partition_table_buffer() -> &'static mut [u8; PARTITION_TABLE_MAX_LEN] {
     PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN])
+}
+
+/// Claim an independent partition-table scratch buffer for the OTA task.
+pub fn ota_partition_table_buffer() -> &'static mut [u8; PARTITION_TABLE_MAX_LEN] {
+    OTA_PARTITION_TABLE_BUFFER.init([0u8; PARTITION_TABLE_MAX_LEN])
 }
 
 /// Validate the actual partition table against the generated canonical profile

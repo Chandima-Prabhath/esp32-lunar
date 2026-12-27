@@ -2,23 +2,32 @@
 
 ## Current development release path
 
-OTA delivery uses only free/public infrastructure already selected for the
-project:
+OTA delivery uses public GitHub Releases directly:
 
 - GitHub Releases stores the signed `manifest.bin` and `firmware.bin` assets.
-- The existing Cloudflare Worker proxies those assets over HTTPS.
-- The device does not verify the TLS certificate. The embedded Ed25519 public
-  key is the firmware trust anchor; the manifest authenticates the image digest
-  and device compatibility fields.
+- The ESP32 connects to `github.com` over TLS 1.3, then follows a redirect only
+  to the explicitly allowed HTTPS GitHub asset hosts
+  `release-assets.githubusercontent.com` or `objects.githubusercontent.com`.
+- The TLS server certificate is deliberately not verified. TLS provides
+  encrypted transport, not server authentication.
+- Firmware authenticity is still mandatory: the device verifies the Ed25519
+  signature over the canonical manifest and verifies the downloaded image
+  digest before activation. Version-floor and bootloader rollback checks remain
+  in force.
+
+No Cloudflare Worker, custom hosting account, or paid hosting service is
+required for device OTA.
 
 Ordinary pushes and CI runs do not create OTA releases.
 
 ## Signing key setup
 
 Before the first OTA release, add a repository Actions secret named
-`LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519 signing seed as
-exactly 64 hexadecimal characters. This must be a development-only key, never the production key. It must derive the public key already
-embedded in `firmware/rust/crates/lunar-core/src/crypto.rs`.
+`LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519
+signing seed as exactly 64 hexadecimal characters. This must be a
+development-only key, never the production key. It must derive the public key
+already embedded in
+`firmware/rust/crates/lunar-core/src/crypto.rs`.
 
 Never commit this seed, put it in a workflow input, pass it as a command-line
 argument, or print it in logs. The release tool refuses to package an image if
@@ -41,20 +50,28 @@ The workflow uploads the image first and the manifest last. If an update is
 interrupted during that sequence, the previous manifest will not match the
 replacement image; the device rejects the mismatch rather than installing it.
 
-The Worker exposes:
+After a successful device-side download and activation, power-cycle the lamp
+to boot the candidate. The bootloader rollback path and firmware confirmation
+journal determine whether the candidate is retained.
 
-- `/rust-v3/development/latest/manifest.bin`
-- `/rust-v3/development/latest/firmware.bin`
+## Prototype identity limitation
 
-A versioned development release can also be addressed by its `v<number>` tag.
+The current prototype has no qualified physical board-revision reader. The
+development profile uses revision `0` only as an explicit unknown-revision
+sentinel. MCU family/package/revision, flash capacity, and the actual partition
+table are still checked. This exception applies only to the exact
+`esp32-prototype` profile and the development channel. Stable/production OTA
+remains blocked until a real manufacturing identity source is implemented and
+qualified.
 
 ## Production release status
 
-Stable delivery is intentionally not enabled yet. The current embedded trust anchor and signing workflow are development-only; production requires a separate trust anchor/keyring and offline key custody. The current board profile is
-a development prototype with `release_channel = "development"`. A production
-profile, manufacturing identity checks, persistent version/security floor,
-physical board qualification and explicit promotion to `main` are required
-before publishing stable firmware.
+Stable delivery is intentionally not enabled yet. The current embedded trust
+anchor and signing workflow are development-only; production requires a
+separate trust anchor/keyring and offline key custody. A production profile,
+manufacturing identity checks, persistent version/security floor, physical
+board qualification and explicit promotion to `main` are required before
+publishing stable firmware.
 
-The Worker source is not deployment. No Worker deployment, device flashing,
-physical eFuse programming or production release is performed by this workflow.
+CI never flashes physical hardware, deploys a service, programs eFuses, or
+publishes a production release.

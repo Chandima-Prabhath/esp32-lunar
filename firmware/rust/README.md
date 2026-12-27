@@ -31,15 +31,26 @@ requesting the image, validates response framing and streams image chunks
 into the inactive-slot transaction. The transaction verifies
 length, digest, flash readback and ESP image structure before activation.
 
-The public `check_and_install` entry point is intentionally not scheduled.
-It loads a CRC-checked two-slot firmware/security version journal. The pending
-candidate record is committed before boot selection changes; the version floor
-is advanced only after bootloader confirmation and startup health milestones.
-The journal is power-loss-safe and independent of ordinary settings writes, but
-is not resistant to a full flash rewrite. Production still requires a
-hardware-backed anti-rollback mechanism and runtime identity qualification.
-The Worker source is updated but has not been deployed, and no OTA release
-assets have been published.
+Development OTA is manually triggered on the classic ESP32 by holding the
+board's BOOT button (GPIO0) for three seconds after Wi-Fi connects. The device
+downloads `manifest.bin` and `firmware.bin` directly from the public
+`dev-latest` GitHub Release; no Cloudflare Worker or paid hosting is required.
+After the signed image is staged and selected, power-cycle the device to boot
+the candidate. Ordinary CI runs do not publish OTA releases.
+
+The current prototype has no qualified physical board-revision reader.
+Development OTA therefore uses revision 0 only as an explicit unknown-revision
+sentinel for the exact `esp32-prototype` profile. MCU package/revision, flash
+capacity, and the runtime partition table are still checked. Stable/production
+OTA remains blocked until a real manufacturing identity source is qualified.
+
+The installer loads a CRC-checked two-slot firmware/security version journal.
+The pending candidate record is committed before boot selection changes; the
+version floor is advanced only after bootloader confirmation and startup health
+milestones. The journal is power-loss-safe and independent of ordinary settings
+writes, but is not resistant to a full flash rewrite. Production still requires
+a hardware-backed anti-rollback mechanism and runtime identity qualification.
+No OTA release assets have been published by this change.
 
 TLS certificate chain, hostname and expiry checks are intentionally absent.
 TLS is encrypted transport, not server authentication. The device sends no
