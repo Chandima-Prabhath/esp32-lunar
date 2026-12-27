@@ -254,7 +254,7 @@ async fn store_value<F: MultiwriteNorFlash>(
     key: u8,
     value: &[u8],
 ) -> Result<(), StorageError<F::Error>> {
-    map.store_item(&mut buffer.0, &key, value)
+    map.store_item(&mut buffer.0, &key, &value)
         .await.map_err(StorageError::Map)
 }
 
