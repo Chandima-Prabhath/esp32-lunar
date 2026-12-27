@@ -1,4 +1,4 @@
-name: rust-esp32-experiment
+name: rust-firmware
 
 on:
   push:
@@ -174,7 +174,7 @@ jobs:
           firmware confirms pending images after startup checks. You do not need Rust, Cargo, Python, esptool, or an
           internet connection to flash.
 
-          This is an experimental Stage 7 image, not production firmware.
+          This is a development validation image, not a production release.
           On first boot it prompts for Wi-Fi credentials over the interactive serial monitor and saves them in the reserved configuration sector; subsequent boots reconnect automatically. Credentials are stored in plain flash on this development prototype, are never logged, and are not exposed through HTTP. A power interruption during a settings save preserves the last committed settings; an incomplete new save is ignored.
           It then
           connects in station mode, obtains IPv4 configuration through DHCP,
