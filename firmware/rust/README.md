@@ -15,17 +15,20 @@ Embassy, network, flash, board and control adapters.
   power-loss-safe commits.
 - Explicit chip-family build features and canonical TOML board profiles.
 - Rust-native signed single-image update manifest and host release package tool.
-- Nanofish no_std HTTP/TLS client using TLS 1.3 with server-certificate
-  verification deliberately disabled.
+- Nanofish no_std HTTPS client using TLS 1.3 with server-certificate
+  verification deliberately disabled; TLS keys use the ESP32 hardware RNG.
 - ESP-IDF partition-backed inactive-slot operations, readback verification,
   rollback-enabled bootloader packaging and emulator tests.
 
 ## OTA integration boundary
 
-The classic ESP32 platform has a fixed-origin network client that fetches the
-signed manifest, verifies its Ed25519 trust anchor, performs device/channel
-preflight before requesting the image, validates response framing and streams
-image chunks into the inactive-slot transaction. The transaction verifies
+The classic ESP32 platform downloads release assets directly from public
+GitHub Releases over TLS 1.3. GitHub's release-asset redirect is restricted to
+an explicit HTTPS hostname allowlist. The server certificate is not verified;
+TLS provides encrypted transport only. The device verifies the manifest with
+its embedded Ed25519 release key, performs device/channel preflight before
+requesting the image, validates response framing and streams image chunks
+into the inactive-slot transaction. The transaction verifies
 length, digest, flash readback and ESP image structure before activation.
 
 The public `check_and_install` entry point is intentionally not scheduled.
@@ -39,9 +42,11 @@ The Worker source is updated but has not been deployed, and no OTA release
 assets have been published.
 
 TLS certificate chain, hostname and expiry checks are intentionally absent.
-TLS is opportunistic encryption, not server authentication. The device sends
-no credentials or customer secrets. Ed25519 signatures and the signed image
-digest authorize firmware.
+TLS is encrypted transport, not server authentication. The device sends no
+credentials or customer secrets. Ed25519 signatures and the signed image
+digest authorize firmware; a network attacker can still observe, block, replay
+or redirect transport traffic, but cannot forge an image accepted by the
+signature and rollback checks.
 
 ## Host release tooling
 

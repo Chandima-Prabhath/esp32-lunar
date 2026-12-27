@@ -1,7 +1,10 @@
-//! Fixed-origin plain-HTTP OTA transport.
+//! HTTPS OTA transport using GitHub Releases and a signed firmware manifest.
 //!
-//! The origin serves public, non-secret release objects only. Ed25519-signed
-//! metadata—not transport encryption—is the firmware authenticity authority.
+//! TLS 1.3 encrypts the transfer but deliberately does not authenticate the
+//! HTTPS server certificate. Firmware authenticity is established separately
+//! by the embedded Ed25519 release key and the signed image digest.
+
+use core::{convert::Infallible, str};
 
 use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
 use embassy_time::Duration;
@@ -9,16 +12,62 @@ use lunar_core::ota::{
     InstallError, InstalledImageValidator, OtaFlash, OtaTransaction, PreparedUpdate,
     Sha256Engine, TransactionError,
 };
-use lunar_core::update::{ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE};
-use nanofish::{
-    client::{BodySink, StreamedResponse},
-    Error as HttpError, HttpClient, HttpClientOptions, HttpClientRequest, HttpMethod, HttpResponse, StatusCode,
+use lunar_core::update::{
+    ManifestError, SignedUpdateManifest, UpdateChannel, SIGNED_MANIFEST_SIZE,
 };
-use core::convert::Infallible;
+use nanofish::{
+    client::stream::{BodySink, StreamedResponse},
+    parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, SmallHttpTlsClient, StatusCode,
+};
+use esp_hal::rng::Rng;
 
-pub const OTA_HOST: &str = "esp32-lunar.princehans-private.workers.dev";
+const GITHUB_HOST: &str = "github.com";
+const RELEASE_ASSET_HOSTS: [&str; 2] = [
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
 const TCP_BUFFER_SIZE: usize = 2048;
+const RESPONSE_BUFFER_SIZE: usize = 2048;
+const REDIRECT_BUFFER_SIZE: usize = 2048;
 const REQUEST_BUFFER_SIZE: usize = 512;
+
+/// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
+/// TLS requests are only attempted after Wi-Fi has an IP configuration, so
+/// the ESP32 RF entropy source is active while the generator is used.
+struct EspTlsRng(Rng);
+
+impl EspTlsRng {
+    fn new() -> Self {
+        Self(Rng::new())
+    }
+}
+
+impl rand_core::RngCore for EspTlsRng {
+    fn next_u32(&mut self) -> u32 {
+        self.0.random()
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        (u64::from(self.next_u32()) << 32) | u64::from(self.next_u32())
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        for chunk in dest.chunks_mut(4) {
+            let bytes = self.next_u32().to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+        self.fill_bytes(dest);
+        Ok(())
+    }
+}
+
+impl rand_core::CryptoRng for EspTlsRng {}
+
+pub const OTA_HOST: &str = GITHUB_HOST;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OtaTransportError {
     NetworkNotReady,
@@ -26,6 +75,7 @@ pub enum OtaTransportError {
     TcpConnect,
     HttpTransport,
     InvalidHttpResponse,
+    InvalidRedirect,
     Manifest(ManifestError),
     InvalidSignature,
     BodyTooLong,
@@ -40,44 +90,130 @@ pub enum OtaTransportError {
 
 async fn connect_tcp<'a>(
     stack: Stack<'static>,
+    host: &str,
+    port: u16,
     rx: &'a mut [u8; TCP_BUFFER_SIZE],
     tx: &'a mut [u8; TCP_BUFFER_SIZE],
 ) -> Result<TcpSocket<'a>, OtaTransportError> {
     if !stack.is_link_up() || stack.config_v4().is_none() {
         return Err(OtaTransportError::NetworkNotReady);
     }
-    let addresses = stack.dns_query(OTA_HOST, DnsQueryType::A).await
+    let addresses = stack
+        .dns_query(host, DnsQueryType::A)
+        .await
         .map_err(|_| OtaTransportError::DnsResolution)?;
-    let address = addresses.first().copied().ok_or(OtaTransportError::DnsResolution)?;
+    let address = addresses
+        .first()
+        .copied()
+        .ok_or(OtaTransportError::DnsResolution)?;
     let mut socket = TcpSocket::new(stack, rx, tx);
     socket.set_timeout(Some(Duration::from_secs(30)));
-    socket.connect(IpEndpoint::new(address, 80)).await
+    socket
+        .connect(IpEndpoint::new(address, port))
+        .await
         .map_err(|_| OtaTransportError::TcpConnect)?;
     Ok(socket)
 }
 
 fn path_for(channel: UpdateChannel, manifest: bool) -> &'static str {
-    match (channel, manifest) {
-        (UpdateChannel::Stable, true) => "/rust-v3/stable/latest/manifest.bin",
-        (UpdateChannel::Stable, false) => "/rust-v3/stable/latest/firmware.bin",
-        (UpdateChannel::Development, true) => "/rust-v3/development/latest/manifest.bin",
-        (UpdateChannel::Development, false) => "/rust-v3/development/latest/firmware.bin",
+    let tag = match channel {
+        UpdateChannel::Stable => "stable-latest",
+        UpdateChannel::Development => "dev-latest",
+    };
+    match manifest {
+        true => match channel {
+            UpdateChannel::Stable => "/Chandima-Prabhath/esp32-lunar/releases/download/stable-latest/manifest.bin",
+            UpdateChannel::Development => "/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/manifest.bin",
+        },
+        false => match channel {
+            UpdateChannel::Stable => "/Chandima-Prabhath/esp32-lunar/releases/download/stable-latest/firmware.bin",
+            UpdateChannel::Development => "/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/firmware.bin",
+        },
     }
 }
 
-fn request_for(channel: UpdateChannel, manifest: bool) -> HttpClientRequest<'static> {
+fn request_for<'a>(
+    host: &'a str,
+    path: &'a str,
+    query: Option<&'a str>,
+) -> HttpClientRequest<'a> {
     HttpClientRequest {
         method: HttpMethod::GET,
-        host: OTA_HOST,
-        path: path_for(channel, manifest),
-        query: None,
+        host,
+        path,
+        query,
         headers: &[],
         body: None,
     }
 }
 
+fn allowed_release_asset_host(host: &str) -> bool {
+    RELEASE_ASSET_HOSTS
+        .iter()
+        .any(|allowed| host.eq_ignore_ascii_case(allowed))
+}
+
+async fn resolve_release_asset<'a>(
+    stack: Stack<'static>,
+    channel: UpdateChannel,
+    manifest: bool,
+    redirect_buffer: &'a mut [u8; REDIRECT_BUFFER_SIZE],
+) -> Result<HttpEndpoint<'a>, OtaTransportError> {
+    let mut rx = [0u8; TCP_BUFFER_SIZE];
+    let mut tx = [0u8; TCP_BUFFER_SIZE];
+    let socket = connect_tcp(stack, GITHUB_HOST, 443, &mut rx, &mut tx).await?;
+    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
+    let path = path_for(channel, manifest);
+    let (response, _) = client
+        .request(
+            socket,
+            GITHUB_HOST,
+            request_for(GITHUB_HOST, path, None),
+            &mut response_buffer,
+        )
+        .await
+        .map_err(|_| OtaTransportError::HttpTransport)?;
+
+    if !matches!(response.status_code.as_u16(), 301 | 302 | 307 | 308) {
+        return Err(OtaTransportError::InvalidRedirect);
+    }
+
+    let mut location_count = 0usize;
+    for header in &response.headers {
+        if header.name.eq_ignore_ascii_case("location") {
+            location_count += 1;
+        }
+    }
+    if location_count != 1 {
+        return Err(OtaTransportError::InvalidRedirect);
+    }
+    let location = response
+        .header("location")
+        .ok_or(OtaTransportError::InvalidRedirect)?;
+    if location.is_empty() || location.len() > redirect_buffer.len() {
+        return Err(OtaTransportError::InvalidRedirect);
+    }
+    redirect_buffer[..location.len()].copy_from_slice(location.as_bytes());
+    let location_len = location.len();
+    drop(response);
+
+    let location = str::from_utf8(&redirect_buffer[..location_len])
+        .map_err(|_| OtaTransportError::InvalidRedirect)?;
+    let endpoint = parse_endpoint(location).map_err(|_| OtaTransportError::InvalidRedirect)?;
+    if endpoint.scheme != "https"
+        || endpoint.port != 443
+        || !allowed_release_asset_host(endpoint.host)
+        || endpoint.query.is_none()
+    {
+        return Err(OtaTransportError::InvalidRedirect);
+    }
+
+    Ok(endpoint)
+}
+
 fn validate_response(
-    response: &HttpResponse<'_>,
+    response: &nanofish::HttpResponse<'_>,
     expected_length: u32,
 ) -> Result<(), OtaTransportError> {
     if response.status_code != StatusCode::Ok {
@@ -109,9 +245,7 @@ fn validate_response(
     Ok(())
 }
 
-fn map_transaction_error<E>(
-    error: TransactionError<Infallible, E>,
-) -> OtaTransportError {
+fn map_transaction_error<E>(error: TransactionError<Infallible, E>) -> OtaTransportError {
     match error {
         TransactionError::Preflight(error) => OtaTransportError::Install(error),
         TransactionError::Flash(_) => OtaTransportError::FlashFailure,
@@ -123,19 +257,33 @@ pub async fn fetch_manifest(
     stack: Stack<'static>,
     channel: UpdateChannel,
 ) -> Result<SignedUpdateManifest, OtaTransportError> {
+    let mut redirect_buffer = [0u8; REDIRECT_BUFFER_SIZE];
+    let endpoint = resolve_release_asset(stack, channel, true, &mut redirect_buffer).await?;
+
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let client = HttpClient::<REQUEST_BUFFER_SIZE>::with_options(HttpClientOptions::default());
-    let mut response_buffer = [0u8; 2048];
-    let (response, _) = client.request(
-        &mut socket, request_for(channel, true), &mut response_buffer
-    ).await.map_err(|_| OtaTransportError::HttpTransport)?;
+    let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
+    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
+    let (response, _) = client
+        .request(
+            socket,
+            endpoint.host,
+            request_for(endpoint.host, endpoint.path, endpoint.query),
+            &mut response_buffer,
+        )
+        .await
+        .map_err(|_| OtaTransportError::HttpTransport)?;
+
     validate_response(&response, SIGNED_MANIFEST_SIZE as u32)?;
     let body = response.body.as_bytes();
-    if body.len() != SIGNED_MANIFEST_SIZE { return Err(OtaTransportError::InvalidHttpResponse); }
+    if body.len() != SIGNED_MANIFEST_SIZE {
+        return Err(OtaTransportError::InvalidHttpResponse);
+    }
     let signed = SignedUpdateManifest::parse(body).map_err(OtaTransportError::Manifest)?;
-    if !signed.verify_release_key() { return Err(OtaTransportError::InvalidSignature); }
+    if !signed.verify_release_key() {
+        return Err(OtaTransportError::InvalidSignature);
+    }
     Ok(signed)
 }
 
@@ -157,12 +305,16 @@ where
     V: InstalledImageValidator<F>,
 {
     fn new(transaction: OtaTransaction<'a, F, H, V>, expected_length: u32) -> Self {
-        Self { transaction: Some(transaction), expected_length, failure: None }
+        Self {
+            transaction: Some(transaction),
+            expected_length,
+            failure: None,
+        }
     }
 
-    fn fail(&mut self, error: OtaTransportError) -> HttpError {
+    fn fail(&mut self, error: OtaTransportError) -> nanofish::Error {
         self.failure = Some(error);
-        HttpError::InvalidResponse("OTA response rejected")
+        nanofish::Error::InvalidResponse("OTA response rejected")
     }
 }
 
@@ -172,7 +324,7 @@ where
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
-    async fn head(&mut self, response: &HttpResponse<'_>) -> Result<(), HttpError> {
+    async fn head(&mut self, response: &nanofish::HttpResponse<'_>) -> Result<(), nanofish::Error> {
         if let Err(error) = validate_response(response, self.expected_length) {
             return Err(self.fail(error));
         }
@@ -185,7 +337,7 @@ where
         Ok(())
     }
 
-    async fn chunk(&mut self, data: &[u8]) -> Result<(), HttpError> {
+    async fn chunk(&mut self, data: &[u8]) -> Result<(), nanofish::Error> {
         let Some(transaction) = self.transaction.as_mut() else {
             return Err(self.fail(OtaTransportError::TransactionUnavailable));
         };
@@ -207,22 +359,37 @@ where
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
+    let mut redirect_buffer = [0u8; REDIRECT_BUFFER_SIZE];
+    let endpoint = resolve_release_asset(stack, channel, false, &mut redirect_buffer).await?;
+
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let mut socket = connect_tcp(stack, &mut rx, &mut tx).await?;
-    let client = HttpClient::<REQUEST_BUFFER_SIZE>::with_options(HttpClientOptions::default());
-    let mut response_buffer = [0u8; 2048];
+    let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
+    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
-    let streamed: StreamedResponse = match client.request_streaming(
-        &mut socket, request_for(channel, false), &mut response_buffer, &mut sink
-    ).await {
+
+    let streamed: StreamedResponse = match client
+        .request_streaming(
+            socket,
+            endpoint.host,
+            request_for(endpoint.host, endpoint.path, endpoint.query),
+            &mut response_buffer,
+            &mut sink,
+        )
+        .await
+    {
         Ok(response) => response,
         Err(_) => return Err(sink.failure.unwrap_or(OtaTransportError::HttpTransport)),
     };
+
     if streamed.status_code != StatusCode::Ok || streamed.body_len != expected as usize {
         return Err(OtaTransportError::InvalidHttpResponse);
     }
-    let transaction = sink.transaction.take().ok_or(OtaTransportError::TransactionUnavailable)?;
+    let transaction = sink
+        .transaction
+        .take()
+        .ok_or(OtaTransportError::TransactionUnavailable)?;
     transaction.finish().map_err(map_transaction_error)
 }

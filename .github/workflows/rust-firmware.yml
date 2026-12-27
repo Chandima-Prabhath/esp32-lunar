@@ -172,18 +172,19 @@ jobs:
           cargo metadata --locked --format-version 1 >/dev/null
 
 
-      - name: Verify verified-TLS backend is present in the firmware dependency graph
+      - name: Verify HTTPS OTA transport and signed-image authentication
         working-directory: firmware/rust
         shell: bash
         run: |
           set -euo pipefail
-          cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs
-          cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs-sys-esp
-          grep -Fq 'mbedtls-rs = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "81f3f64c9053825018b3452f12aedbd987be3eb2"' Cargo.toml
-          grep -Fq 'mbedtls-rs-sys-esp = { git = "https://github.com/esp-rs/mbedtls-rs", rev = "81f3f64c9053825018b3452f12aedbd987be3eb2"' Cargo.toml
-          if grep -nEi 'InsecureNoVerify|skip_common_name *= *true|verify *= *false' \
-            src/platform/ota_transport.rs src/platform/tls.rs; then
-            echo "Insecure TLS verification configuration is forbidden." >&2
+          cargo tree --locked --target xtensa-esp32-none-elf -i embedded-tls
+          grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
+          grep -Fq 'SmallHttpTlsClient::unverified(EspTlsRng::new())' src/platform/ota_transport.rs
+          grep -Fq 'signed.verify_release_key()' src/platform/ota_transport.rs
+          grep -Fq 'request_streaming(' src/platform/ota_transport.rs
+          grep -Fq 'release-assets.githubusercontent.com' src/platform/ota_transport.rs
+          if grep -nE 'connect\(IpEndpoint::new\(address, 80\)\)|http://' src/platform/ota_transport.rs; then
+            echo "Plain-HTTP OTA transport is forbidden." >&2
             exit 1
           fi
 
