@@ -3,5 +3,6 @@ chip = "esp32s3"
 status = "emulator-only"
 physical_board = "not-selected"
 console = "unassigned"
+partition_table = "boards/partitions/esp32-4mb.csv"
 config_offset = 0x380000
 notes = "Compile and emulator target only. Do not use this profile to flash physical hardware. Select an actual ESP32-S3 module/board and confirm flash, PSRAM, crystal and pin routing before creating a manufacturing profile."
