@@ -40,3 +40,51 @@ pub fn configure_console(uart: UART1<'static>) -> Uart<'static, Blocking> {
     Uart::new(uart, UartConfig::default())
         .unwrap_or_else(|error| panic!("UART1 initialization failed: {error:?}"))
 }
+
+/// Runtime identity returned by the silicon/flash probes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuntimeIdentity {
+    pub variant_id: u16,
+    pub silicon_revision: u16,
+    pub flash_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RuntimeIdentityError {
+    UnsupportedChipVariant,
+    ProfileVariantMismatch,
+    SiliconRevisionOutOfRange,
+    FlashCapacityMismatch,
+}
+
+/// Compare probed hardware identity with the canonical selected board profile.
+/// The profile's variant ID 1 is the classic ESP32 D0WD-V3 5x5 package
+/// (reported by the ESP32 CHIP_VER_PKG decoder as Esp32D0wdq5).
+#[cfg(feature = "chip-esp32")]
+pub fn verify_runtime_identity(
+    flash_bytes: usize,
+) -> Result<RuntimeIdentity, RuntimeIdentityError> {
+    use esp_hal::efuse::{chip_revision, chip_type, ChipType};
+
+    let variant_id = match chip_type() {
+        ChipType::Esp32D0wdq5 => 1u16,
+        _ => return Err(RuntimeIdentityError::UnsupportedChipVariant),
+    };
+    let silicon_revision = chip_revision().combined();
+
+    if variant_id != MCU_VARIANT_ID {
+        return Err(RuntimeIdentityError::ProfileVariantMismatch);
+    }
+    if silicon_revision < MCU_REVISION_MIN || silicon_revision > MCU_REVISION_MAX {
+        return Err(RuntimeIdentityError::SiliconRevisionOutOfRange);
+    }
+    if flash_bytes != FLASH_BYTES as usize {
+        return Err(RuntimeIdentityError::FlashCapacityMismatch);
+    }
+
+    Ok(RuntimeIdentity {
+        variant_id,
+        silicon_revision,
+        flash_bytes,
+    })
+}

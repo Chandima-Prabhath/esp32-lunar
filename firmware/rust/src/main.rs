@@ -170,6 +170,37 @@ async fn main(spawner: Spawner) -> ! {
             .unwrap_or_else(|error| panic!("Flash initialization failed: {error:?}")),
     )));
     let store = CONFIG_STORE.init(storage::FlashConfigStore::new(flash));
+
+    // Never allow a firmware built for another package, silicon revision or
+    // flash density to proceed into network setup or OTA.
+    #[cfg(all(
+        feature = "chip-esp32",
+        not(any(
+            feature = "ota-rollback-test-factory",
+            feature = "ota-rollback-test-candidate",
+            feature = "ota-confirm-test-candidate"
+        ))
+    ))]
+    {
+        let flash_bytes = store.flash_capacity();
+        let chip_type = esp_hal::efuse::chip_type();
+        let revision = esp_hal::efuse::chip_revision();
+        println!(
+            "Detected ESP32 package={chip_type:?} revision={}.{} JEDEC-flash={} bytes",
+            revision.major,
+            revision.minor,
+            flash_bytes
+        );
+        let identity = platform::board::verify_runtime_identity(flash_bytes)
+            .unwrap_or_else(|error| panic!("Runtime hardware identity rejected: {error:?}"));
+        println!(
+            "Runtime hardware identity: variant={} revision={} flash={} bytes",
+            identity.variant_id,
+            identity.silicon_revision,
+            identity.flash_bytes
+        );
+    }
+
     let mut settings = match store.load() {
         Ok(Some(saved)) => { println!("Loaded saved Wi-Fi configuration and lamp settings."); saved }
         Ok(None) => { println!("No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }

@@ -7,6 +7,7 @@ board_id = "esp32-prototype"
 hardware_revision_min = 0
 hardware_revision_max = 0
 mcu_family_id = 1
+# Runtime CHIP_VER_PKG mapping: Esp32D0wdq5 (D0WD-V3, QFN 5x5) = 1.
 mcu_variant_id = 1
 mcu_revision_min = 301
 mcu_revision_max = 301

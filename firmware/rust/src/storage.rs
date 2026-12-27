@@ -63,6 +63,11 @@ impl FlashConfigStore {
         Self { flash }
     }
 
+    /// JEDEC-decoded physical flash capacity in bytes.
+    pub fn flash_capacity(&self) -> usize {
+        self.flash.lock(|flash| flash.borrow().capacity())
+    }
+
     /// Load the persistent firmware/security floor. An erased journal starts
     /// at version zero; a partially written slot is ignored.
     pub fn load_ota_version_state(&mut self) -> Result<OtaVersionState, ()> {
