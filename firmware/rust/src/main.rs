@@ -189,19 +189,25 @@ async fn main(spawner: Spawner) -> ! {
         let flash_bytes = store.flash_capacity();
         let chip_type = esp_hal::efuse::chip_type();
         let revision = esp_hal::efuse::chip_revision();
+        let flash_jedec_id = store.flash_jedec_id();
         println!(
-            "Detected ESP32 package={chip_type:?} revision={}.{} JEDEC-flash={} bytes",
+            "Detected ESP32 package={chip_type:?} revision={}.{} JEDEC-ID={:#08x} flash={} bytes",
             revision.major,
             revision.minor,
+            flash_jedec_id,
             flash_bytes
         );
-        let identity = platform::board::verify_runtime_identity(flash_bytes)
+        let identity = platform::board::verify_runtime_identity(flash_bytes, flash_jedec_id)
             .unwrap_or_else(|error| panic!("Runtime hardware identity rejected: {error:?}"));
         println!(
             "Runtime hardware identity: variant={} revision={} flash={} bytes",
             identity.variant_id,
             identity.silicon_revision,
             identity.flash_bytes
+        );
+        println!(
+            "Physical board revision source: {}",
+            if identity.hardware_revision.is_some() { "verified" } else { "unavailable (OTA disabled)" }
         );
     }
 

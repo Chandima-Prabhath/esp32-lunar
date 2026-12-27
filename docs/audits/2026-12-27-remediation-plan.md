@@ -2,7 +2,7 @@
 
 Date: 2026-12-27
 Branch: experimental
-Status: Phase 1 implementation underway on experimental
+Status: Phase 1 hardware/partition foundation implemented; runtime manufacturing identity gate added
 
 ## 1. Engineering objective
 
@@ -40,7 +40,7 @@ Exit: clean baseline, evidence retained, no hidden deployment or provisioning pa
 4. Implemented in the current Phase 1 batch: startup and every configuration/OTA journal operation validate the actual on-device partition table against generated profile expectations before fixed-offset access. The OTA adapter validates before exposing a target slot. Runtime checks cover JEDEC capacity, labels, raw type/subtype, offsets, lengths, alignment, overlap and flash bounds.
 5. Generate or validate build, flashing, runtime and release partition descriptions from the same canonical model. Eliminate duplicated offsets and image-size ceilings.
 
-Exit: shared-parser host tests and runtime partition guard are implemented; emulator fault tests for mismatched, overlapping and truncated on-device tables remain to be added. Physical board revision is not yet sourced from manufacturing identity and must remain an OTA blocker until that source is implemented.
+Exit: shared-parser host tests and runtime partition guard are implemented; emulator fault tests for mismatched, overlapping and truncated on-device tables remain to be added. Physical board revision is deliberately represented as unknown at runtime and is now an explicit OTA blocker. The current profile's revision range is not substituted for a physical measurement. Runtime OTA identity now uses detected silicon variant/revision and the flash JEDEC capacity/ID rather than profile minima. The flash manufacturer's ID is logged for BOM qualification; the exact flash part and endurance rating still require manufacturing BOM confirmation.
 
 ### Phase 2 — Persistence redesign and flash-life budget
 

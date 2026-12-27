@@ -32,6 +32,8 @@ pub enum OtaTransportError {
     TransactionUnavailable,
     PersistentStateFailure,
     PendingCandidate,
+    HardwareIdentityMismatch,
+    HardwareRevisionUnavailable,
     FlashFailure,
     Install(InstallError),
 }

@@ -154,6 +154,11 @@ impl<'a> FlashConfigStore<'a> {
         self.flash.lock(|flash| flash.borrow().capacity())
     }
 
+    /// Full JEDEC ID, including manufacturer ID in bits 23:16.
+    pub fn flash_jedec_id(&self) -> u32 {
+        self.flash.lock(|flash| flash.borrow().chip_info().chip_id)
+    }
+
     /// Load the persistent firmware/security floor. An erased journal starts
     /// at version zero; a partially written slot is ignored.
     pub fn load_ota_version_state(&mut self) -> Result<OtaVersionState, ()> {

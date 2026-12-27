@@ -47,6 +47,11 @@ pub struct RuntimeIdentity {
     pub variant_id: u16,
     pub silicon_revision: u16,
     pub flash_bytes: usize,
+    /// Full JEDEC ID returned by the ESP-HAL flash probe.
+    pub flash_jedec_id: u32,
+    /// Physical board revision, if read from a qualified manufacturing source.
+    /// The current prototype has no such source, so this remains None.
+    pub hardware_revision: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,6 +60,8 @@ pub enum RuntimeIdentityError {
     ProfileVariantMismatch,
     SiliconRevisionOutOfRange,
     FlashCapacityMismatch,
+    HardwareRevisionUnavailable,
+    FlashCapacityNotRepresentable,
 }
 
 /// Compare probed hardware identity with the canonical selected board profile.
@@ -63,6 +70,7 @@ pub enum RuntimeIdentityError {
 #[cfg(feature = "chip-esp32")]
 pub fn verify_runtime_identity(
     flash_bytes: usize,
+    flash_jedec_id: u32,
 ) -> Result<RuntimeIdentity, RuntimeIdentityError> {
     use esp_hal::efuse::{chip_revision, chip_type, ChipType};
 
@@ -86,5 +94,9 @@ pub fn verify_runtime_identity(
         variant_id,
         silicon_revision,
         flash_bytes,
+        flash_jedec_id,
+        // Never manufacture a board revision from the profile's min/max.
+        // A real strap/EEPROM/manufacturing record reader must populate this.
+        hardware_revision: None,
     })
 }

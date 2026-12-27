@@ -21,7 +21,15 @@ pub fn prototype_identity(
     current_security_version: u32,
     channel: UpdateChannel,
     booted_slot: Option<OtaSlot>,
-) -> lunar_core::ota::DeviceIdentity {
+    runtime: crate::platform::board::RuntimeIdentity,
+) -> Result<lunar_core::ota::DeviceIdentity, crate::platform::board::RuntimeIdentityError> {
+    if !crate::platform::board::HARDWARE_REVISION_VERIFIED {
+        return Err(crate::platform::board::RuntimeIdentityError::HardwareRevisionUnavailable);
+    }
+    let hardware_revision = runtime.hardware_revision
+        .ok_or(crate::platform::board::RuntimeIdentityError::HardwareRevisionUnavailable)?;
+    let flash_bytes = u32::try_from(runtime.flash_bytes)
+        .map_err(|_| crate::platform::board::RuntimeIdentityError::FlashCapacityNotRepresentable)?;
     const fn fixed<const N: usize>(source: &[u8]) -> [u8; N] {
         let mut output = [0u8; N];
         let mut index = 0;
@@ -35,17 +43,17 @@ pub fn prototype_identity(
         product_id: fixed(crate::platform::board::PRODUCT_ID.as_bytes()),
         board_id: fixed(crate::platform::board::BOARD_ID.as_bytes()),
         layout_id: fixed(crate::platform::board::FLASH_LAYOUT_ID.as_bytes()),
-        hardware_revision: crate::platform::board::HARDWARE_REVISION_MIN,
+        hardware_revision,
         mcu_family: crate::platform::board::MCU_FAMILY_ID,
-        mcu_variant: crate::platform::board::MCU_VARIANT_ID,
-        silicon_revision: crate::platform::board::MCU_REVISION_MIN,
-        flash_bytes: crate::platform::board::FLASH_BYTES,
+        mcu_variant: runtime.variant_id,
+        silicon_revision: runtime.silicon_revision,
+        flash_bytes,
         bootloader_abi: crate::platform::board::BOOTLOADER_ABI,
         channel,
         current_version,
         current_security_version,
         active_slot: booted_slot,
-    }
+    })
 }
 
 pub struct FlashOtaAdapter<'a> {
@@ -203,10 +211,18 @@ pub async fn install_signed_update<S: lunar_core::ota::ImageSource>(
         .map_err(lunar_core::ota::TransactionError::Flash)?;
     let target = adapter.target_slot();
     let capacity = adapter.slot_capacity();
-    let identity = prototype_identity(current_version, current_security_version, channel, adapter.booted_slot());
+    let (flash_bytes, flash_jedec_id) = flash.lock(|flash| {
+        let flash = flash.borrow();
+        (flash.capacity(), flash.chip_info().chip_id)
+    });
+    let runtime = crate::platform::board::verify_runtime_identity(flash_bytes, flash_jedec_id)
+        .map_err(|_| lunar_core::ota::TransactionError::Flash(()))?;
+    let identity = prototype_identity(
+        current_version, current_security_version, channel, adapter.booted_slot(), runtime,
+    ).map_err(|_| lunar_core::ota::TransactionError::Flash(()))?;
     let mut validator = EspImageValidator {
         chip_id: crate::platform::board::ESP_IMAGE_CHIP_ID,
-        silicon_revision: identity.silicon_revision,
+        silicon_revision: runtime.silicon_revision,
     };
     install_transaction(
         source, &mut adapter, &Ed25519ReleaseAuthenticator, &FirmwareSha256,
@@ -229,11 +245,14 @@ pub async fn check_and_install(
     let mut state_store = FlashConfigStore::new(flash, table_buffer);
     let version_state = state_store.load_ota_version_state()
         .map_err(|_| super::ota_transport::OtaTransportError::PersistentStateFailure)?;
+    let runtime = crate::platform::board::verify_runtime_identity(
+        state_store.flash_capacity(),
+        state_store.flash_jedec_id(),
+    ).map_err(|_| super::ota_transport::OtaTransportError::HardwareIdentityMismatch)?;
     drop(state_store);
     if version_state.pending().is_some() {
         return Err(super::ota_transport::OtaTransportError::PendingCandidate);
     }
-    let signed = super::ota_transport::fetch_manifest(stack, channel).await?;
     let mut adapter = FlashOtaAdapter::new(flash, table_buffer)
         .map_err(|_| super::ota_transport::OtaTransportError::FlashFailure)?;
     let identity = prototype_identity(
@@ -241,7 +260,10 @@ pub async fn check_and_install(
         version_state.confirmed_security_version(),
         channel,
         adapter.booted_slot(),
-    );
+        runtime,
+    ).map_err(|_| super::ota_transport::OtaTransportError::HardwareRevisionUnavailable)?;
+    // Fail closed on unknown physical board revision before any network request.
+    let signed = super::ota_transport::fetch_manifest(stack, channel).await?;
     let prepared = preflight(
         &Ed25519ReleaseAuthenticator, identity, &signed,
         adapter.target_slot(), adapter.slot_capacity(),
