@@ -65,12 +65,10 @@ jobs:
           from pathlib import Path
           go = Path("ota/pubkey.go").read_text()
           rust = Path("firmware/rust/crates/lunar-core/src/ota/crypto.rs").read_text()
-          go_body = re.search(r"publicKey = \\[32\\]byte\\{([^}]*)\\}", go)
-          rust_body = re.search(r"RELEASE_PUBLIC_KEY: \\[u8; 32\\] = \\[([^]]*)\\]", rust)
-          if not go_body or not rust_body:
-              raise SystemExit("Could not locate public-key declarations")
+          go_body = go.split("publicKey =", 1)[1].split("}", 1)[0]
+          rust_body = rust.split("RELEASE_PUBLIC_KEY:", 1)[1].split("];", 1)[0]
           parse = lambda body: bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body))
-          if parse(go_body.group(1)) != parse(rust_body.group(1)):
+          if len(parse(go_body)) != 32 or parse(go_body) != parse(rust_body):
               raise SystemExit("Go release public key and Rust firmware trust anchor differ")
           print("Host and firmware release public keys match.")
           PY
