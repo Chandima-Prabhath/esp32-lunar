@@ -403,13 +403,29 @@ jobs:
           entry = seq + b"\xff" * 20 + struct.pack("<I", 0) + struct.pack("<I", crc)
           def make_flash(candidate, output):
               if len(candidate) <= ota0: raise SystemExit(f"{candidate.name} lacks ota_0")
-              flash = bytearray(b"\xff" * flash_size)
+              flash = bytearray(b"\\xff" * flash_size)
               flash[:len(factory)] = factory
               app = candidate[ota0:]
-              if not app or app[:1] == b"\xff" or ota0 + len(app) > flash_size:
+              if not app or app[:1] == b"\\xff" or ota0 + len(app) > flash_size:
                   raise SystemExit(f"{candidate.name} has invalid OTA app image")
               flash[ota0:ota0 + len(app)] = app
               flash[otadata:otadata + len(entry)] = entry
+              if output == "ota-confirm-flash.bin":
+                  # Seed the same two-slot OTA-state journal used by firmware.
+                  state_offset = 0x383000  # config 0x381000 + two 4 KiB sectors
+                  state = bytearray(68)
+                  state[0:4] = b"LSTA"
+                  state[4:6] = struct.pack("<H", 1)
+                  state[8:12] = struct.pack("<I", 1)  # journal generation
+                  state[12:16] = struct.pack("<I", 0)  # confirmed firmware
+                  state[16:20] = struct.pack("<I", 0)  # confirmed security
+                  state[20:24] = struct.pack("<I", 2)  # pending firmware
+                  state[24:28] = struct.pack("<I", 1)  # pending security
+                  state[28] = 1  # OtaSlot::A / ota_0
+                  state[32:64] = bytes([0xA5]) * 32
+                  state[64:68] = struct.pack("<I", zlib.crc32(state[:64]) & 0xFFFFFFFF)
+                  flash[state_offset:state_offset + 68] = state
+                  flash[state_offset + 68:state_offset + 72] = struct.pack("<I", 0x4F544143)
               (temp / output).write_bytes(flash)
           make_flash(rollback, "ota-rollback-flash.bin")
           make_flash(confirm, "ota-confirm-flash.bin")
