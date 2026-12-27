@@ -72,7 +72,8 @@ pub enum InstallError {
 }
 
 pub trait ReleaseAuthenticator {
-    fn verify(&self, signing_payload: &[u8; SIGNING_PAYLOAD_SIZE], signature: &[u8; 64]) -> bool;
+    /// Verify both the Ed25519 signature and the manifest's key identifier.
+    fn verify(&self, signed: &SignedUpdateManifest) -> bool;
 }
 
 pub trait ImageSource {
@@ -130,11 +131,10 @@ pub fn preflight<A: ReleaseAuthenticator>(
     }
 
     let manifest = &signed.manifest;
-    let payload = manifest.signing_payload().map_err(|_| InstallError::InvalidManifest)?;
-    if !authenticator.verify(&payload, &signed.signature) {
+    manifest.validate().map_err(|_| InstallError::InvalidManifest)?;
+    if !authenticator.verify(signed) {
         return Err(InstallError::InvalidSignature);
     }
-    manifest.validate().map_err(|_| InstallError::InvalidManifest)?;
 
     if manifest.product_id != identity.product_id { return Err(InstallError::WrongProduct); }
     if manifest.board_id != identity.board_id { return Err(InstallError::WrongBoard); }
@@ -203,6 +203,7 @@ where
     validator: &'a mut V,
     target: OtaSlot,
     manifest: UpdateManifest,
+    slot_capacity: u32,
     started: bool,
     received: u32,
     written: u32,
@@ -229,6 +230,7 @@ where
             validator,
             target: prepared.target,
             manifest: prepared.manifest,
+            slot_capacity: prepared.slot_capacity,
             started: false,
             received: 0,
             written: 0,
@@ -296,18 +298,21 @@ where
             return Err(TransactionError::Preflight(InstallError::SourceEndedEarly));
         }
 
+        if self.hashes.finish(self.source_hash) != self.manifest.image_sha256 {
+            return Err(TransactionError::Preflight(InstallError::ImageDigestMismatch));
+        }
+
         if self.buffered != 0 {
             let programmed = (self.buffered + FLASH_WRITE_ALIGNMENT - 1)
                 & !(FLASH_WRITE_ALIGNMENT - 1);
+            if self.written.checked_add(programmed as u32).is_none_or(|end| end > self.slot_capacity) {
+                return Err(TransactionError::Preflight(InstallError::ImageTooLarge));
+            }
             self.write_buffer[self.buffered..programmed].fill(0xff);
             self.flash.write(self.target, self.written, &self.write_buffer[..programmed])
                 .map_err(TransactionError::Flash)?;
             self.written += programmed as u32;
             self.buffered = 0;
-        }
-
-        if self.hashes.finish(self.source_hash) != self.manifest.image_sha256 {
-            return Err(TransactionError::Preflight(InstallError::ImageDigestMismatch));
         }
 
         let mut flash_hash = self.hashes.start();
@@ -480,7 +485,7 @@ mod tests {
 
     struct Auth(bool);
     impl ReleaseAuthenticator for Auth {
-        fn verify(&self, _: &[u8; SIGNING_PAYLOAD_SIZE], _: &[u8; 64]) -> bool { self.0 }
+        fn verify(&self, _: &SignedUpdateManifest) -> bool { self.0 }
     }
 
     struct Hashes;
@@ -556,6 +561,47 @@ mod tests {
             current_security_version: 1,
             active_slot: Some(OtaSlot::A),
         }
+    }
+
+
+    #[test]
+    fn transaction_construction_does_not_erase_until_http_headers_are_accepted() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let prepared = preflight(&Auth(true), identity(), &metadata, OtaSlot::B, 4096).unwrap();
+        let mut flash = Flash::new(4096);
+        let mut validator = Validator(true);
+        {
+            let mut transaction = OtaTransaction::new(
+                &mut flash, &Hashes, &mut validator, &prepared
+            );
+            assert_eq!(
+                transaction.push(b"premature"),
+                Err(TransactionError::Preflight(InstallError::TransactionNotStarted))
+            );
+        }
+        assert!(!flash.erased);
+        assert!(!flash.activated);
+    }
+
+    #[test]
+    fn push_transaction_accepts_arbitrary_fragment_boundaries() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let prepared = preflight(&Auth(true), identity(), &metadata, OtaSlot::B, 4096).unwrap();
+        let mut flash = Flash::new(4096);
+        let mut validator = Validator(true);
+        let mut transaction = OtaTransaction::new(
+            &mut flash, &Hashes, &mut validator, &prepared
+        );
+        transaction.start().unwrap();
+        for fragment in bytes.chunks(13) {
+            transaction.push(fragment).unwrap();
+        }
+        assert_eq!(transaction.received_bytes(), bytes.len() as u32);
+        assert_eq!(transaction.finish(), Ok(()));
+        assert!(flash.activated && flash.writes_aligned);
+        assert_eq!(&flash.slots[1][..bytes.len()], bytes.as_slice());
     }
 
     #[test]

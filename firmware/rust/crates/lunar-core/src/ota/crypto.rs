@@ -2,18 +2,14 @@
 
 pub use crate::crypto::{RELEASE_PUBLIC_KEY, Sha256State, sha256, verify_ed25519};
 
-use crate::update::{SignedUpdateManifest, SIGNING_PAYLOAD_SIZE};
+use crate::update::SignedUpdateManifest;
 
 /// Verifies manifests against the one public trust anchor embedded in firmware.
 pub struct Ed25519ReleaseAuthenticator;
 
 impl super::ReleaseAuthenticator for Ed25519ReleaseAuthenticator {
-    fn verify(
-        &self,
-        signing_payload: &[u8; SIGNING_PAYLOAD_SIZE],
-        signature: &[u8; 64],
-    ) -> bool {
-        verify_ed25519(&RELEASE_PUBLIC_KEY, signing_payload, signature)
+    fn verify(&self, signed: &SignedUpdateManifest) -> bool {
+        verify_release_manifest(signed)
     }
 }
 
