@@ -760,9 +760,9 @@ jobs:
             -F body="$(cat "$package/release-info.txt")" >/dev/null
 
           assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets[].name')"
-          printf '%s\\n' "$assets" | grep -Fx manifest.bin
-          printf '%s\\n' "$assets" | grep -Fx firmware.bin
-          printf '%s\\n' "$assets" | grep -Fx SHA256SUMS
-          printf '%s\\n' "$assets" | grep -Fx release-info.txt
+          printf '%s\n' "$assets" | grep -Fx manifest.bin
+          printf '%s\n' "$assets" | grep -Fx firmware.bin
+          printf '%s\n' "$assets" | grep -Fx SHA256SUMS
+          printf '%s\n' "$assets" | grep -Fx release-info.txt
           draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq .draft)"
           test "$draft" = "false"
