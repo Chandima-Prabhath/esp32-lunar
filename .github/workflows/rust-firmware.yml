@@ -171,6 +171,18 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 >/dev/null
 
+      - name: Verify Xtensa Clang is available for Mbed TLS cross-compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang="$LIBCLANG_PATH/../bin/clang"
+          clangxx="$LIBCLANG_PATH/../bin/clang++"
+          test -x "$clang"
+          test -x "$clangxx"
+          "$clang" --version
+          echo "LUNAR_XTENSA_CLANG=$clang" >> "$GITHUB_ENV"
+          echo "LUNAR_XTENSA_CLANGXX=$clangxx" >> "$GITHUB_ENV"
+
       - name: Verify verified-TLS backend is present in the firmware dependency graph
         working-directory: firmware/rust
         shell: bash
@@ -199,7 +211,13 @@ jobs:
         env:
           LUNAR_FIRMWARE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ota && inputs.firmware_version || '1' }}
           LUNAR_SECURITY_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_ota && inputs.security_version || '0' }}
-        run: cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf
+        run: |
+          set -euo pipefail
+          env \
+            "CC_xtensa-esp32-none-elf=$LUNAR_XTENSA_CLANG" \
+            "CXX_xtensa-esp32-none-elf=$LUNAR_XTENSA_CLANGXX" \
+            CC="$LUNAR_XTENSA_CLANG" CXX="$LUNAR_XTENSA_CLANGXX" \
+            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf
 
       - name: Verify physical eFuse provisioning is fail-closed
         working-directory: firmware/rust
