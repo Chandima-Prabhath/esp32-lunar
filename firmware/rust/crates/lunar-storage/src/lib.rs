@@ -6,11 +6,13 @@
 //! rewrite credential records. A migration marker is written only after both
 //! domains have been written and read back successfully.
 
-use embedded_storage_async::nor_flash::{ErrorType, MultiwriteNorFlash};
+use embedded_storage_async::nor_flash::MultiwriteNorFlash;
 use lunar_core::DeviceConfig;
 use sequential_storage::{
     Error as MapError,
-    cache::{ArrayKeyPointers, ArrayPageStates, Cache, Uncached},
+    cache::{Cache, Uncached},
+    cache::key_pointers::ArrayKeyPointers,
+    cache::page_states::ArrayPageStates,
     map::{MapConfig, MapStorage},
 };
 
@@ -114,7 +116,7 @@ impl<F: MultiwriteNorFlash> SettingsMap<F> {
         if self.load().await?.is_some() {
             return Ok(());
         }
-        validate_config(config)?;
+        validate_config(config).map_err(|_| StorageError::InvalidRecord)?;
 
         let lamp = encode_lamp(0, config);
         store_value(&mut self.map, &mut self.buffer, KEY_LAMP_A, &lamp).await?;
@@ -169,7 +171,7 @@ impl<F: MultiwriteNorFlash> SettingsMap<F> {
     /// so a power cut can never expose a partially-written credential or lamp
     /// record. The two domains are intentionally independent.
     pub async fn save(&mut self, next: &DeviceConfig) -> Result<(), StorageError<F::Error>> {
-        validate_config(next)?;
+        validate_config(next).map_err(|_| StorageError::InvalidRecord)?;
         let current = self.load().await?.ok_or(StorageError::NotInitialized)?;
 
         if !lamp_equal(&current, next) {
