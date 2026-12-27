@@ -1456,7 +1456,9 @@ name = "lunar-release"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
+ "lunar-board-config",
  "lunar-core",
+ "toml",
 ]
 
 [[package]]
@@ -1474,9 +1476,11 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "heapless 0.8.0",
+ "lunar-board-config",
  "lunar-core",
  "nanofish",
  "static_cell",
+ "toml",
 ]
 
 [[package]]
