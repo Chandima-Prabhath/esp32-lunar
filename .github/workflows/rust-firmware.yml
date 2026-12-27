@@ -94,6 +94,20 @@ jobs:
           command -v xtensa-esp32-elf-gcc
           command -v xtensa-esp32s3-elf-gcc
 
+      # Keep downloaded crates and git dependencies outside target/ as well.
+      # These are independent of compiler outputs and survive clean target rebuilds.
+      - name: Restore Cargo dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+          key: ${{ runner.os }}-cargo-deps-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-deps-
+
       # Keep compiled crates, core/alloc and firmware objects between runs.
       # Cargo fingerprints decide which cached objects really need rebuilding.
       - name: Restore Rust build cache
