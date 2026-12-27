@@ -171,18 +171,18 @@ jobs:
           test -f Cargo.lock
           cargo metadata --locked --format-version 1 >/dev/null
 
-      - name: Enforce certificate-independent OTA dependency graph
+      - name: Verify verified-TLS backend is present in the firmware dependency graph
         working-directory: firmware/rust
         shell: bash
         run: |
           set -euo pipefail
-          if grep -nEi 'HttpTlsClient|embedded-tls|rustls|native-tls|features = \["tls"\]' \
-            Cargo.toml src/platform/ota_transport.rs; then
-            echo "TLS implementation or feature reintroduced into firmware OTA." >&2
-            exit 1
-          fi
-          if cargo tree --locked --target xtensa-esp32-none-elf | grep -Ei 'embedded-tls|rustls|native-tls'; then
-            echo "TLS dependency present in the ESP32 firmware graph." >&2
+          cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs
+          cargo tree --locked --target xtensa-esp32-none-elf -i mbedtls-rs-sys-esp
+          grep -q 'mbedtls-rs = { version = "=0.4.0"' Cargo.toml
+          grep -q 'mbedtls-rs-sys-esp = { version = "=0.1.0"' Cargo.toml
+          if grep -nEi 'InsecureNoVerify|skip_common_name *= *true|verify *= *false' \
+            src/platform/ota_transport.rs src/platform/tls.rs; then
+            echo "Insecure TLS verification configuration is forbidden." >&2
             exit 1
           fi
 
