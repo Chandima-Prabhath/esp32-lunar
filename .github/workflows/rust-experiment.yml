@@ -6,6 +6,9 @@ on:
     paths:
       - "experiments/rust-esp32/**"
       - ".github/workflows/rust-experiment.yml"
+      - "tools/ota/**"
+      - "ota/**"
+      - "relay/worker.js"
   pull_request:
     paths:
       - "experiments/rust-esp32/**"
@@ -20,6 +23,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test-go-ota-tooling:
+    name: Test Go OTA release tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test shared OTA v2 protocol and release tooling
+        run: go test ./ota/v2 ./tools/ota
+
   build-classic-esp32:
     name: Build and package classic ESP32 firmware
     runs-on: ubuntu-latest

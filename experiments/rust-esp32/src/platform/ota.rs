@@ -35,13 +35,13 @@ pub fn prototype_identity(
     }
 
     lunar_core::ota::DeviceIdentity {
-        product_id: fixed(b"moon-lamp"),
+        product_id: fixed(b"moonlamp"),
         board_id: fixed(b"esp32-prototype"),
-        flash_layout_id: fixed(b"esp32-4mb"),
-        hardware_revision: 1,
+        flash_layout_id: fixed(b"lunar-esp32-idf-ab-v1"),
+        hardware_revision: 0,
         mcu_family: 1,
         mcu_variant: 1,
-        mcu_revision: 3,
+        mcu_revision: 301,
         flash_bytes: 4 * 1024 * 1024,
         bootloader_abi: 2,
         channel,

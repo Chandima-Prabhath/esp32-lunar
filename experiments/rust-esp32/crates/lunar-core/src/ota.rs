@@ -185,6 +185,9 @@ where
     if descriptor.channel != identity.channel {
         return Err(reject(InstallError::WrongReleaseChannel));
     }
+    if descriptor.channel == Channel::Stable && identity.hardware_revision == 0 {
+        return Err(reject(InstallError::UnsupportedHardwareRevision));
+    }
     if descriptor.firmware_version <= identity.current_version {
         return Err(reject(InstallError::NotNewer));
     }
@@ -374,17 +377,17 @@ mod tests {
         SignedMetadata {
             descriptor: ReleaseDescriptor {
                 firmware_version: 9,
-                hardware_revision_min: 1,
-                hardware_revision_max: 4,
+                hardware_revision_min: 0,
+                hardware_revision_max: 0,
                 required_bootloader_abi: 2,
                 channel: Channel::Development,
                 mcu_family: 1,
                 mcu_variant: 1,
-                mcu_revision_min: 3,
-                mcu_revision_max: 8,
-                product_id: id(b"moon-lamp"),
+                mcu_revision_min: 301,
+                mcu_revision_max: 301,
+                product_id: id(b"moonlamp"),
                 board_id: id(b"esp32-prototype"),
-                flash_layout_id: id(b"esp32-4mb"),
+                flash_layout_id: id(b"lunar-esp32-idf-ab-v1"),
                 minimum_flash_bytes: 4 * 1024 * 1024,
                 image_size: [bytes.len() as u32; 2],
                 image_sha256: [digest; 2],
@@ -397,10 +400,10 @@ mod tests {
             product_id: id(b"moon-lamp"),
             board_id: id(b"esp32-prototype"),
             flash_layout_id: id(b"esp32-4mb"),
-            hardware_revision: 1,
+            hardware_revision: 0,
             mcu_family: 1,
             mcu_variant: 1,
-            mcu_revision: 3,
+            mcu_revision: 301,
             flash_bytes: 4 * 1024 * 1024,
             bootloader_abi: 2,
             channel: Channel::Development,

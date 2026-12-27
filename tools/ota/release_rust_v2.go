@@ -1,8 +1,63 @@
+type rustOTAProfile struct {
+    SchemaVersion uint32 `json:"schema_version"`
+    Platform string `json:"platform"`
+    Status string `json:"status"`
+    ProductID string `json:"product_id"`
+    BoardID string `json:"board_id"`
+    HardwareRevisionMin uint16 `json:"hardware_revision_min"`
+    HardwareRevisionMax uint16 `json:"hardware_revision_max"`
+    MCUFamilyID uint8 `json:"mcu_family_id"`
+    MCUVariantID uint16 `json:"mcu_variant_id"`
+    MCURevisionMin uint16 `json:"mcu_revision_min"`
+    MCURevisionMax uint16 `json:"mcu_revision_max"`
+    FlashCapacityBytes uint32 `json:"flash_capacity_bytes"`
+    SlotAOffset uint32 `json:"slot_a_offset"`
+    SlotBOffset uint32 `json:"slot_b_offset"`
+    SlotSizeBytes uint32 `json:"slot_size_bytes"`
+    FlashLayoutID string `json:"flash_layout_id"`
+    BootloaderABI uint16 `json:"bootloader_abi"`
+    ReleaseChannel string `json:"release_channel"`
+    ChipID uint16 `json:"chip_id"`
+}
+
+func (p rustOTAProfile) validate() error {
+    validID := func(value string, max int) bool {
+        if value == "" || len(value) > max { return false }
+        for i := 0; i < len(value); i++ {
+            c := value[i]
+            if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+        }
+        return true
+    }
+    if p.SchemaVersion != 1 || p.Platform != "esp32" || p.Status != "hardware-confirmed" ||
+        p.ProductID != "moonlamp" || p.BoardID != "esp32-prototype" ||
+        !validID(p.ProductID,24) || !validID(p.BoardID,32) || !validID(p.FlashLayoutID,24) ||
+        p.MCUFamilyID != fwota.MCUFamilyESP32 || p.MCUVariantID != fwota.MCUVariantESP32D0WDV3 ||
+        p.ChipID != 0 || p.MCURevisionMin == 0 || p.MCURevisionMax < p.MCURevisionMin ||
+        p.HardwareRevisionMax < p.HardwareRevisionMin || p.FlashCapacityBytes == 0 ||
+        p.SlotSizeBytes == 0 || p.BootloaderABI == 0 ||
+        p.SlotAOffset%4096 != 0 || p.SlotBOffset%4096 != 0 || p.SlotSizeBytes%4096 != 0 ||
+        uint64(p.SlotAOffset)+uint64(p.SlotSizeBytes) > uint64(p.SlotBOffset) ||
+        uint64(p.SlotBOffset)+uint64(p.SlotSizeBytes) > uint64(p.FlashCapacityBytes) {
+        return errors.New("invalid or unsupported Rust OTA board profile")
+    }
+    if p.ReleaseChannel != "development" && p.ReleaseChannel != "stable" {
+        return errors.New("Rust OTA release channel must be development or stable")
+    }
+    if p.ReleaseChannel == "stable" && (p.Status != "verified" || p.HardwareRevisionMin == 0) {
+        return errors.New("stable OTA requires a verified profile with a known PCB revision")
+    }
+    return nil
+}
+
 package main
 
 import (
     "crypto/ed25519"
     "crypto/sha256"
+    "bytes"
+    "encoding/json"
+    "io"
     "encoding/base64"
     "encoding/binary"
     "encoding/hex"
@@ -13,7 +68,6 @@ import (
     "path/filepath"
     "strings"
 
-    "esp32-wifi/internal/boardprofile"
     fwota "esp32-wifi/ota/v2"
 )
 
@@ -28,11 +82,15 @@ func releaseRustV2(args []string) error {
         return errors.New("release-rust-v2 requires -bin and a nonzero -version")
     }
 
-    board, err := boardprofile.Load(*profilePath)
+    profileData, err := os.ReadFile(*profilePath)
     if err != nil { return err }
-    if board.Platform != "esp32" || board.BoardID != "esp32-prototype" {
-        return errors.New("signed Rust OTA v2 packaging is restricted to the classic ESP32 prototype")
-    }
+    decoder := json.NewDecoder(bytes.NewReader(profileData))
+    decoder.DisallowUnknownFields()
+    var board rustOTAProfile
+    if err := decoder.Decode(&board); err != nil { return err }
+    var trailing any
+    if err := decoder.Decode(&trailing); err != io.EOF { return errors.New("Rust OTA profile contains trailing data") }
+    if err := board.validate(); err != nil { return err }
     image, err := os.ReadFile(*imagePath)
     if err != nil { return err }
     if uint32(len(image)) > board.SlotSizeBytes {
