@@ -32,7 +32,7 @@ class Handler(socketserver.BaseRequestHandler):
                 if len(request) > 8192:
                     return
 
-            if self.server.server_port == self.server.github_port:
+            if self.server.server_address[1] == self.server.github_port:
                 location = (
                     f"https://release-assets.githubusercontent.com:{self.server.asset_port}"
                     "/firmware.bin?token=fixture"

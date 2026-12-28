@@ -94,7 +94,14 @@ impl Drop for FixtureServer {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.directory);
+        if thread::panicking() {
+            let log_path = self.directory.join("server.log");
+            if let Ok(log) = std::fs::read_to_string(log_path) {
+                eprintln!("TLS fixture server log:\\n{log}");
+            }
+        } else {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
     }
 }
 
