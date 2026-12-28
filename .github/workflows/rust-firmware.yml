@@ -200,9 +200,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: firmware/rust/target
-          key: ${{ runner.os }}-rust-target-xtensa-1.100.0-layout-v2-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
+          key: ${{ runner.os }}-rust-target-xtensa-1.100.0-layout-v3-${{ hashFiles('firmware/rust/Cargo.toml', 'firmware/rust/crates/**/Cargo.toml', 'firmware/rust/.cargo/config.toml') }}
           restore-keys: |
-            ${{ runner.os }}-rust-target-xtensa-1.100.0-layout-v2-
+            ${{ runner.os }}-rust-target-xtensa-1.100.0-layout-v3-
 
       - name: Resolve Rust workspace dependencies
         working-directory: firmware/rust
