@@ -16,6 +16,7 @@ use nanofish::{
     HttpTlsClient, StatusCode,
 };
 use rand_core::{CryptoRng, RngCore};
+use lunar_core::crypto::Sha256State;
 
 const REQUEST_BYTES: usize = 8192;
 const REDIRECT_RESPONSE_BYTES: usize = 8192;
@@ -172,6 +173,14 @@ fn connect(port: u16) -> BlockingTcpStream {
     BlockingTcpStream(stream)
 }
 
+fn connect_host(host: &str) -> BlockingTcpStream {
+    let stream = TcpStream::connect((host, 443)).expect("connect to GitHub release asset host");
+    stream.set_nodelay(true).expect("set TCP_NODELAY");
+    stream.set_read_timeout(Some(Duration::from_secs(30))).expect("set read timeout");
+    stream.set_write_timeout(Some(Duration::from_secs(30))).expect("set write timeout");
+    BlockingTcpStream(stream)
+}
+
 fn expected_payload_hash() -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
     for index in 0..PAYLOAD_BYTES {
@@ -181,10 +190,17 @@ fn expected_payload_hash() -> u64 {
     hash
 }
 
-#[derive(Default)]
 struct CountingSink {
     bytes: usize,
     hash: u64,
+    expected_length: u32,
+    sha256: Option<Sha256State>,
+}
+
+impl CountingSink {
+    fn new(expected_length: u32) -> Self {
+        Self { bytes: 0, hash: 0, expected_length, sha256: None }
+    }
 }
 
 impl BodySink for CountingSink {
@@ -192,13 +208,14 @@ impl BodySink for CountingSink {
         if lunar_core::ota_http::validate_response(
             response.status_code.as_u16(),
             response.headers.iter().map(|header| (header.name, header.value)),
-            PAYLOAD_BYTES as u32,
+            self.expected_length,
         )
         .is_err()
         {
-            return Err(HttpError::InvalidResponse("firmware fixture rejected by production OTA response policy"));
+            return Err(HttpError::InvalidResponse("firmware response rejected by production OTA response policy"));
         }
         self.hash = 0xcbf29ce484222325;
+        self.sha256 = Some(Sha256State::new());
         Ok(())
     }
 
@@ -207,8 +224,133 @@ impl BodySink for CountingSink {
         for byte in data {
             self.hash = self.hash.wrapping_mul(0x100000001b3) ^ u64::from(*byte);
         }
+        self.sha256.as_mut().expect("response head validated").update(data);
         Ok(())
     }
+}
+
+#[test]
+fn live_dev_release_ota_assets_match_signed_manifest_and_response_policy() {
+    if std::env::var_os("LUNAR_OTA_LIVE_PROBE").is_none() {
+        eprintln!("Skipping live GitHub release probe; set LUNAR_OTA_LIVE_PROBE=1 to enable.");
+        return;
+    }
+
+    fn redirect_to_asset(path: &'static str, seed: u64) -> String {
+        let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
+            HttpTlsClient::unverified(TestRng(seed));
+        let mut response_buffer = [0u8; REDIRECT_RESPONSE_BYTES];
+        let request = HttpClientRequest {
+            method: HttpMethod::GET,
+            host: "github.com",
+            path,
+            query: None,
+            headers: &[],
+            body: None,
+        };
+        let (response, _) = block_on(client.request(
+            connect_host("github.com"),
+            "github.com",
+            request,
+            &mut response_buffer,
+        ))
+        .expect("GitHub release redirect request");
+        assert!(
+            matches!(response.status_code.as_u16(), 301 | 302 | 307 | 308),
+            "unexpected GitHub release redirect status: {}",
+            response.status_code.as_u16()
+        );
+        let location = response.header("location").expect("GitHub signed asset Location").to_owned();
+        drop(response);
+        location
+    }
+
+    fn assert_release_asset_endpoint(location: &str) -> nanofish::HttpEndpoint<'_> {
+        let endpoint = parse_endpoint(location).expect("parse signed GitHub asset URL");
+        assert_eq!(endpoint.scheme, "https");
+        assert_eq!(endpoint.port, 443);
+        assert!(
+            matches!(endpoint.host, "release-assets.githubusercontent.com" | "objects.githubusercontent.com"),
+            "unexpected signed asset host: {}",
+            endpoint.host
+        );
+        assert!(endpoint.query.is_some(), "signed asset URL has no query");
+        endpoint
+    }
+
+    let manifest_location = redirect_to_asset(
+        "/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/manifest.bin",
+        0x17a2_4c09_8d31_6ef5,
+    );
+    let manifest_endpoint = assert_release_asset_endpoint(&manifest_location);
+    let mut manifest_client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
+        HttpTlsClient::unverified(TestRng(0x2b4d_7e10_9365_a8cf));
+    let mut manifest_response_buffer = [0u8; RESPONSE_BYTES];
+    let manifest_request = HttpClientRequest {
+        method: HttpMethod::GET,
+        host: manifest_endpoint.host,
+        path: manifest_endpoint.path,
+        query: manifest_endpoint.query,
+        headers: &[],
+        body: None,
+    };
+    let (manifest_response, _) = block_on(manifest_client.request(
+        connect_host(manifest_endpoint.host),
+        manifest_endpoint.host,
+        manifest_request,
+        &mut manifest_response_buffer,
+    ))
+    .expect("download live signed OTA manifest");
+    lunar_core::ota_http::validate_response(
+        manifest_response.status_code.as_u16(),
+        manifest_response.headers.iter().map(|header| (header.name, header.value)),
+        lunar_core::update::SIGNED_MANIFEST_SIZE as u32,
+    )
+    .expect("live manifest response must satisfy production OTA header policy");
+    let signed = lunar_core::update::SignedUpdateManifest::parse(
+        manifest_response.body.as_bytes(),
+    )
+    .expect("parse live signed OTA manifest");
+    assert!(signed.verify_release_key(), "live manifest signature is invalid");
+    assert_eq!(signed.manifest.channel, lunar_core::update::UpdateChannel::Development);
+    let expected_length = signed.manifest.image_size;
+    let expected_digest = signed.manifest.image_sha256;
+    drop(manifest_response);
+
+    let firmware_location = redirect_to_asset(
+        "/Chandima-Prabhath/esp32-lunar/releases/download/dev-latest/firmware.bin",
+        0x3c51_8a2d_04f7_b69e,
+    );
+    let firmware_endpoint = assert_release_asset_endpoint(&firmware_location);
+    let mut firmware_client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
+        HttpTlsClient::unverified(TestRng(0x4e63_9b20_17d5_a8cf));
+    let mut firmware_response_buffer = [0u8; RESPONSE_BYTES];
+    let mut sink = CountingSink::new(expected_length);
+    let firmware_request = HttpClientRequest {
+        method: HttpMethod::GET,
+        host: firmware_endpoint.host,
+        path: firmware_endpoint.path,
+        query: firmware_endpoint.query,
+        headers: &[],
+        body: None,
+    };
+    let streamed = block_on(firmware_client.request_streaming(
+        connect_host(firmware_endpoint.host),
+        firmware_endpoint.host,
+        firmware_request,
+        &mut firmware_response_buffer,
+        &mut sink,
+    ))
+    .expect("stream live signed OTA firmware image");
+    assert_eq!(streamed.status_code, StatusCode::Ok);
+    assert_eq!(streamed.body_len, expected_length as usize);
+    assert_eq!(sink.bytes, expected_length as usize);
+    let actual_digest = sink.sha256.take().expect("firmware response head validated").finalize();
+    assert_eq!(actual_digest, expected_digest, "live firmware bytes do not match signed manifest");
+    println!(
+        "Live GitHub OTA probe passed: manifest signature valid; {} firmware bytes match signed SHA-256",
+        sink.bytes
+    );
 }
 
 #[test]
@@ -254,7 +396,7 @@ fn nanofish_tls_redirect_and_maximum_record_firmware_stream_fit_embedded_buffers
     let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
         HttpTlsClient::unverified(TestRng(0x3d7a_41f2_9c06_b85e));
     let mut response_buffer = [0u8; RESPONSE_BYTES];
-    let mut sink = CountingSink::default();
+    let mut sink = CountingSink::new(PAYLOAD_BYTES as u32);
     let asset_request = HttpClientRequest {
         method: HttpMethod::GET,
         host: endpoint.host,

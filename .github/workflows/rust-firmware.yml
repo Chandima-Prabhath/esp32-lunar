@@ -29,6 +29,11 @@ on:
         type: boolean
         required: false
         default: false
+      probe_live_ota:
+        description: "Probe the currently published dev-latest OTA manifest, redirect headers and image digest (no publishing)"
+        type: boolean
+        required: false
+        default: false
       firmware_version:
         description: "Next monotonically increasing firmware version"
         type: string
@@ -252,6 +257,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked -p lunar-release --test ota_tls_host -- --nocapture
+
+      - name: Probe published development OTA assets against production HTTP and signature policy
+        if: github.event_name == 'workflow_dispatch' && inputs.probe_live_ota == true && inputs.publish_ota != true
+        working-directory: firmware/rust
+        env:
+          LUNAR_OTA_LIVE_PROBE: "1"
+        run: cargo test --locked -p lunar-release --test ota_tls_host live_dev_release_ota_assets_match_signed_manifest_and_response_policy -- --nocapture
 
       - name: Test portable firmware domain logic and Rust release tool
         working-directory: firmware/rust
