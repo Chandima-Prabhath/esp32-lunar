@@ -4,15 +4,13 @@
 
 extern crate alloc;
 
-use core::{cell::RefCell, str};
+use core::cell::RefCell;
 
 use embassy_executor::Spawner;
 use lunar_core::ConfigStore;
 use esp_hal::{
-    Blocking,
     flash::{Config as FlashConfig, Flash},
     ram,
-    uart::{Config as UartConfig, Uart},
 };
 use static_cell::StaticCell;
 
@@ -54,6 +52,7 @@ esp_bootloader_esp_idf::esp_app_desc!(
 
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
+static PROVISIONING_CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
 
 #[cfg(feature = "chip-esp32")]
 #[embassy_executor::task]
@@ -151,61 +150,6 @@ fn report_heap(stage: &str) {
     );
 }
 
-/// Clear a bounded credential buffer with volatile writes so optimization
-/// cannot remove the wipe as an otherwise-unused store.
-#[inline(never)]
-fn clear_buffer(buffer: &mut [u8]) {
-    for byte in buffer.iter_mut() {
-        unsafe {
-            core::ptr::write_volatile(byte, 0);
-        }
-    }
-}
-
-/// Read one bounded line from the USB-UART serial console without echoing it.
-/// Leading CR/LF bytes are ignored so CRLF terminals work across prompts.
-fn read_serial_line(
-    uart: &mut Uart<'_, Blocking>,
-    prompt: &str,
-    buffer: &mut [u8],
-) -> usize {
-    crate::log_info_auto!("main", "{prompt}");
-    let mut length = 0usize;
-    let mut overflow = false;
-
-    loop {
-        let mut byte = [0u8; 1];
-        uart.read(&mut byte)
-            .unwrap_or_else(|error| panic!("Serial input failed: {error:?}"));
-
-        match byte[0] {
-            b'\r' | b'\n' => {
-                if length == 0 {
-                    continue;
-                }
-                if overflow {
-                    panic!("Input exceeded the maximum allowed length");
-                }
-                return length;
-            }
-            8 | 127 => {
-                if length > 0 {
-                    length -= 1;
-                    buffer[length] = 0;
-                }
-            }
-            value => {
-                if length < buffer.len() {
-                    buffer[length] = value;
-                    length += 1;
-                } else {
-                    overflow = true;
-                }
-            }
-        }
-    }
-}
-
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     let config = platform::board::hal_config();
@@ -213,9 +157,9 @@ async fn main(spawner: Spawner) -> ! {
 
     // Console routing is a board-profile decision, not a chip-family default.
     #[cfg(feature = "chip-esp32")]
-    let mut serial = platform::board::configure_console(peripherals.UART1, peripherals.GPIO3);
+    let _serial = platform::board::configure_console(peripherals.UART1, peripherals.GPIO3);
     #[cfg(feature = "chip-esp32s3")]
-    let mut serial = platform::board::configure_console(peripherals.UART1);
+    let _serial = platform::board::configure_console(peripherals.UART1);
 
     // Wi-Fi's driver and scheduler require dynamic memory. Reclaim the
     // dedicated uninitialized RAM region and add a second bounded heap.
@@ -261,6 +205,14 @@ async fn main(spawner: Spawner) -> ! {
     );
     store.validate_partition_layout()
         .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
+
+    // The provisioning supervisor owns a separate store handle; both handles serialize physical flash access.
+    let provisioning_store = PROVISIONING_CONFIG_STORE.init(
+        storage::FlashConfigStore::new(flash, storage::provisioning_partition_table_buffer())
+            .unwrap_or_else(|_| panic!("Cannot initialize the provisioning settings store"))
+    );
+    provisioning_store.validate_partition_layout()
+        .unwrap_or_else(|_| panic!("Provisioning settings store rejected the runtime partition layout"));
 
     // A factory boot after invalid OTA-data records must recover safely.
     // CI corrupts one or both OTA selection records in the actual flash image.
@@ -408,7 +360,7 @@ async fn main(spawner: Spawner) -> ! {
     #[cfg(all(feature = "chip-esp32", feature = "ci-emulator"))]
     crate::log_info_auto!("main", "Runtime hardware identity check skipped: CI emulator build only");
 
-    let mut settings = match store.load() {
+    let settings = match store.load() {
         Ok(Some(saved)) => { crate::log_info_auto!("main", "Loaded saved Wi-Fi configuration and lamp settings."); saved }
         Ok(None) => { crate::log_info_auto!("main", "No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
@@ -457,29 +409,17 @@ async fn main(spawner: Spawner) -> ! {
         }
     }
 
-    if !settings.has_wifi() {
-        crate::log_info_auto!("main", "Enter Wi-Fi credentials once; they will be saved on this device.");
-        let mut ssid_buffer = [0u8; 32];
-        let ssid_len = read_serial_line(&mut serial, "Wi-Fi SSID (maximum 32 bytes):", &mut ssid_buffer);
-        let mut password_buffer = [0u8; 63];
-        let password_len = read_serial_line(&mut serial, "Wi-Fi WPA2 password (8-63 bytes; input is not echoed):", &mut password_buffer);
-        if settings.set_wifi(&ssid_buffer[..ssid_len], &password_buffer[..password_len]).is_err() {
-            clear_buffer(&mut ssid_buffer);
-            clear_buffer(&mut password_buffer);
-            panic!("Invalid Wi-Fi credentials");
-        }
-        clear_buffer(&mut ssid_buffer);
-        clear_buffer(&mut password_buffer);
-        store.save(&settings).unwrap_or_else(|_| panic!("Could not save configuration to flash"));
-        crate::log_info_auto!("main", "Configuration saved. Future boots reconnect automatically.");
+    if settings.has_wifi() {
+        crate::log_info_auto!("main", "Saved Wi-Fi credentials found; connecting without exposing the setup network.");
     } else {
-        crate::log_info_auto!("main", "Using saved Wi-Fi configuration; no serial input required.");
+        crate::log_info_auto!("main", "No saved Wi-Fi credentials; starting the WPA2 customer setup portal.");
     }
     let stack = platform::network::start(
         peripherals.WIFI,
         peripherals.TIMG0,
         spawner,
         &settings,
+        provisioning_store,
     );
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());

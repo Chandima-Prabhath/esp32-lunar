@@ -28,3 +28,7 @@ The Cloudflare Worker in `relay/` is legacy code and is not used by the current 
 - `main` is production-only and must not receive experimental work without explicit approval.
 
 This document describes the repository at the `experimental` branch. Do not infer branch status from older audit reports.
+
+## Customer Wi-Fi provisioning
+
+The temporary setup AP and its DHCP, captive-DNS and HTTP services are isolated in `src/platform/provisioning.rs`. The AP uses a shared WPA2-Personal key and is enabled only when no credentials exist or station recovery is required. The portal accepts Wi-Fi credentials only; it does not expose the control dashboard or OTA. The network supervisor persists replacement credentials only after station association and DHCP succeed. See [Wi-Fi onboarding](WIFI_ONBOARDING.md).

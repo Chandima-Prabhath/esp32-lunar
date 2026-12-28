@@ -251,6 +251,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify customer Wi-Fi provisioning security boundary
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'const PROVISIONING_PASSWORD: &str = "moonlamp-setup";' src/platform/network.rs
+          grep -Fq 'AuthenticationMethodConfig::Wpa2Personal' src/platform/network.rs
+          grep -Fq 'MAX_STATION_FAILURES: u8 = 5;' src/platform/network.rs
+          grep -Fq 'edge_captive::io::run' src/platform/provisioning.rs
+          grep -Fq 'edge_dhcp::' src/platform/provisioning.rs
+          grep -Fq 'WIFI_CREDENTIALS.signal(credentials)' src/platform/provisioning.rs
+          grep -Fq 'store.save(&settings)' src/platform/network.rs
+          ! grep -Fq 'read_serial_line' src/main.rs
+          ! grep -Fq 'ota' src/platform/provisioning.rs
+
       - name: Exercise Nanofish HTTPS redirect and streamed OTA transport
         working-directory: firmware/rust
         shell: bash

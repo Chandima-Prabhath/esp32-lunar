@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#17191d"><title>Moon Lamp · Wi-Fi setup</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#111318;color:#f3f0e9}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0,#34313a 0,#17191d 48%,#101115 100%)}
+main{width:min(100%,440px);padding:32px;border:1px solid #48434a;border-radius:24px;background:rgba(29,30,35,.95);box-shadow:0 24px 80px #0008}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}.moon{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#fff4d6,#b4a78c);box-shadow:0 0 24px #e6d7b366}
+.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#c7bda9}.brand strong{display:block;font-size:17px;letter-spacing:.04em}
+h1{font-size:28px;line-height:1.15;margin:0 0 10px;font-weight:650}.intro{color:#b9b8b5;line-height:1.55;font-size:14px;margin:0 0 24px}
+label{display:block;font-size:13px;color:#dedbd5;margin:18px 0 8px}
+input{width:100%;padding:14px 15px;border:1px solid #55525a;border-radius:12px;background:#15161b;color:#fff;font:inherit;outline:none}
+input:focus{border-color:#d6c39b;box-shadow:0 0 0 3px #d6c39b22}
+button{width:100%;margin-top:24px;padding:15px;border:0;border-radius:12px;background:#d8c69f;color:#201d18;font:600 15px system-ui;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}.hint{font-size:12px;color:#96969a;line-height:1.5;margin-top:18px}
+.status{display:none;margin-top:16px;padding:12px;border-radius:10px;background:#493b2c;color:#f2dfb8;font-size:13px;line-height:1.45}
+footer{margin-top:26px;text-align:center;color:#77777d;font-size:11px}
+</style></head>
+<body><main>
+<div class="brand"><div class="moon"></div><div><span class="eyebrow">Moon Lamp</span><strong>Device setup</strong></div></div>
+<h1>Connect your lamp</h1><p class="intro">Choose the Wi-Fi network your Moon Lamp should use. Your credentials are stored on the lamp and are not sent to a cloud service.</p>
+<form id="wifi-form"><label for="ssid">Wi-Fi network name</label><input id="ssid" name="ssid" autocomplete="off" maxlength="32" required placeholder="Your Wi-Fi SSID">
+<label for="password">Wi-Fi password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" required placeholder="8–63 characters">
+<button id="submit" type="submit">Connect Moon Lamp</button><div id="status" class="status" role="status" aria-live="polite"></div></form>
+<p class="hint">Use a 2.4 GHz WPA2-Personal network. After the lamp connects successfully, this temporary setup network will turn off.</p><footer>Local setup · No account required</footer>
+</main>
+<script>
+const form=document.getElementById('wifi-form'),button=document.getElementById('submit'),status=document.getElementById('status');
+form.addEventListener('submit',async event=>{event.preventDefault();button.disabled=true;button.textContent='Sending credentials…';status.style.display='block';status.textContent='Sending over the temporary WPA2 setup network.';
+try{const response=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:document.getElementById('ssid').value,password:document.getElementById('password').value})});
+if(!response.ok)throw new Error('The lamp rejected these details. Check the network name and password.');
+document.open();document.write(await response.text());document.close();
+}catch(error){status.textContent=error.message;button.disabled=false;button.textContent='Try again';}});
+</script></body></html>

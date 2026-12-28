@@ -20,8 +20,9 @@ The current branch is an engineering prototype, not a client production release.
 
 ## Device and manufacturing
 
-- [ ] Protect Wi-Fi credentials at rest and define provisioning, replacement and reset/erasure behavior.
-- [ ] Implement customer Wi-Fi onboarding and safe credential replacement.
+- [ ] Protect Wi-Fi credentials at rest; the current settings journal is not encrypted.
+- [x] Implement WPA2 setup-AP onboarding, captive DNS/HTTP portal, bounded station retries and verified credential replacement.
+- [ ] Define a physical credential-erasure/factory-reset interaction and qualify recovery behavior on hardware.
 - [ ] Authenticate and authorize local control; replace state-changing GET routes and add request limits.
 - [ ] Select and implement the physical LED strip/driver electrical interface.
 - [ ] Qualify continuous 24/7 operation, thermal behavior, Wi-Fi power policy, reconnects and brownouts.

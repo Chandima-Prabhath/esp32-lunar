@@ -369,6 +369,22 @@ mod tests {
     }
 
     #[test]
+    fn wifi_credential_byte_limits_are_enforced() {
+        let mut config = DeviceConfig::defaults();
+        let ssid_32 = [b's'; 32];
+        let password_63 = [b'p'; 63];
+        assert!(config.set_wifi(&ssid_32, &password_63).is_ok());
+
+        let ssid_33 = [b's'; 33];
+        assert_eq!(config.set_wifi(&ssid_33, b"password123"), Err(()));
+        assert_eq!(config.set_wifi(b"network", b"short7!"), Err(()));
+
+        let password_64 = [b'p'; 64];
+        assert_eq!(config.set_wifi(b"network", &password_64), Err(()));
+        assert_eq!(config.set_wifi(&[0xff], b"password123"), Err(()));
+    }
+
+    #[test]
     fn lamp_rendering_is_deterministic() {
         let steady = LampState::new(true, 80, 0);
         assert_eq!(rendered_brightness(steady, 500), 80);

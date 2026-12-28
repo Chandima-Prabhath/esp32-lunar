@@ -12,7 +12,7 @@ use core::{
 use embassy_executor::Spawner;
 use embassy_net::{
     udp::{PacketMetadata, UdpSocket},
-    IpAddress, Runner, Stack, StackResources,
+    IpAddress, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4,
 };
 use embassy_time::{Duration, Timer};
 use esp_hal::{
@@ -22,14 +22,16 @@ use esp_hal::{
 };
 use esp_radio::wifi::{
     AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface,
-    WifiController, sta::StationConfig,
+    WifiController, ap::AccessPointConfig, sta::StationConfig,
 };
-use lunar_core::{DeviceConfig, ReconnectBackoff, health::StartupMilestone};
+use lunar_core::{ConfigStore, DeviceConfig, ReconnectBackoff, health::StartupMilestone};
 use crate::platform::health;
 use static_cell::StaticCell;
+use crate::{platform::provisioning::{self, WifiCredentials, GATEWAY_IP, WIFI_CREDENTIALS}, storage::FlashConfigStore};
 
 // DHCP, DNS, control HTTP, OTA HTTP and mDNS each reserve one bounded socket.
 static STACK_RESOURCES: StaticCell<StackResources<5>> = StaticCell::new();
+static AP_STACK_RESOURCES: StaticCell<StackResources<6>> = StaticCell::new();
 static IPV4_ADDRESS: AtomicU32 = AtomicU32::new(0);
 static DEVICE_SUFFIX: AtomicU32 = AtomicU32::new(0);
 
@@ -57,35 +59,78 @@ fn report_heap(stage: &str) {
 }
 
 
-/// Start the RTOS, configure the station radio, and spawn the bounded
-/// connection, DHCP/network-monitor and Embassy runner tasks.
+/// Shared setup-network key. This is intentionally the same on every lamp.
+pub const PROVISIONING_PASSWORD: &str = "moonlamp-setup";
+const MAX_STATION_FAILURES: u8 = 5;
+const STATION_DHCP_TIMEOUT_SECS: u64 = 45;
+
+/// Build the station profile from validated persistent settings.
+fn station_config(settings: &DeviceConfig) -> StationConfig {
+    StationConfig::default()
+        .with_ssid(settings.ssid_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi SSID is invalid")))
+        .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
+            settings.password_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi password is invalid")),
+        ))
+}
+
+/// Start the RTOS, station/AP stacks, captive provisioning services and
+/// controller supervisor. The AP radio is enabled only for first setup
+/// or after repeated station failures.
 pub fn start(
     wifi: WIFI<'static>,
     timg0: TIMG0<'static>,
     spawner: Spawner,
     settings: &DeviceConfig,
+    provisioning_store: &'static mut FlashConfigStore<'static>,
 ) -> Stack<'static> {
-    let station_config = WifiConfig::Station(
-        StationConfig::default()
-            .with_ssid(settings.ssid_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi SSID is invalid")))
-            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
-                settings.password_str().try_into().unwrap_or_else(|_| panic!("Saved Wi-Fi password is invalid")),
-            )),
-    );
-
-    // The RTOS scheduler must be running before esp-radio is initialized.
     let timer_group = TimerGroup::new(timg0);
     esp_rtos::start(timer_group.timer0);
     crate::log_info_auto!("network", "RTOS scheduler started");
 
-    let wifi_interface = Interface::station();
+    let rng = Rng::new();
+    let station_resources = STACK_RESOURCES.init(StackResources::<5>::new());
+    let (stack, station_runner) = embassy_net::new(
+        Interface::station(),
+        embassy_net::Config::dhcpv4(Default::default()),
+        station_resources,
+        (rng.random() as u64) << 32 | rng.random() as u64,
+    );
+
+    // The station MAC provides a stable suffix for local discovery and the
+    // temporary setup SSID, allowing multiple lamps to be distinguished.
+    let hardware_address = stack.hardware_address();
+    let mac_bytes = hardware_address.as_bytes();
+    let suffix = if mac_bytes.len() >= 3 {
+        let end = mac_bytes.len();
+        ((mac_bytes[end - 3] as u32) << 16)
+            | ((mac_bytes[end - 2] as u32) << 8)
+            | mac_bytes[end - 1] as u32
+    } else {
+        0
+    };
+    DEVICE_SUFFIX.store(suffix, Ordering::Release);
+    IPV4_ADDRESS.store(0, Ordering::Release);
+
+    let mut ap_ssid = heapless::String::<32>::new();
+    let _ = write!(ap_ssid, "MoonLamp-Setup-{suffix:06x}");
+    let ap_config = AccessPointConfig::default()
+        .with_ssid(ap_ssid.as_str().try_into().unwrap())
+        .with_authentication(AuthenticationMethodConfig::Wpa2Personal(
+            PROVISIONING_PASSWORD.try_into().unwrap(),
+        ));
+
+    let initial_config = if settings.has_wifi() {
+        WifiConfig::Station(station_config(settings))
+    } else {
+        WifiConfig::AccessPoint(ap_config.clone())
+    };
     let controller_config = ControllerConfig::default()
         .with_static_rx_buf_num(WIFI_STATIC_RX_BUFFER_COUNT)
         .with_dynamic_rx_buf_num(WIFI_DYNAMIC_RX_BUFFER_COUNT)
         .with_rx_queue_size(WIFI_RX_QUEUE_SIZE)
         .with_dynamic_tx_buf_num(WIFI_DYNAMIC_TX_BUFFER_COUNT)
         .with_tx_queue_size(WIFI_TX_QUEUE_SIZE)
-        .with_initial_config(station_config);
+        .with_initial_config(initial_config);
 
     crate::log_info_auto!(
         "network",
@@ -96,48 +141,38 @@ pub fn start(
         WIFI_DYNAMIC_TX_BUFFER_COUNT,
         WIFI_TX_QUEUE_SIZE
     );
-
-    crate::log_info_auto!("network", "Initializing Wi-Fi station...");
-    let mut controller = WifiController::new(wifi, controller_config)
+    crate::log_info_auto!("network", "Initializing Wi-Fi controller...");
+    let controller = WifiController::new(wifi, controller_config)
         .unwrap_or_else(|error| panic!("Wi-Fi initialization failed: {error:?}"));
-    crate::log_info_auto!("network", "Wi-Fi station initialized");
+    crate::log_info_auto!("network", "Wi-Fi controller initialized; setup SSID: {}", ap_ssid.as_str());
     health::mark(StartupMilestone::WifiRadioInitialized);
     report_heap("after Wi-Fi initialization");
 
-    // Discovery scans are intentionally excluded from the normal boot path.
-    // Station association uses the configured SSID directly; this avoids
-    // delaying reconnection and avoids depending on inconsistent scan results.
+    let ap_config_net = embassy_net::Config::ipv4_static(StaticConfigV4 {
+        address: Ipv4Cidr::new(GATEWAY_IP, 24),
+        gateway: Some(GATEWAY_IP),
+        dns_servers: Default::default(),
+    });
+    let (ap_stack, ap_runner) = embassy_net::new(
+        Interface::access_point(),
+        ap_config_net,
+        AP_STACK_RESOURCES.init(StackResources::<6>::new()),
+        (rng.random() as u64) << 32 | rng.random() as u64,
+    );
 
-    // DHCP, DNS, control and OTA each need a socket slot. The network stack itself is
-    // statically provisioned; no unbounded socket or packet allocation.
-    let net_config = embassy_net::Config::dhcpv4(Default::default());
-    let rng = Rng::new();
-    let seed = (rng.random() as u64) << 32 | rng.random() as u64;
-    let resources = STACK_RESOURCES.init(StackResources::<5>::new());
-    let (stack, runner) = embassy_net::new(wifi_interface, net_config, resources, seed);
-
-    // Derive a stable, per-device host suffix from the station MAC to avoid
-    // collisions when a customer owns more than one Moon Lamp.
-    let hardware_address = stack.hardware_address();
-    let mac_bytes = hardware_address.as_bytes();
-    if mac_bytes.len() >= 3 {
-        let end = mac_bytes.len();
-        let suffix = ((mac_bytes[end - 3] as u32) << 16)
-            | ((mac_bytes[end - 2] as u32) << 8)
-            | mac_bytes[end - 1] as u32;
-        DEVICE_SUFFIX.store(suffix, Ordering::Release);
-    }
-    IPV4_ADDRESS.store(0, Ordering::Release);
-
-    spawner.spawn(net_task(runner).unwrap());
+    spawner.spawn(net_task(station_runner).unwrap());
+    spawner.spawn(net_task(ap_runner).unwrap());
     spawner.spawn(mdns_task(stack).unwrap());
-    spawner.spawn(connection_task(controller).unwrap());
     spawner.spawn(network_monitor(stack).unwrap());
+    spawner.spawn(provisioning::run_dhcp(ap_stack, GATEWAY_IP).unwrap());
+    spawner.spawn(provisioning::run_captive_dns(ap_stack, GATEWAY_IP).unwrap());
+    spawner.spawn(provisioning::run_http_server(ap_stack, GATEWAY_IP).unwrap());
+    spawner.spawn(connection_task(controller, stack, *settings, ap_config, provisioning_store).unwrap());
 
     stack
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(pool_size = 2)]
 async fn net_task(mut runner: Runner<'static, Interface>) {
     health::mark(StartupMilestone::NetworkRunnerStarted);
     runner.run().await;
@@ -316,80 +351,147 @@ fn parse_mdns_question_name(
 }
 
 #[embassy_executor::task]
-async fn connection_task(mut controller: WifiController<'static>) {
+async fn connection_task(
+    mut controller: WifiController<'static>,
+    stack: Stack<'static>,
+    mut settings: DeviceConfig,
+    ap_config: AccessPointConfig,
+    store: &'static mut FlashConfigStore<'static>,
+) {
     health::mark(StartupMilestone::ConnectionSupervisorStarted);
-    // Exponential backoff prevents repeated association failures from causing
-    // a tight retry loop. A connection must survive 60 seconds before the
-    // backoff is reset.
+    let mut provisioning_required = !settings.has_wifi();
+    let mut settings_dirty = false;
+    let mut consecutive_failures = 0u8;
     let mut backoff = ReconnectBackoff::new();
 
     loop {
-        crate::platform::device_status::set_network_connected(false);
-        crate::log_info_auto!("network", "Connecting to the configured access point...");
+        if provisioning_required {
+            crate::platform::device_status::set_network_connected(false);
+            if let Err(error) = controller.set_config(&WifiConfig::AccessPoint(ap_config.clone())) {
+                crate::log_error_auto!("network", "Could not enable the Wi-Fi setup access point: {error:?}");
+                Timer::after(Duration::from_secs(3)).await;
+                continue;
+            }
+
+            crate::log_info_auto!(
+                "network",
+                "Provisioning ready; open http://{}/ (setup network SSID is logged at startup).",
+                GATEWAY_IP
+            );
+            let credentials: WifiCredentials = WIFI_CREDENTIALS.wait().await;
+            // Allow the portal response to reach the phone before the AP is stopped.
+            Timer::after(Duration::from_secs(2)).await;
+
+            if settings.set_wifi(credentials.ssid.as_bytes(), credentials.password.as_bytes()).is_err() {
+                crate::log_warn_auto!("network", "Provisioning submitted credentials that failed core validation.");
+                continue;
+            }
+            settings_dirty = true;
+            provisioning_required = false;
+
+            if let Err(error) = controller.set_config(&WifiConfig::Station(station_config(&settings))) {
+                crate::log_warn_auto!("network", "Could not switch from setup AP to station mode: {error:?}");
+                provisioning_required = true;
+                continue;
+            }
+            crate::log_info_auto!("network", "Setup AP stopped; attempting the supplied home Wi-Fi credentials.");
+        }
+
         match controller.connect_async().await {
             Ok(info) => {
-                // Do not log the configured SSID; network identity is
-                // customer configuration and is not needed for diagnostics.
                 crate::log_info_auto!("network", "Wi-Fi connected on channel {}", info.channel);
-                match controller.rssi() {
-                    Ok(rssi) => crate::log_debug_auto!("network", "Wi-Fi RSSI: {rssi} dBm"),
-                    Err(error) => crate::log_warn_auto!("network", "RSSI unavailable: {error:?}"),
-                }
-
-                match embassy_time::with_timeout(
-                    Duration::from_secs(60),
-                    controller.wait_for_disconnect_async(),
+                let dhcp_ready = embassy_time::with_timeout(
+                    Duration::from_secs(STATION_DHCP_TIMEOUT_SECS),
+                    async {
+                        loop {
+                            if stack.config_v4().is_some() {
+                                break;
+                            }
+                            Timer::after(Duration::from_millis(250)).await;
+                        }
+                    },
                 )
                 .await
-                {
-                    Ok(Ok(info)) => crate::log_info_auto!("network", 
-                        "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
-                        info.reason, info.rssi
-                    ),
-                    Ok(Err(error)) => crate::log_warn_auto!("network", "Disconnect wait ended: {error:?}"),
-                    Err(_) => {
-                        crate::log_info_auto!("network", "Wi-Fi connection stable for 60 seconds; retry backoff reset.");
-                        backoff.reset_after_stable_connection();
+                .is_ok();
+                if dhcp_ready {
+                    if settings_dirty {
+                            match store.save(&settings) {
+                                Ok(()) => {
+                                    settings_dirty = false;
+                                    crate::log_info_auto!("network", "Wi-Fi credentials saved after station association and DHCP succeeded.");
+                                }
+                                Err(_) => {
+                                    crate::log_error_auto!("network", "Could not persist the verified Wi-Fi credentials; returning to setup mode.");
+                                    provisioning_required = true;
+                                    continue;
+                                }
+                            }
+                    }
 
-                        // Keep the same connection task responsible for the
-                        // controller. Periodic telemetry is bounded and does
-                        // not create additional tasks or heap allocations.
-                        loop {
-                            match embassy_time::with_timeout(
+                    crate::platform::device_status::set_network_connected(true);
+                    consecutive_failures = 0;
+                    backoff.reset_after_stable_connection();
+                    crate::log_info_auto!("network", "Station network is ready; provisioning AP remains disabled.");
+
+                    loop {
+                        match embassy_time::with_timeout(
                                 Duration::from_secs(30),
                                 controller.wait_for_disconnect_async(),
                             )
                             .await
                             {
                                 Ok(Ok(info)) => {
-                                    crate::log_info_auto!("network", 
+                                    crate::log_warn_auto!(
+                                        "network",
                                         "Wi-Fi disconnected: reason={:?}, last_rssi={} dBm",
-                                        info.reason, info.rssi
+                                        info.reason,
+                                        info.rssi
                                     );
+                                    crate::platform::device_status::set_network_connected(false);
                                     break;
                                 }
                                 Ok(Err(error)) => {
                                     crate::log_warn_auto!("network", "Disconnect wait ended: {error:?}");
+                                    crate::platform::device_status::set_network_connected(false);
                                     break;
                                 }
                                 Err(_) => {
-                                    match controller.rssi() {
-                                        Ok(rssi) => crate::log_debug_auto!("network", "Wi-Fi remains connected; RSSI: {rssi} dBm"),
-                                        Err(error) => crate::log_debug_auto!("network", "Wi-Fi remains connected; RSSI unavailable: {error:?}"),
-                                    }
+                                    crate::log_debug_auto!("network", "Wi-Fi remains connected; supervisor health check passed.");
+                                    backoff.reset_after_stable_connection();
                                 }
                             }
-                        }
                     }
+                    Timer::after(Duration::from_secs(1)).await;
+                } else {
+                    crate::log_warn_auto!(
+                        "network",
+                        "Wi-Fi association succeeded but DHCP did not complete within {} seconds; reopening setup.",
+                        STATION_DHCP_TIMEOUT_SECS
+                    );
+                    crate::platform::device_status::set_network_connected(false);
+                    provisioning_required = true;
                 }
             }
-            Err(error) => crate::log_warn_auto!("network", "Wi-Fi connection failed: {error:?}"),
-        }
+            Err(error) => {
+                crate::log_warn_auto!("network", "Wi-Fi connection attempt failed: {error:?}");
+                consecutive_failures = consecutive_failures.saturating_add(1);
+                if consecutive_failures >= MAX_STATION_FAILURES {
+                    crate::log_warn_auto!(
+                        "network",
+                        "Station failed {} consecutive attempts; enabling the customer setup portal.",
+                        MAX_STATION_FAILURES
+                    );
+                    consecutive_failures = 0;
+                    provisioning_required = true;
+                    continue;
+                }
 
-        let retry_delay_secs = backoff.delay_seconds();
-        crate::log_warn_auto!("network", "Retrying station connection in {retry_delay_secs} seconds...");
-        Timer::after(Duration::from_secs(retry_delay_secs as u64)).await;
-        backoff.record_failure();
+                let retry_delay_secs = backoff.delay_seconds();
+                crate::log_warn_auto!("network", "Retrying station connection in {retry_delay_secs} seconds...");
+                Timer::after(Duration::from_secs(retry_delay_secs as u64)).await;
+                backoff.record_failure();
+            }
+        }
     }
 }
 
