@@ -1,3 +1,9 @@
+# OTA's nested TLS and signature-verification call paths execute on the shared
+# Embassy main-task stack. Require enough headroom at link time rather than
+# relying on the toolchain's smaller default minimum.
+[env]
+ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "16384"
+
 # Chip-specific target triples are selected explicitly by CI and local builds.
 # Do not set a global default target: host-side lunar-core tests must remain native.
 
