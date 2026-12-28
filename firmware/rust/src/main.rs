@@ -121,10 +121,13 @@ async fn ota_network_emulator_test_task(
         Timer::after(Duration::from_secs(1)).await;
     }
     if !connected {
-        panic!("OTA_EMULATOR_TEST: FAIL: Wi-Fi did not obtain an IPv4 lease");
+        esp_println::println!("OTA_EMULATOR_TEST: RESULT=FAIL: Wi-Fi did not obtain an IPv4 lease");
+        loop {
+            Timer::after(Duration::from_secs(60)).await;
+        }
     }
 
-    crate::log_info_auto!("ota-test", "OTA_EMULATOR_TEST: Wi-Fi ready; running production OTA check/install path.");
+    esp_println::println!("OTA_EMULATOR_TEST: Wi-Fi ready; running production OTA check/install path.");
     let table_buffer = storage::ota_partition_table_buffer();
     match platform::ota::check_and_install(
         stack,
@@ -133,12 +136,17 @@ async fn ota_network_emulator_test_task(
         UpdateChannel::Development,
     ).await {
         Ok(()) => {
-            crate::log_info_auto!("ota-test", "OTA_EMULATOR_TEST: PASS (GitHub HTTPS, signed manifest, streamed image, flash validation and OTA activation)");
+            esp_println::println!("OTA_EMULATOR_TEST: RESULT=PASS (GitHub HTTPS, signed manifest, streamed image, flash validation and OTA activation)");
             loop {
                 Timer::after(Duration::from_secs(60)).await;
             }
         }
-        Err(error) => panic!("OTA_EMULATOR_TEST: FAIL: {error:?}"),
+        Err(error) => {
+            esp_println::println!("OTA_EMULATOR_TEST: RESULT=FAIL: {error:?}");
+            loop {
+                Timer::after(Duration::from_secs(60)).await;
+            }
+        },
     }
 }
 

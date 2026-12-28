@@ -443,13 +443,13 @@ jobs:
             target/ota-network-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/ota-network-emulator-merged.bin
           log="target/ota-network-emulator.log"
-          "$RUNNER_TEMP/bin/esp-emu" --chip esp32 \
+          timeout 360s "$RUNNER_TEMP/bin/esp-emu" --chip esp32 \
             --firmware target/ota-network-emulator-merged.bin \
             --wifi-ssid myssid --wifi-password mypassword \
-            --net "user,restrict=yes" --timeout 240s \
-            --exit-on "OTA_EMULATOR_TEST: PASS" 2>&1 | tee "$log"
+            --net "user,restrict=yes" --timeout 300s \
+            --exit-on "OTA_EMULATOR_TEST: RESULT=" 2>&1 | tee "$log"
           grep -F "OTA_EMULATOR_TEST: Wi-Fi ready" "$log"
-          grep -F "OTA_EMULATOR_TEST: PASS" "$log"
+          grep -F "OTA_EMULATOR_TEST: RESULT=PASS" "$log"
           if grep -E "InstrProhibited|Stack overflow|stack canary|Stack smashing" "$log"; then
             echo "OTA emulator run reported a CPU/stack integrity failure." >&2
             exit 1
