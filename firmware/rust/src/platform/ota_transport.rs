@@ -337,6 +337,10 @@ async fn resolve_release_asset<'a>(
     // The redirect response's Location header can exceed a normal 2 KiB
     // response buffer. Reuse the caller-owned redirect workspace for parsing
     // the response, then compact the Location value to its beginning in-place.
+    // Capture its address and capacity before lending it to the HTTP client;
+    // the returned response holds an exclusive borrow until it is dropped.
+    let redirect_buffer_base = redirect_buffer.as_mut_ptr() as usize;
+    let redirect_buffer_capacity = redirect_buffer.len();
     let (response, _) = https_request(
         socket,
         GITHUB_HOST,
@@ -366,11 +370,11 @@ async fn resolve_release_asset<'a>(
     }
     let location_len = location.len();
     let location_offset = (location.as_ptr() as usize)
-        .checked_sub(redirect_buffer.as_ptr() as usize)
+        .checked_sub(redirect_buffer_base)
         .ok_or(OtaTransportError::InvalidRedirect)?;
     let location_end = location_offset
         .checked_add(location_len)
-        .filter(|end| *end <= redirect_buffer.len())
+        .filter(|end| *end <= redirect_buffer_capacity)
         .ok_or(OtaTransportError::InvalidRedirect)?;
     drop(response);
 
