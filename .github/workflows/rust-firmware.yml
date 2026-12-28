@@ -817,7 +817,7 @@ jobs:
 
   publish-development-package:
     name: Publish development flashing package
-    if: github.event_name == 'push' && needs.firmware.result == 'success'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/experimental' && needs.firmware.result == 'success'
     needs: firmware
     runs-on: ubuntu-latest
     permissions:
