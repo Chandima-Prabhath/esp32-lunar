@@ -294,7 +294,15 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
         if let Err(error) = socket.flush().await {
             crate::log_warn_auto!("control", "HTTP response flush failed: {error:?}");
         }
-        socket.close();
+        // close() only closes the TCP write half; it does not return the
+        // socket to CLOSED. Reusing it in the next accept() therefore yields
+        // AcceptError::InvalidState on subsequent browser requests.
+        // The response was fully flushed above, so abort now resets the socket;
+        // flush waits for the reset to leave the interface before reuse.
+        socket.abort();
+        if let Err(error) = socket.flush().await {
+            crate::log_debug_auto!("control", "HTTP socket reset flush completed with: {error:?}");
+        }
     }
 }
 
