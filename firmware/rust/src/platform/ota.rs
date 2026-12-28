@@ -60,13 +60,24 @@ pub fn prototype_identity(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FlashOtaError {
  RuntimePartitionLayout, PartitionTableRead, BootedPartitionRead, BootedPartitionUnavailable,
- UnsupportedBootedPartition, UpdaterInitialization, TargetSelection, UnsupportedTarget,
+ UnsupportedBootedPartition, UpdaterInitialization, TargetSelectionInvalidOtaData,
+ TargetSelectionStorage, TargetSelectionOutOfBounds, TargetSelectionOther,
+ OtaDataRecoveryFailed, UnsupportedTarget,
  TargetPartitionRead, TargetPartitionMissing, WrongTargetSlot, InvalidEraseLength,
  EraseOutOfBounds, WriteAlignment, WriteOutOfBounds, ReadOutOfBounds, FlashErase,
  FlashWrite, FlashRead, ConfigStoreInitialization, PendingStatePersistence,
  ActivationUpdaterInitialization, ActivationTargetSelection, ActivationTargetChanged,
  BootSelectionActivation, RuntimeIdentityRejected, HardwareIdentityRejected,
 }
+fn map_target_selection_error(error: esp_bootloader_esp_idf::partitions::Error) -> FlashOtaError {
+ match error {
+  esp_bootloader_esp_idf::partitions::Error::Invalid => FlashOtaError::TargetSelectionInvalidOtaData,
+  esp_bootloader_esp_idf::partitions::Error::StorageError => FlashOtaError::TargetSelectionStorage,
+  esp_bootloader_esp_idf::partitions::Error::OutOfBounds => FlashOtaError::TargetSelectionOutOfBounds,
+  _ => FlashOtaError::TargetSelectionOther,
+ }
+}
+
 pub struct FlashOtaAdapter<'a> {
  flash:&'static SharedFlash, table_buffer:&'a mut [u8;PARTITION_TABLE_MAX_LEN],
  slot:OtaSlot, subtype:AppPartitionSubType, capacity:u32, booted_slot:Option<OtaSlot>,
@@ -88,7 +99,18 @@ impl<'a> FlashOtaAdapter<'a> {
     }
    };
    let mut updater=OtaUpdater::new(flash,table_buffer).map_err(|_|FlashOtaError::UpdaterInitialization)?;
-   let (region,subtype)=updater.next_partition().map_err(|_|FlashOtaError::TargetSelection)?;
+   // ESP-IDF can boot the factory image when OTA selection metadata is corrupt.
+   // In that one safe state, restore the documented factory baseline before
+   // selecting ota_0. Never rewrite OTA metadata while an OTA slot is running.
+   let selection = match updater.next_partition() {
+    Ok(selection) => selection,
+    Err(esp_bootloader_esp_idf::partitions::Error::Invalid) if booted_slot.is_none() => {
+     updater.reset_data().map_err(|_|FlashOtaError::OtaDataRecoveryFailed)?;
+     updater.next_partition().map_err(map_target_selection_error)?
+    }
+    Err(error) => return Err(map_target_selection_error(error)),
+   };
+   let (region,subtype)=selection;
    let capacity=u32::try_from(region.capacity()).map_err(|_|FlashOtaError::UnsupportedTarget)?;
    drop(region);drop(updater);Ok((booted_slot,subtype,capacity))
   })?;

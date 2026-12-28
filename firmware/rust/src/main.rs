@@ -236,6 +236,22 @@ async fn main(spawner: Spawner) -> ! {
     store.validate_partition_layout()
         .unwrap_or_else(|_| panic!("Runtime partition table does not match the selected board profile; persistent writes are disabled"));
 
+    // A factory boot after invalid OTA-data records must recover safely.
+    // CI corrupts one or both OTA selection records in the actual flash image.
+    #[cfg(feature = "ota-platform-corrupt-test")]
+    {
+        use lunar_core::ota::OtaSlot;
+        let adapter = platform::ota::FlashOtaAdapter::new(
+            flash,
+            storage::ota_partition_table_buffer(),
+        ).unwrap_or_else(|error| panic!("Corrupt OTA-data recovery failed: {error:?}"));
+        if adapter.booted_slot() != None || adapter.target_slot() != OtaSlot::A {
+            panic!("Corrupt OTA-data recovery did not select ota_0 from factory");
+        }
+        crate::log_info_auto!("main", "OTA_PLATFORM_CORRUPT_TEST: PASS (invalid OTA records recovered to factory baseline; ota_0 selected)");
+        loop { core::future::pending::<()>().await; }
+    }
+
     // Exercise the real ESP-IDF OTA adapter against a factory-booted flash.
     // This covers the exact platform path that portable transaction tests cannot.
     #[cfg(feature = "ota-platform-factory-test")]

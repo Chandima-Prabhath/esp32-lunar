@@ -442,6 +442,50 @@ jobs:
             --timeout 30s --exit-on "OTA_PLATFORM_FACTORY_TEST: PASS" 2>&1 | tee "$log"
           grep -F "OTA_PLATFORM_FACTORY_TEST: PASS" "$log"
 
+      - name: Qualify corrupted OTA-data recovery in ESP32 emulator
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-platform-corrupt-test \
+            --target-dir target/ota-platform-corrupt-test
+          espflash save-image --chip esp32 --merge \
+            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
+            --partition-table boards/partitions/esp32-4mb.csv \
+            target/ota-platform-corrupt-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/ota-platform-corrupt-test-merged.bin
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, struct
+          root = Path(os.environ["RUNNER_TEMP"])
+          source = Path("target/ota-platform-corrupt-test-merged.bin").read_bytes()
+          offset = 0xF000
+          if len(source) < offset + 0x2000:
+              raise SystemExit("Merged image does not contain the full OTA-data partition")
+          # A torn/invalid entry: sequence is programmed but CRC is not valid.
+          bad = bytearray(b"\xff" * 32)
+          bad[0:4] = struct.pack("<I", 1)
+          bad[24:28] = struct.pack("<I", 0xFFFFFFFF)
+          bad[28:32] = struct.pack("<I", 0)
+          single = bytearray(source)
+          single[offset:offset + 32] = bad
+          (root / "ota-data-single-corrupt.bin").write_bytes(single)
+          dual = bytearray(source)
+          dual[offset:offset + 32] = bad
+          bad_second = bytearray(bad)
+          bad_second[0:4] = struct.pack("<I", 2)
+          dual[offset + 0x1000:offset + 0x1000 + 32] = bad_second
+          (root / "ota-data-dual-corrupt.bin").write_bytes(dual)
+          PY
+          for scenario in single dual; do
+            image="$RUNNER_TEMP/ota-data-\${scenario}-corrupt.bin"
+            log="target/ota-platform-\${scenario}-corrupt.log"
+            "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+              --exit-on "OTA_PLATFORM_CORRUPT_TEST: PASS" 2>&1 | tee "$log"
+            grep -F "OTA_PLATFORM_CORRUPT_TEST: PASS" "$log"
+          done
+
       - name: Exercise wear-levelled settings adapter in ESP32 emulator
         working-directory: firmware/rust
         shell: bash

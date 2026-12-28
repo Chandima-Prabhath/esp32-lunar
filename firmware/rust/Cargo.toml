@@ -17,6 +17,7 @@ ota-rollback-test-candidate = []
 ota-confirm-test-candidate = []
 ota-state-seed-test = []
 ota-platform-factory-test = ["ci-emulator"]
+ota-platform-corrupt-test = ["ci-emulator"]
 efuse-emulator-model = []
 # CI-only marker: skips physical identity probing in esp-emu's synthetic silicon model.
 ci-emulator = []
