@@ -1,52 +1,30 @@
-# CI and build caching
+# CI and build validation
 
-## Routine checks
+## Workflow scope
 
-The Rust firmware workflow runs on pushes to `experimental` and pull requests
-targeting `dev`. It runs:
-- legacy Cloudflare Worker regression tests (the Worker is not in the active device OTA path);
+The Rust firmware workflow runs for pushes to `experimental` and pull requests targeting `dev`. Its jobs include:
+
 - portable Rust domain, manifest and release-tool tests;
-- the classic ESP32 release build and eFuse fail-closed checks;
-- the rollback-enabled ESP-IDF bootloader build;
-- emulator tests for factory-boot flash-adapter erase/write/readback, settings-map
-  persistence, OTA rollback, first-boot confirmation and version-floor handling;
-- the ESP32-S3 portability build and emulator target.
+- classic ESP32 release build and eFuse fail-closed checks;
+- rollback-enabled ESP-IDF bootloader build;
+- ESP32 emulator tests for flash adapters, settings persistence, OTA rollback, candidate confirmation and version-floor handling;
+- Nanofish TLS/HTTP host integration tests;
+- ESP32-S3 compile/emulator portability checks.
 
-The emulator suite validates software integration and simulated flash behavior.
-It does not qualify RF performance, power/thermal behavior, real TLS identity,
-physical flash electrical characteristics or board identity.
+The legacy Worker tests may still run as regression coverage for `relay/`; they do not mean the Worker is in the current device OTA path.
 
-## Persistent caches
+## What CI does not prove
 
-Three independent caches are maintained:
+Host tests isolate HTTP/TLS behavior from the radio. Emulator tests validate software integration and simulated flash behavior. Neither qualifies physical Wi-Fi, RF performance, GitHub transfer behavior on the ESP32, flash electrical characteristics, power/thermal behavior or manufacturing identity.
 
-1. **Xtensa toolchain:** Espressif Rust, Xtensa GCC/LLVM, `ldproxy` and espup.
-2. **Cargo outputs:** `firmware/rust/target`, including compiled dependencies,
-   firmware and OTA test variants.
-3. **ESP-IDF bootloader builder:** pinned espflash builder tools and incremental
-   CMake/Ninja outputs.
+The ESP32 emulator currently stalls in `WifiController::new()` before station association and DHCP. It is not an end-to-end Wi-Fi test.
 
-The caches are versioned separately so Rust source changes do not invalidate
-the toolchain or bootloader installation. GitHub may evict caches; cold builds
-remain supported.
+## Reproducibility and artifacts
 
-## Reproducibility
+`firmware/rust/Cargo.lock` is committed and builds use locked dependencies. Dependency updates are deliberate.
 
-`firmware/rust/Cargo.lock` is committed and all builds/tests use `--locked`.
-Dependency updates are explicit: a commit to `experimental` with
-`[refresh-lockfile]` runs the lockfile refresh job, commits the resulting
-lockfile and dispatches a full validation run against that new commit. CI does
-not silently resolve dependencies during ordinary builds.
+A successful push to `experimental` publishes a development USB-flashing package to `rust-esp32-artifacts`. This is a validated build artifact, not a signed OTA release and not a production release.
 
-## Artifacts and releases
+Signed development OTA publication is a separate manual workflow dispatch on `experimental`, requiring explicit inputs and the development signing secret. Ordinary pushes and pull requests do not publish OTA assets.
 
-A successful push to `experimental` publishes the development flashing
-package to the dedicated `rust-esp32-artifacts` branch. This is a build
-artifact for the flashing workflow, not an OTA release or a client production
-release.
-
-OTA release publishing is a separate manual workflow dispatch on
-`experimental`. It requires `publish_ota=true`, a firmware version and the
-development-only Actions secret `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`.
-Ordinary pushes and pull requests do not publish OTA assets. The workflow does
-not deploy the Cloudflare Worker, flash hardware or program eFuses.
+CI does not flash physical hardware, deploy the legacy Worker, program physical eFuses or promote a production release.

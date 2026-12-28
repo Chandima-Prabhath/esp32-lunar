@@ -1,94 +1,29 @@
 # OTA release operations
 
-## Current development release path
+## Current delivery path
 
-OTA delivery uses public GitHub Releases directly:
+The firmware requests public GitHub Release assets directly. It first requests the release URL on `github.com`, then follows the release-asset redirect only when the destination uses HTTPS port 443 and an explicitly allowlisted hostname. The current firmware transport does not use the Cloudflare Worker in `relay/`.
 
-- GitHub Releases stores the signed `manifest.bin` and `firmware.bin` assets.
-- The ESP32 connects to `github.com` over TLS 1.3, then follows a redirect only
-  to the explicitly allowed HTTPS GitHub asset hosts
-  `release-assets.githubusercontent.com` or `objects.githubusercontent.com`.
-- The TLS server certificate is deliberately not verified. TLS provides
-  encrypted transport, not server authentication.
-- Firmware authenticity is still mandatory: the device verifies the Ed25519
-  signature over the canonical manifest and verifies the downloaded image
-  digest before activation. Version-floor and bootloader rollback checks remain
-  in force.
+TLS 1.3 is used with server-certificate verification deliberately disabled. The Ed25519 signature on `manifest.bin` and the signed image digest authorize firmware. This is an explicit project decision. Do not send secrets or customer data over OTA.
 
-No Cloudflare Worker, custom hosting account, or paid hosting service is
-required for device OTA.
+## Development signing key
 
-Ordinary pushes and CI runs do not create OTA releases.
+The development signing seed is stored only in the repository Actions secret `LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. It must match the public trust anchor embedded in firmware. Never commit the seed, pass it as a command-line argument or print it in logs.
 
-## Manifest identity migration
-
-The new manifest schema uses versioned 128-bit binary identifiers derived from
-the full product, board and flash-layout names in the canonical board profile.
-It no longer stores or compares truncated human-readable strings. This is a
-clean protocol break: firmware already installed on prototype devices cannot
-parse the new manifest. Each existing device needs one USB firmware update
-before it can use the new OTA protocol. No legacy compatibility parser is
-retained.
-
-## Signing key setup
-
-Generate a fresh development keypair without installing Rust. Install Python 3
-and OpenSSL, then from `firmware/rust` run
-`python3 tools/generate-ota-key.py`. The script updates the Rust firmware
-trust anchor and writes the private seed to an ignored, owner-only local file
-as exactly 64 hexadecimal characters (no newline). Commit the public-key
-change, rebuild and USB-flash the device before publishing any OTA signed with
-the new key. Then set the repository Actions secret with
-`gh secret set LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX < .ota-development-signing-seed.hex`
-(or paste the file contents into GitHub Actions Secrets manually).
-
-Before the first OTA release, add a repository Actions secret named
-`LUNAR_OTA_DEVELOPMENT_SIGNING_KEY_HEX`. Its value is the 32-byte Ed25519
-signing seed as exactly 64 hexadecimal characters. This must be a development-only key, never the production key. It must derive the public key embedded in `firmware/rust/crates/lunar-core/src/crypto.rs`.
-
-Never commit this seed, put it in a workflow input, pass it as a command-line
-argument, or print it in logs. The release tool refuses to package an image if
-the derived public key differs from the firmware trust anchor. Key rotation is
-a separate deliberate firmware migration.
+The helper `firmware/rust/tools/generate-ota-key.py` can generate a development keypair and update the firmware public trust anchor. Rotating that anchor requires a deliberate firmware update; existing devices will not automatically trust a new key.
 
 ## Publishing a development OTA
 
-1. Open GitHub Actions and run **Rust firmware CI** on the `experimental`
-   branch.
-2. Set `publish_ota` to true.
-3. Set `firmware_version` to the next monotonically increasing integer.
-4. Keep `security_version` at `1` until the hardware-backed anti-rollback
-   policy has been approved and qualified.
-5. The workflow builds the standalone ESP32 application image, validates it
-   against the prototype board profile, signs the canonical manifest, and
-   updates the `dev-latest` prerelease.
+Signed development OTA publishing is a manual GitHub Actions workflow dispatch on `experimental`. The operator must explicitly set `publish_ota=true`, provide the next firmware version and supply the configured development signing secret. The workflow builds and validates the application image, creates the signed package and updates the `dev-latest` release.
 
-The workflow uploads the image first and the manifest last. If an update is
-interrupted during that sequence, the previous manifest will not match the
-replacement image; the device rejects the mismatch rather than installing it.
+Ordinary pushes, pull requests and CI runs do not publish signed OTA releases. A successful CI push may publish a separate USB-flashing package to `rust-esp32-artifacts`; that artifact is not an OTA release.
 
-After successful activation, the firmware reboots into the candidate slot.
-The bootloader rollback path and firmware confirmation journal determine
-whether the candidate is retained.
+Do not publish a signed OTA release unless explicitly authorized. Do not deploy the legacy Worker, flash hardware, program eFuses or promote a production release as part of routine CI.
 
-## Prototype identity limitation
+## Manifest migration
 
-The current prototype has no qualified physical board-revision reader. The
-development profile uses revision `0` only as an explicit unknown-revision
-sentinel. MCU family/package/revision, flash capacity, and the actual partition
-table are still checked. This exception applies only to the exact
-`esp32-prototype` profile and the development channel. Stable/production OTA
-remains blocked until a real manufacturing identity source is implemented and
-qualified.
+Manifest schema v2 uses versioned binary product, board and layout identifiers. Prototype firmware using the previous text-ID schema requires a one-time USB update before it can consume schema-v2 OTA packages. No legacy OTA parser is retained.
 
 ## Production release status
 
-Stable delivery is intentionally not enabled yet. The current embedded trust
-anchor and signing workflow are development-only; production requires a
-separate trust anchor/keyring and offline key custody. A production profile,
-manufacturing identity checks, persistent version/security floor, physical
-board qualification and explicit promotion to `main` are required before
-publishing stable firmware.
-
-CI never flashes physical hardware, deploys a service, programs eFuses, or
-publishes a production release.
+Stable release publishing is not enabled. Production requires a production board profile and identity source, production signing-key custody, qualified rollback/anti-rollback, authenticated local control, protected credential storage, final LED hardware, physical OTA and 24/7 reliability qualification, and explicit approval.

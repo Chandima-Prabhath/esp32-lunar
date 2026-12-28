@@ -1,20 +1,30 @@
 # Repository architecture
 
-## Device firmware
+## Active firmware
 
-Rust is the only active device-firmware language. The Cargo workspace under `firmware/rust` contains portable domain logic and ESP32-specific adapters. Chip-family selection is explicit. The canonical TOML board profile generates firmware identity/configuration constants, and the build script validates its partition CSV geometry, including separate legacy-migration and NVS regions. Runtime silicon/flash detection is still a production requirement.
+Rust is the sole active device-firmware implementation. The Cargo workspace is under `firmware/rust/`.
 
-## OTA status
+- `crates/lunar-core`: portable product, manifest, compatibility and OTA transaction logic.
+- `crates/lunar-board-config`: canonical board-profile parsing and generated build identity.
+- `crates/lunar-storage`: portable storage abstractions and persistence logic.
+- `src/platform`: ESP-HAL/Embassy adapters for board identity, Wi-Fi, flash and OTA.
+- `tools/release`: host-side signed OTA package creation.
+- `boards/`: hardware profiles and partition tables.
 
-The existing OTA v2 protocol, Go release tool and Cloudflare Worker are
-provisional engineering artifacts, not a production architecture commitment.
-The active firmware does not invoke the OTA installer from its network path;
-the Rust flash adapter is not an end-to-end OTA client. The replacement is specified in [OTA_ARCHITECTURE.md](OTA_ARCHITECTURE.md) and will be implemented around Rust firmware resource, partition, recovery and manufacturing constraints. Compatibility with provisional v2 is not required.
+The classic ESP32 4 MiB prototype is the current physical target. ESP32-S3 is a compile/emulator portability target only; it is not an approved physical board.
 
-Do not delete current release/relay components until a replacement can
-generate, deliver, verify, install and recover a signed update in tests. Retire
-them deliberately after that gate is met.
+## OTA architecture
 
-## Branch safety
+The active protocol is Rust-native signed single-image OTA manifest schema v2. The device downloads public GitHub Release assets directly over TLS 1.3, verifies the Ed25519-signed manifest and image digest, checks device compatibility, streams into the inactive slot, reads the image back, validates it and activates it under bootloader rollback protection.
 
-This cleanup is limited to `experiment/rust-esp32`. The historical `main` and `dev` branches are intentionally preserved. Do not merge this development branch into either without an explicit migration/release decision.
+TLS server-certificate and hostname verification are deliberately disabled by project decision. TLS is encrypted transport only; the signed manifest is the firmware authorization boundary. See [OTA architecture](OTA_ARCHITECTURE.md) and [OTA security](OTA_SECURITY.md).
+
+The Cloudflare Worker in `relay/` is legacy code and is not used by the current firmware transport. Do not deploy or reintroduce it as part of ordinary firmware work.
+
+## Branch boundaries
+
+- `experimental` is the active engineering branch.
+- `dev` is the integration branch.
+- `main` is production-only and must not receive experimental work without explicit approval.
+
+This document describes the repository at the `experimental` branch. Do not infer branch status from older audit reports.
