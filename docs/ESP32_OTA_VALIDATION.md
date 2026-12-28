@@ -8,7 +8,8 @@ The firmware workflow validates OTA in complementary layers:
    verification, malformed input, flash fault injection, and recovery without
    hardware.
 2. **Nanofish HTTPS host integration test** uses the exact production
-   `HttpTlsClient` type and its 2048-byte request / 4096-byte TLS-read /
+   `HttpTlsClient` type, enables RSA TLS server signatures (with the device
+   allocator), and uses its 2048-byte request / 4096-byte TLS-read /
    2048-byte TLS-write buffers. It performs a TLS 1.3 handshake, receives a
    GitHub-style HTTPS 302 redirect, parses the signed-asset endpoint, then
    streams a large firmware body in deliberately fragmented writes through
