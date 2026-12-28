@@ -301,6 +301,13 @@ fn live_dev_release_ota_assets_match_signed_manifest_and_response_policy() {
         &mut manifest_response_buffer,
     ))
     .expect("download live signed OTA manifest");
+    for header in &manifest_response.headers {
+        if header.name.eq_ignore_ascii_case("content-length")
+            || header.name.eq_ignore_ascii_case("content-type")
+        {
+            println!("Live manifest response header {}: {}", header.name, header.value);
+        }
+    }
     lunar_core::ota_http::validate_response(
         manifest_response.status_code.as_u16(),
         manifest_response.headers.iter().map(|header| (header.name, header.value)),

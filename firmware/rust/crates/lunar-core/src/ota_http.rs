@@ -49,10 +49,14 @@ where I: IntoIterator<Item = (&'a str, &'a str)>
     if actual_length != expected_length {
         return Err(ResponseValidationError::ContentLengthMismatch { actual: actual_length, expected: expected_length });
     }
-    if content_type_count != 1 {
+    // Content-Type is advisory metadata. GitHub's release-asset CDN may
+    // omit it, so accept absence while rejecting duplicates and unexpected
+    // values when the server does provide it. The signed manifest and image
+    // digest, not this header, establish firmware authenticity.
+    if content_type_count > 1 {
         return Err(ResponseValidationError::ContentTypeCount { actual: content_type_count });
     }
-    if content_type != Some("application/octet-stream") {
+    if content_type_count == 1 && content_type != Some("application/octet-stream") {
         return Err(ResponseValidationError::InvalidContentType);
     }
     Ok(())
@@ -98,12 +102,13 @@ mod tests {
     }
 
     #[test]
-    fn requires_exactly_one_binary_content_type() {
-        assert_eq!(validate_response(200, [("content-length", "216")], 216), Err(ResponseValidationError::ContentTypeCount { actual: 0 }));
+    fn accepts_missing_content_type_but_validates_it_when_present() {
+        assert_eq!(validate_response(200, [("content-length", "216")], 216), Ok(()));
+        assert_eq!(validate_response(200, VALID, 216), Ok(()));
         let duplicate = [("content-length", "216"), ("content-type", "application/octet-stream"), ("Content-Type", "application/octet-stream")];
         assert_eq!(validate_response(200, duplicate, 216), Err(ResponseValidationError::ContentTypeCount { actual: 2 }));
-        let parameterized = [("content-length", "216"), ("content-type", "application/octet-stream; charset=binary")];
-        assert_eq!(validate_response(200, parameterized, 216), Err(ResponseValidationError::InvalidContentType));
+        let unexpected = [("content-length", "216"), ("content-type", "text/html")];
+        assert_eq!(validate_response(200, unexpected, 216), Err(ResponseValidationError::InvalidContentType));
     }
 
     #[test]
