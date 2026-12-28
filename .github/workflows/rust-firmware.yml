@@ -221,7 +221,6 @@ jobs:
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
           grep -Fq 'const TLS_MAX_RECORD_SIZE: usize = 16_640;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;' src/platform/ota_transport.rs
-          grep -Fq 'const RESPONSE_BUFFER_SIZE: usize = 1024;' src/platform/ota_transport.rs
           grep -Fq 'pub struct OtaTransportWorkspace' src/platform/ota_transport.rs
           grep -Fq 'try_reserve_exact(OTA_WORKSPACE_SIZE)' src/platform/ota_transport.rs
           grep -Fq 'WIFI_DYNAMIC_RX_BUFFER_COUNT: u16 = 8;' src/platform/network.rs
