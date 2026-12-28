@@ -8,6 +8,8 @@ use core::{convert::Infallible, str};
 
 use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
 use embassy_time::Duration;
+use embedded_io_async::{ErrorType, Read, Write};
+use embedded_tls::{Aes128GcmSha256, TlsConfig, TlsConnection, TlsContext, UnsecureProvider};
 use super::ota::FlashOtaError;
 use lunar_core::ota::{
     InstallError, InstalledImageValidator, OtaFlash, OtaTransaction, PreparedUpdate,
@@ -18,7 +20,7 @@ use lunar_core::update::{
 };
 use nanofish::{
     client::{BodySink, StreamedResponse},
-    parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, HttpTlsClient, StatusCode,
+    parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, StatusCode,
 };
 use esp_hal::rng::Rng;
 
@@ -30,15 +32,13 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
+const TLS_READ_BUFFER_SIZE: usize = 4096;
+const TLS_WRITE_BUFFER_SIZE: usize = 2048;
+const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;
 
-// Nanofish stores these record buffers inside its async connection future.
-// They therefore contribute to the statically allocated Embassy task future
-// and its poll-time working set; they are not separately heap allocated.
-// Keep the record workspace at 4 KiB instead of reserving 16 KiB per direction.
-// TLS peers may split handshake data across records, so a protocol-maximum
-// record buffer is not required. GitHub's signed redirect URL needs more than
-// the 512-byte small request buffer, so size the request buffer independently.
-type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 4096, 2048>;
+// TLS record buffers are bounded and live in the HTTPS request future. The
+// read workspace remains 4 KiB and the write workspace 2 KiB; the HTTP request
+// workspace is independently sized for GitHub's signed redirect URL.
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so
@@ -75,6 +75,161 @@ impl rand_core::RngCore for EspTlsRng {
 
 impl rand_core::CryptoRng for EspTlsRng {}
 
+/// Preserve the original embedded-tls error before Nanofish maps an IO error
+/// to its coarse ErrorKind. This adapter is diagnostic only: it forwards the
+/// same bytes and errors without changing transport behavior.
+struct TlsIoDiagnostic<S> {
+    inner: S,
+}
+
+impl<S> TlsIoDiagnostic<S> {
+    fn new(inner: S) -> Self {
+        Self { inner }
+    }
+
+    fn into_inner(self) -> S {
+        self.inner
+    }
+}
+
+impl<S> ErrorType for TlsIoDiagnostic<S>
+where
+    S: ErrorType,
+{
+    type Error = S::Error;
+}
+
+impl<S> Read for TlsIoDiagnostic<S>
+where
+    S: Read,
+    S::Error: core::fmt::Debug,
+{
+    async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
+        match self.inner.read(buffer).await {
+            Ok(read) => Ok(read),
+            Err(error) => {
+                crate::log_warn_auto!("ota-tls", "TLS application read failed: {:?}", error);
+                Err(error)
+            }
+        }
+    }
+}
+
+impl<S> Write for TlsIoDiagnostic<S>
+where
+    S: Write,
+    S::Error: core::fmt::Debug,
+{
+    async fn write(&mut self, buffer: &[u8]) -> Result<usize, Self::Error> {
+        match self.inner.write(buffer).await {
+            Ok(written) => Ok(written),
+            Err(error) => {
+                crate::log_warn_auto!("ota-tls", "TLS application write failed: {:?}", error);
+                Err(error)
+            }
+        }
+    }
+
+    async fn flush(&mut self) -> Result<(), Self::Error> {
+        match self.inner.flush().await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                crate::log_warn_auto!("ota-tls", "TLS application flush failed: {:?}", error);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Open an unverified TLS 1.3 session, run one bounded HTTP request, and
+/// report the precise TLS error before Nanofish reduces it to ErrorKind.
+async fn https_request<'a, 'b>(
+    socket: TcpSocket<'a>,
+    server_name: &str,
+    request: HttpClientRequest<'_>,
+    response_buffer: &'b mut [u8],
+) -> Result<(nanofish::HttpResponse<'b>, usize), OtaTransportError> {
+    let tls_config = TlsConfig::new().with_server_name(server_name);
+    let mut read_record_buffer = [0u8; TLS_READ_BUFFER_SIZE];
+    let mut write_record_buffer = [0u8; TLS_WRITE_BUFFER_SIZE];
+    let mut rng = EspTlsRng::new();
+    let mut tls = TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer);
+
+    tls.open(TlsContext::new(
+        &tls_config,
+        UnsecureProvider::new::<Aes128GcmSha256>(&mut rng),
+    ))
+    .await
+    .map_err(|error| {
+        crate::log_warn_auto!("ota-tls", "TLS handshake failed: {:?}", error);
+        OtaTransportError::TlsHandshake
+    })?;
+
+    let mut diagnostic = TlsIoDiagnostic::new(tls);
+    let client = nanofish::HttpClient::<HTTP_REQUEST_BUFFER_SIZE>::with_options(
+        nanofish::HttpClientOptions::default(),
+    );
+    let result = client.request(&mut diagnostic, request, response_buffer).await;
+
+    let tls = diagnostic.into_inner();
+    if let Err((_socket, error)) = tls.close().await {
+        crate::log_debug_auto!("ota-tls", "TLS close failed: {:?}", error);
+    }
+
+    result.map_err(|error| {
+        crate::log_warn_auto!("ota", "GitHub HTTP request failed: {:?}", error);
+        OtaTransportError::HttpTransport
+    })
+}
+
+/// Streaming counterpart used for the firmware image. The body sink and
+/// Nanofish's bounded HTTP parser are unchanged.
+async fn https_request_streaming<'a, K>(
+    socket: TcpSocket<'a>,
+    server_name: &str,
+    request: HttpClientRequest<'_>,
+    response_buffer: &mut [u8],
+    sink: &mut K,
+) -> Result<StreamedResponse, OtaTransportError>
+where
+    K: BodySink,
+{
+    let tls_config = TlsConfig::new().with_server_name(server_name);
+    let mut read_record_buffer = [0u8; TLS_READ_BUFFER_SIZE];
+    let mut write_record_buffer = [0u8; TLS_WRITE_BUFFER_SIZE];
+    let mut rng = EspTlsRng::new();
+    let mut tls = TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer);
+
+    tls.open(TlsContext::new(
+        &tls_config,
+        UnsecureProvider::new::<Aes128GcmSha256>(&mut rng),
+    ))
+    .await
+    .map_err(|error| {
+        crate::log_warn_auto!("ota-tls", "TLS streaming handshake failed: {:?}", error);
+        OtaTransportError::TlsHandshake
+    })?;
+
+    let mut diagnostic = TlsIoDiagnostic::new(tls);
+    let client = nanofish::HttpClient::<HTTP_REQUEST_BUFFER_SIZE>::with_options(
+        nanofish::HttpClientOptions::default(),
+    );
+    let result = client
+        .request_streaming(&mut diagnostic, request, response_buffer, sink)
+        .await;
+
+    let tls = diagnostic.into_inner();
+    if let Err((_socket, error)) = tls.close().await {
+        crate::log_debug_auto!("ota-tls", "TLS stream close failed: {:?}", error);
+    }
+
+    result.map_err(|error| {
+        crate::log_warn_auto!("ota", "GitHub HTTP stream failed: {:?}", error);
+        OtaTransportError::HttpTransport
+    })
+}
+
+
 pub const OTA_HOST: &str = GITHUB_HOST;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -83,6 +238,7 @@ pub enum OtaTransportError {
     DnsResolution,
     TcpConnect,
     HttpTransport,
+    TlsHandshake,
     InvalidHttpResponse,
     InvalidRedirect,
     Manifest(ManifestError),
@@ -167,21 +323,15 @@ async fn resolve_release_asset<'a>(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, GITHUB_HOST, 443, &mut rx, &mut tx).await?;
-    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let path = path_for(channel, manifest);
-    let (response, _) = client
-        .request(
-            socket,
-            GITHUB_HOST,
-            request_for(GITHUB_HOST, path, None),
-            &mut response_buffer,
-        )
-        .await
-        .map_err(|error| {
-            crate::log_warn_auto!("ota", "GitHub release HTTP/TLS request failed: {:?}", error);
-            OtaTransportError::HttpTransport
-        })?;
+    let (response, _) = https_request(
+        socket,
+        GITHUB_HOST,
+        request_for(GITHUB_HOST, path, None),
+        &mut response_buffer,
+    )
+    .await?;
 
     if !matches!(response.status_code.as_u16(), 301 | 302 | 307 | 308) {
         return Err(OtaTransportError::InvalidRedirect);
@@ -271,20 +421,14 @@ pub async fn fetch_manifest(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
-    let (response, _) = client
-        .request(
-            socket,
-            endpoint.host,
-            request_for(endpoint.host, endpoint.path, endpoint.query),
-            &mut response_buffer,
-        )
-        .await
-        .map_err(|error| {
-            crate::log_warn_auto!("ota", "GitHub manifest HTTP/TLS request failed: {:?}", error);
-            OtaTransportError::HttpTransport
-        })?;
+    let (response, _) = https_request(
+        socket,
+        endpoint.host,
+        request_for(endpoint.host, endpoint.path, endpoint.query),
+        &mut response_buffer,
+    )
+    .await?;
 
     validate_response(&response, SIGNED_MANIFEST_SIZE as u32)?;
     let body = response.body.as_bytes();
@@ -376,26 +520,21 @@ where
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
 
-    let streamed: StreamedResponse = match client
-        .request_streaming(
-            socket,
-            endpoint.host,
-            request_for(endpoint.host, endpoint.path, endpoint.query),
-            &mut response_buffer,
-            &mut sink,
-        )
-        .await
+    let streamed: StreamedResponse = match https_request_streaming(
+        socket,
+        endpoint.host,
+        request_for(endpoint.host, endpoint.path, endpoint.query),
+        &mut response_buffer,
+        &mut sink,
+    )
+    .await
     {
         Ok(response) => response,
-        Err(error) => {
-            crate::log_warn_auto!("ota", "GitHub firmware HTTP/TLS stream failed: {:?}", error);
-            return Err(sink.failure.unwrap_or(OtaTransportError::HttpTransport));
-        },
+        Err(error) => return Err(sink.failure.unwrap_or(error)),
     };
 
     if streamed.status_code != StatusCode::Ok || streamed.body_len != expected as usize {
