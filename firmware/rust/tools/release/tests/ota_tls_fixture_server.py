@@ -53,7 +53,11 @@ class Handler(socketserver.BaseRequestHandler):
                     "Connection: close\r\n\r\n"
                 ).encode("ascii")
                 tls.sendall(headers)
-                for offset in range(0, len(payload), 997):
+                # Force one full-size TLS 1.3 application-data record. The
+                # embedded client must buffer 16 KiB plaintext plus TLS overhead.
+                max_record_payload = 16 * 1024
+                tls.sendall(payload[:max_record_payload])
+                for offset in range(max_record_payload, len(payload), 997):
                     tls.sendall(payload[offset:offset + 997])
 
             try:

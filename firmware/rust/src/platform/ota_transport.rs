@@ -32,13 +32,17 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
-const TLS_READ_BUFFER_SIZE: usize = 4096;
+// embedded-tls must be able to hold a complete maximum-size TLS record.
+// TLS 1.3 permits 16 KiB plaintext plus record overhead (16,640 bytes total).
+const TLS_MAX_RECORD_SIZE: usize = 16_640;
+const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;
 const TLS_WRITE_BUFFER_SIZE: usize = 2048;
 const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;
 
 // TLS record buffers are bounded and live in the HTTPS request future. The
-// read workspace remains 4 KiB and the write workspace 2 KiB; the HTTP request
-// workspace is independently sized for GitHub's signed redirect URL.
+// read workspace accommodates a complete maximum-size TLS record; the write
+// workspace remains 2 KiB because outgoing records are deliberately chunked.
+// The HTTP request workspace is independently sized for GitHub's signed URL.
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so

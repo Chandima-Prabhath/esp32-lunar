@@ -18,7 +18,8 @@ use nanofish::{
 use rand_core::{CryptoRng, RngCore};
 
 const REQUEST_BYTES: usize = 2048;
-const TLS_READ_BYTES: usize = 4096;
+// Match embedded-tls' documented maximum encrypted TLS record capacity.
+const TLS_READ_BYTES: usize = 16_640;
 const TLS_WRITE_BYTES: usize = 2048;
 const PAYLOAD_BYTES: usize = 256 * 1024;
 
@@ -206,7 +207,7 @@ impl BodySink for CountingSink {
 }
 
 #[test]
-fn nanofish_tls_redirect_and_fragmented_firmware_stream_fit_embedded_buffers() {
+fn nanofish_tls_redirect_and_maximum_record_firmware_stream_fit_embedded_buffers() {
     let (_server, github_port, asset_port) = start_fixture();
 
     let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
@@ -228,8 +229,8 @@ fn nanofish_tls_redirect_and_fragmented_firmware_stream_fit_embedded_buffers() {
     );
     let redirect_future_size = std::mem::size_of_val(&redirect_future);
     assert!(
-        redirect_future_size <= 16 * 1024,
-        "TLS redirect future exceeds 16 KiB budget: {redirect_future_size} bytes"
+        redirect_future_size <= 32 * 1024,
+        "TLS redirect future exceeds 32 KiB budget: {redirect_future_size} bytes"
     );
     let (response, _) = block_on(redirect_future).expect("TLS GitHub-style redirect request");
     assert_eq!(response.status_code.as_u16(), 302);
@@ -264,8 +265,8 @@ fn nanofish_tls_redirect_and_fragmented_firmware_stream_fit_embedded_buffers() {
     );
     let stream_future_size = std::mem::size_of_val(&stream_future);
     assert!(
-        stream_future_size <= 16 * 1024,
-        "TLS streaming future exceeds 16 KiB budget: {stream_future_size} bytes"
+        stream_future_size <= 32 * 1024,
+        "TLS streaming future exceeds 32 KiB budget: {stream_future_size} bytes"
     );
     let streamed = block_on(stream_future).expect("TLS streamed firmware response");
     assert_eq!(streamed.status_code, StatusCode::Ok);
