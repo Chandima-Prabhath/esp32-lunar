@@ -5,7 +5,7 @@
 
 use core::{
     fmt::Write as FmtWrite,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::Ipv4Addr,
     sync::atomic::{AtomicU32, Ordering},
 };
 
@@ -118,7 +118,8 @@ pub fn start(
 
     // Derive a stable, per-device host suffix from the station MAC to avoid
     // collisions when a customer owns more than one Moon Lamp.
-    let mac_bytes = stack.hardware_address().as_bytes();
+    let hardware_address = stack.hardware_address();
+    let mac_bytes = hardware_address.as_bytes();
     if mac_bytes.len() >= 3 {
         let end = mac_bytes.len();
         let suffix = ((mac_bytes[end - 3] as u32) << 16)
@@ -178,16 +179,16 @@ async fn mdns_task(stack: Stack<'static>) {
     let mut rx_buffer = [0u8; 512];
     let mut tx_buffer = [0u8; 512];
     let mut socket = UdpSocket::new(stack, &mut rx_meta, &mut rx_buffer, &mut tx_meta, &mut tx_buffer);
-    if socket.bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), MDNS_PORT)).is_err() {
+    if socket.bind(MDNS_PORT).is_err() {
         crate::log_warn_auto!("network", "mDNS UDP socket could not bind; hostname discovery is unavailable.");
         return;
     }
     // RFC 6762 requires mDNS packets to use IP TTL 255.
-    socket.set_hop_limit(255);
+    socket.set_hop_limit(Some(255));
 
     let host = hostname();
     crate::log_info_auto!("network", "Local discovery hostname: {}.local", host.as_str());
-    let multicast_endpoint = SocketAddr::new(IpAddr::V4(MDNS_GROUP), MDNS_PORT);
+    let multicast_endpoint = embassy_net::IpEndpoint::new(IpAddress::Ipv4(MDNS_GROUP), MDNS_PORT);
     let mut incoming = [0u8; 512];
     let mut outgoing = [0u8; 512];
 
@@ -206,7 +207,7 @@ async fn mdns_task(stack: Stack<'static>) {
                     &mut outgoing,
                 ) {
                     let destination = if unicast {
-                        metadata.remote_addr
+                        metadata.endpoint
                     } else {
                         multicast_endpoint
                     };
