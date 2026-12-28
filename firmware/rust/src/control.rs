@@ -366,8 +366,10 @@ fn handle_path(path: &[u8]) -> (&'static str, String<512>) {
     let mut body = String::<512>::new();
     let d=crate::platform::device_status::snapshot();
     let version=crate::ESP_APP_DESC.version();
-    let _=write!(body,"{{\"power\":{},\"brightness\":{},\"scene\":\"{}\",\"output\":{},\"requests\":{},\"device_state\":\"{}\",\"ota_state\":\"{}\",\"downloaded_bytes\":{},\"total_bytes\":{},\"target_version\":{},\"firmware_version\":\"{}\",\"error_code\":{}}}\n",
-    power,brightness,scene,RENDERED.load(Ordering::Relaxed),REQUESTS.load(Ordering::Relaxed),d.device_state.as_str(),d.ota_stage.as_str(),d.downloaded_bytes,d.total_bytes,d.target_version,version,d.error_code);
+    let hostname=crate::platform::network::hostname();
+    let ip_address=crate::platform::network::ipv4_address();
+    let _=write!(body,"{{\"power\":{},\"brightness\":{},\"scene\":\"{}\",\"output\":{},\"requests\":{},\"device_state\":\"{}\",\"ota_state\":\"{}\",\"downloaded_bytes\":{},\"total_bytes\":{},\"target_version\":{},\"firmware_version\":\"{}\",\"hostname\":\"{}\",\"ip_address\":\"{}\",\"error_code\":{}}}\n",
+    power,brightness,scene,RENDERED.load(Ordering::Relaxed),REQUESTS.load(Ordering::Relaxed),d.device_state.as_str(),d.ota_stage.as_str(),d.downloaded_bytes,d.total_bytes,d.target_version,version,hostname.as_str(),ip_address.as_str(),d.error_code);
     (status, body)
 }
 
