@@ -220,7 +220,7 @@ jobs:
           grep -Fq 'embedded-tls feature "rsa"' "$RUNNER_TEMP/embedded-tls-features.txt"
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
           grep -Fq 'const TLS_MAX_RECORD_SIZE: usize = 16_640;' src/platform/ota_transport.rs
-grep -Fq 'const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;' src/platform/ota_transport.rs
+          grep -Fq 'const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer)' src/platform/ota_transport.rs
