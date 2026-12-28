@@ -1201,7 +1201,7 @@ mod tests {
         fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
             let prefix = core::cmp::min(self.programmed_prefix, bytes.len());
             if prefix > 0 {
-                self.inner.write(slot, offset, &bytes[..prefix]).map_err(|_| 0)?;
+                self.inner.write(slot, offset, &bytes[..prefix]).map_err(|_| 0usize)?;
             }
             Err(prefix)
         }
