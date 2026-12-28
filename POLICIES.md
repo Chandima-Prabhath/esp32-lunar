@@ -1,6 +1,6 @@
 # ESP32 Lunar Engineering and Security Policies
 
-These policies apply to the Moon Lamp firmware, its OTA infrastructure,
+These policies apply to the Moon Lamp firmware, OTA infrastructure,
 manufacturing workflow and client devices.
 
 ## 1. Product principles
@@ -37,24 +37,32 @@ manufacturing workflow and client devices.
 
 ## 4. OTA protocol and transport
 
-- Rust OTA v3 is the canonical protocol: one fixed-size signed manifest and one
-  raw ESP application image.
-- The manifest binds product, board, layout, MCU family/variant, revision,
-  flash capacity, bootloader ABI, channel, firmware/security versions, image
-  size and SHA-256 digest.
-- Ed25519 signature verification and the image digest are the firmware
-  authenticity trust root. The release service is not trusted to authorize
+- The canonical protocol is the Rust-native signed single-image OTA manifest,
+  schema v2. `manifest.bin` is exactly 216 bytes: a 152-byte manifest body
+  followed by a 64-byte Ed25519 signature. `firmware.bin` is one raw ESP
+  application image; the device chooses its own inactive slot.
+- The signed manifest binds product, board, layout, MCU family/variant,
+  hardware and silicon revision ranges, flash capacity, bootloader ABI,
+  channel, firmware/security versions, image size and SHA-256 digest.
+- Ed25519 signature verification and the signed image digest are the firmware
+  authenticity boundary. The release service is not trusted to authorize
   firmware.
+- The device downloads assets directly from GitHub Releases. It permits the
+  expected release redirect only when the destination is HTTPS on port 443 and
+  uses an explicitly allowlisted GitHub release-asset hostname. The legacy
+  Cloudflare Worker in `relay/` is not in the current device OTA path.
 - Device transport uses TLS 1.3 but deliberately does not validate the server
   certificate, certificate chain, hostname or validity period. SNI is sent for
-  routing only. This is an explicit threat-model decision, not authenticated
-  HTTPS.
+  routing only. This is an explicit project decision, not authenticated HTTPS.
+  Do not introduce certificate verification as an implementation requirement
+  or production gate.
 - TLS is opportunistic encryption only. Active network intermediaries can
   impersonate the server, deny service or replay old signed releases. They
   cannot create a valid firmware signature. Therefore never send credentials,
   tokens, customer data or other secrets over OTA transport.
-- The client rejects redirects, duplicate/incorrect content lengths,
-  transfer/content encoding, unexpected content types and wrong object sizes.
+- The client rejects unexpected redirects, duplicate/incorrect content
+  lengths, transfer/content encoding, unexpected content types and wrong
+  object sizes.
 - The device must verify the signed manifest and device compatibility before
   requesting the image. It must validate response headers before erasing the
   inactive slot, stream through fixed buffers, verify the image digest,
@@ -93,10 +101,12 @@ manufacturing workflow and client devices.
   verification.
 - Stable releases may only be published from an approved production state on
   `main`. They are currently disabled.
-- GitHub Releases and the existing Cloudflare Worker are the intended no-paid
-  hosting path, subject to free-tier quotas.
-- Worker source changes are not deployments. Deployment requires explicit
-  approval.
+- GitHub Releases are the current device OTA asset host. Availability and
+  quotas are subject to GitHub service limits; no Cloudflare Worker deployment
+  is required by the current firmware path.
+- The legacy Worker source and its regression tests may remain in the
+  repository. Worker source changes are not deployments, and deployment
+  requires separate explicit approval.
 
 ## 7. Flashing and deployment
 
@@ -116,7 +126,7 @@ manufacturing workflow and client devices.
   partition layouts, flash capacities and bootloader ABIs before erase.
 - Wi-Fi credentials and local control endpoints must be protected before
   client deployment.
-- Do not transmit credentials or private customer data through the OTA Worker.
+- Do not transmit credentials or private customer data through the OTA path.
 - Customer Wi-Fi onboarding must be limited and explicit; future local control
   must have authentication and authorization.
 
@@ -127,7 +137,7 @@ Production promotion requires, at minimum:
 1. Persistent anti-rollback/version state and power-loss tests.
 2. Runtime MCU/flash/partition identity validation.
 3. Production signing-key separation and custody.
-4. Worker deployment and live OTA interoperability tests.
+4. Physical end-to-end GitHub OTA interoperability and recovery tests.
 5. Full download/flash/readback/boot/health-confirm/rollback tests.
 6. Authenticated local control and protected Wi-Fi credential storage.
 7. Final LED driver, thermal, power and 24/7 reliability qualification.
