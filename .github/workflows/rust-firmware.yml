@@ -479,8 +479,8 @@ jobs:
           (root / "ota-data-dual-corrupt.bin").write_bytes(dual)
           PY
           for scenario in single dual; do
-            image="$RUNNER_TEMP/ota-data-\${scenario}-corrupt.bin"
-            log="target/ota-platform-\${scenario}-corrupt.log"
+            image="$RUNNER_TEMP/ota-data-${scenario}-corrupt.bin"
+            log="target/ota-platform-${scenario}-corrupt.log"
             "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
               --exit-on "OTA_PLATFORM_CORRUPT_TEST: PASS" 2>&1 | tee "$log"
             grep -F "OTA_PLATFORM_CORRUPT_TEST: PASS" "$log"
