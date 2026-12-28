@@ -260,6 +260,9 @@ jobs:
 
       - name: Probe published development OTA assets against production HTTP and signature policy
         if: (github.event_name == 'push' && github.repository == 'Chandima-Prabhath/esp32-lunar') || (github.event_name == 'workflow_dispatch' && inputs.probe_live_ota == true && inputs.publish_ota != true)
+        # The dev-latest release is published only by an explicit operator action.
+        # Report stale/unavailable live assets without blocking firmware qualification.
+        continue-on-error: true
         working-directory: firmware/rust
         env:
           LUNAR_OTA_LIVE_PROBE: "1"
