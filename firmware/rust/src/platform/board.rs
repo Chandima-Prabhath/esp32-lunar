@@ -26,7 +26,7 @@ pub fn hal_config() -> esp_hal::Config {
 /// (LED off for this active-high trial) after ROM strap sampling has completed.
 #[cfg(feature = "chip-esp32")]
 pub fn configure_status_led(pin: esp_hal::peripherals::GPIO2<'static>) -> Output<'static> {
-    Output::new(pin, Level::Low, OutputConfig::default())
+    Output::new(pin, Level::High, OutputConfig::default())
 }
 
 /// Configure the prototype's confirmed USB-UART receive route.

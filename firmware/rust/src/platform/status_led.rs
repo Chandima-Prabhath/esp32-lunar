@@ -1,7 +1,7 @@
 //! Non-blocking user-visible status indication for the classic ESP32 prototype.
 //!
-//! GPIO mapping is isolated in platform::board. This trial uses GPIO2,
-//! active-high, as requested; verify actual board wiring before production.
+//! GPIO mapping is isolated in platform::board. This polarity trial uses GPIO2
+//! active-low; verify actual board wiring before production.
 
 use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_time::{Duration, Timer};
@@ -36,8 +36,8 @@ fn current_mode() -> Mode {
 }
 
 fn set_led(led: &mut Output<'static>, on: bool) {
-    // Provisional common-dev-board wiring: GPIO2, active-high blue LED.
-    const ACTIVE_HIGH: bool = true;
+    // Polarity trial: common dev-board LEDs may be wired active-low.
+    const ACTIVE_HIGH: bool = false;
     led.set_level(if on == ACTIVE_HIGH { Level::High } else { Level::Low });
 }
 
