@@ -60,8 +60,12 @@ pub async fn task(mut led: Output<'static>) {
                 Timer::after(Duration::from_millis(220)).await;
             }
             Mode::Ready => {
+                // Match the known-working TinyGo behavior: keep the onboard
+                // LED visibly blinking while the device is operational.
+                set_led(&mut led, true);
+                Timer::after(Duration::from_millis(500)).await;
                 set_led(&mut led, false);
-                Timer::after(Duration::from_secs(1)).await;
+                Timer::after(Duration::from_millis(500)).await;
             }
             Mode::Updating => {
                 // A repeating double pulse makes a multi-minute update visible.
