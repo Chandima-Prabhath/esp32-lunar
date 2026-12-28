@@ -18,7 +18,7 @@ use nanofish::{
 use rand_core::{CryptoRng, RngCore};
 
 const REQUEST_BYTES: usize = 4096;
-const REDIRECT_RESPONSE_BYTES: usize = 4096;
+const REDIRECT_RESPONSE_BYTES: usize = 8192;
 const RESPONSE_BYTES: usize = 1024;
 // Match embedded-tls' documented maximum encrypted TLS record capacity.
 const TLS_READ_BYTES: usize = 16_640;
@@ -246,7 +246,7 @@ fn nanofish_tls_redirect_and_maximum_record_firmware_stream_fit_embedded_buffers
     assert_eq!(endpoint.path, "/firmware.bin");
     let signed_query = endpoint.query.expect("signed asset query");
     assert!(signed_query.starts_with("token="));
-    assert_eq!(signed_query.len(), 6 + 3072, "large signed URL query was truncated");
+    assert_eq!(signed_query.len(), 6 + 6144, "large signed URL query was truncated");
 
     let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
         HttpTlsClient::unverified(TestRng(0x3d7a_41f2_9c06_b85e));

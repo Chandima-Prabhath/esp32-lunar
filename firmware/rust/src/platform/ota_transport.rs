@@ -35,7 +35,7 @@ const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 1024;
 // GitHub's signed asset redirect is carried in both the response header and
 // the subsequent request target. Keep one bounded 4 KiB workspace for it.
-const REDIRECT_BUFFER_SIZE: usize = 4096;
+const REDIRECT_BUFFER_SIZE: usize = 8192;
 // embedded-tls must be able to hold a complete maximum-size TLS record.
 // TLS 1.3 permits 16 KiB plaintext plus record overhead (16,640 bytes total).
 const TLS_MAX_RECORD_SIZE: usize = 16_640;
@@ -231,6 +231,7 @@ async fn https_request<'a, 'b>(
     socket: TcpSocket<'a>,
     server_name: &str,
     request: HttpClientRequest<'_>,
+    request_stage: &'static str,
     response_buffer: &'b mut [u8],
     tls_read_buffer: &'a mut [u8; TLS_READ_BUFFER_SIZE],
     tls_write_buffer: &'a mut [u8; TLS_WRITE_BUFFER_SIZE],
@@ -261,7 +262,13 @@ async fn https_request<'a, 'b>(
     }
 
     result.map_err(|error| {
-        crate::log_warn_auto!("ota", "GitHub HTTP request failed: {:?}", error);
+        crate::log_warn_auto!(
+            "ota",
+            "GitHub HTTP request failed during {} ({}-byte response buffer): {:?}",
+            request_stage,
+            response_buffer.len(),
+            error
+        );
         OtaTransportError::HttpTransport
     })
 }
@@ -411,8 +418,8 @@ async fn resolve_release_asset<'a, 'b>(
 ) -> Result<HttpEndpoint<'b>, OtaTransportError> {
     let socket = connect_tcp(stack, GITHUB_HOST, 443, rx, tx).await?;
     let path = path_for(channel, manifest);
-    // The redirect response's Location header can exceed a normal 2 KiB
-    // response buffer. Reuse the caller-owned redirect workspace for parsing
+    // GitHub's signed Location header can exceed 4 KiB. Reuse the caller-owned
+    // 8 KiB redirect workspace for parsing
     // the response, then compact the Location value to its beginning in-place.
     // Capture its address and capacity before lending it to the HTTP client;
     // the returned response holds an exclusive borrow until it is dropped.
@@ -422,6 +429,7 @@ async fn resolve_release_asset<'a, 'b>(
         socket,
         GITHUB_HOST,
         request_for(GITHUB_HOST, path, None),
+        "release redirect",
         redirect_buffer,
         tls_read_buffer,
         tls_write_buffer,
@@ -545,6 +553,7 @@ pub async fn fetch_manifest(
         socket,
         endpoint.host,
         request_for(endpoint.host, endpoint.path, endpoint.query),
+        "manifest asset",
         &mut *buffers.response,
         &mut *buffers.tls_read,
         &mut *buffers.tls_write,
