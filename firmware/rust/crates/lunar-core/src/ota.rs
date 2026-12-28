@@ -1103,4 +1103,108 @@ mod tests {
         assert_eq!(result, Err(TransactionError::Preflight(InstallError::ImageTooLarge)));
         assert!(!flash.erased);
     }
+
+    // Deterministic hardware fault injection. These adapters wrap the same
+    // production OtaFlash contract used by the ESP32 platform implementation.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum InjectedFlashFault { Erase, Write, Read, StagePending, Activate }
+
+    struct FaultInjectingFlash {
+        inner: Flash,
+        fault: InjectedFlashFault,
+    }
+
+    impl OtaFlash for FaultInjectingFlash {
+        type Error = InjectedFlashFault;
+
+        fn erase(&mut self, slot: OtaSlot, length: u32) -> Result<(), Self::Error> {
+            if self.fault == InjectedFlashFault::Erase { return Err(self.fault); }
+            self.inner.erase(slot, length).map_err(|_| InjectedFlashFault::Erase)
+        }
+
+        fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+            if self.fault == InjectedFlashFault::Write { return Err(self.fault); }
+            self.inner.write(slot, offset, bytes).map_err(|_| InjectedFlashFault::Write)
+        }
+
+        fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+            if self.fault == InjectedFlashFault::Read { return Err(self.fault); }
+            self.inner.read(slot, offset, output).map_err(|_| InjectedFlashFault::Read)
+        }
+
+        fn before_activate(&mut self, manifest: &UpdateManifest, slot: OtaSlot) -> Result<(), Self::Error> {
+            if self.fault == InjectedFlashFault::StagePending { return Err(self.fault); }
+            self.inner.before_activate(manifest, slot).map_err(|_| InjectedFlashFault::StagePending)
+        }
+
+        fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
+            if self.fault == InjectedFlashFault::Activate { return Err(self.fault); }
+            self.inner.activate(slot).map_err(|_| InjectedFlashFault::Activate)
+        }
+    }
+
+    struct FaultValidator;
+    impl InstalledImageValidator<FaultInjectingFlash> for FaultValidator {
+        fn validate(&mut self, _: &mut FaultInjectingFlash, _: OtaSlot, _: &UpdateManifest) -> Result<(), ()> {
+            Ok(())
+        }
+    }
+
+    fn run_with_flash_fault(fault: InjectedFlashFault) ->
+        Result<(), TransactionError<(), InjectedFlashFault>>
+    {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut source = Source { bytes, offset: 0 };
+        let mut flash = FaultInjectingFlash {
+            inner: Flash::new(4096),
+            fault,
+        };
+        let mut validator = FaultValidator;
+        block_on(install(
+            &mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096,
+        ))
+    }
+
+    #[test]
+    fn ota_fault_injection_erase_failure_never_stages_or_activates() {
+        assert_eq!(
+            run_with_flash_fault(InjectedFlashFault::Erase),
+            Err(TransactionError::Flash(InjectedFlashFault::Erase)),
+        );
+    }
+
+    #[test]
+    fn ota_fault_injection_write_failure_never_activates_candidate() {
+        assert_eq!(
+            run_with_flash_fault(InjectedFlashFault::Write),
+            Err(TransactionError::Flash(InjectedFlashFault::Write)),
+        );
+    }
+
+    #[test]
+    fn ota_fault_injection_readback_failure_never_activates_candidate() {
+        assert_eq!(
+            run_with_flash_fault(InjectedFlashFault::Read),
+            Err(TransactionError::Flash(InjectedFlashFault::Read)),
+        );
+    }
+
+    #[test]
+    fn ota_fault_injection_pending_journal_failure_never_changes_boot_selection() {
+        assert_eq!(
+            run_with_flash_fault(InjectedFlashFault::StagePending),
+            Err(TransactionError::Flash(InjectedFlashFault::StagePending)),
+        );
+    }
+
+    #[test]
+    fn ota_fault_injection_boot_selection_failure_is_reported_after_durable_pending_stage() {
+        assert_eq!(
+            run_with_flash_fault(InjectedFlashFault::Activate),
+            Err(TransactionError::Flash(InjectedFlashFault::Activate)),
+        );
+    }
+
 }

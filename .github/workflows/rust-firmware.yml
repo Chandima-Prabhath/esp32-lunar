@@ -230,6 +230,8 @@ jobs:
         working-directory: firmware/rust
         run: |
           cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu
+          # Run the destructive-operation failure matrix as an explicit qualification gate.
+          cargo test --locked -p lunar-core --target x86_64-unknown-linux-gnu ota_fault_injection -- --test-threads=1
           cargo test --locked -p lunar-board-config --target x86_64-unknown-linux-gnu
           cargo test --locked -p lunar-storage --target x86_64-unknown-linux-gnu
           cargo test --locked -p lunar-release --target x86_64-unknown-linux-gnu
