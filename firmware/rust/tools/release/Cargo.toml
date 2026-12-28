@@ -14,8 +14,8 @@ ed25519-dalek = { version = "=2.1.1", default-features = false }
 [dev-dependencies]
 embedded-io = { version = "=0.7.1", features = ["std"] }
 embedded-io-async = "=0.7.0"
-nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }
+nanofish = { workspace = true }
 # Nanofish disables embedded-tls defaults; enable RSA server-signature support.
 # RSA verification requires alloc, supplied on-device by esp-alloc.
-embedded-tls = { version = "=0.19.0", default-features = false, features = ["alloc", "rsa"] }
+embedded-tls = { workspace = true }
 rand_core = "=0.6.4"

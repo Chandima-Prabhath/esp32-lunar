@@ -215,7 +215,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo tree --locked --target xtensa-esp32-none-elf -i embedded-tls
+          cargo tree --locked --target xtensa-esp32-none-elf -e features -i embedded-tls | tee "$RUNNER_TEMP/embedded-tls-features.txt"
+          grep -Fq 'embedded-tls feature "alloc"' "$RUNNER_TEMP/embedded-tls-features.txt"
+          grep -Fq 'embedded-tls feature "rsa"' "$RUNNER_TEMP/embedded-tls-features.txt"
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
           grep -Fq "type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 4096, 2048>;" src/platform/ota_transport.rs
           grep -Fq 'HttpTlsClient::unverified(EspTlsRng::new())' src/platform/ota_transport.rs
