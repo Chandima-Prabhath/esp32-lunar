@@ -279,7 +279,10 @@ pub async fn fetch_manifest(
             &mut response_buffer,
         )
         .await
-        .map_err(|_| OtaTransportError::HttpTransport)?;
+        .map_err(|error| {
+            crate::log_warn_auto!("ota", "GitHub manifest HTTP/TLS request failed: {:?}", error);
+            OtaTransportError::HttpTransport
+        })?;
 
     validate_response(&response, SIGNED_MANIFEST_SIZE as u32)?;
     let body = response.body.as_bytes();
