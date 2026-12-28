@@ -31,12 +31,13 @@ const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
 
-// TLS 1.3 permits encrypted records up to 16,640 bytes. The crate's
-// SmallHttpTlsClient uses a 1 KiB record buffer, which cannot safely accept
-// every valid server record (including certificate/handshake flights).
-// GitHub's signed redirect URL also needs more than the small 512-byte
-// request buffer, so size the request buffer independently.
-type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 16_640, 2048>;
+// Keep the TLS record workspace at Nanofish's supported 4 KiB default.
+// A 16 KiB record workspace makes the async TLS connection future excessively
+// large for this ESP32 task's constrained runtime memory. TLS peers may split
+// handshake data across records; do not reserve the protocol maximum here.
+// GitHub's signed redirect URL needs more than the 512-byte small request
+// buffer, so size the request buffer independently.
+type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 4096, 2048>;
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so

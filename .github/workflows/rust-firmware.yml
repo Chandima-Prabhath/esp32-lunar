@@ -217,7 +217,7 @@ jobs:
           set -euo pipefail
           cargo tree --locked --target xtensa-esp32-none-elf -i embedded-tls
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
-          grep -Fq "type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 16_640, 2048>;" src/platform/ota_transport.rs
+          grep -Fq "type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 4096, 2048>;" src/platform/ota_transport.rs
           grep -Fq 'HttpTlsClient::unverified(EspTlsRng::new())' src/platform/ota_transport.rs
           grep -Fq 'signed.verify_release_key()' src/platform/ota_transport.rs
           grep -Fq 'request_streaming(' src/platform/ota_transport.rs
