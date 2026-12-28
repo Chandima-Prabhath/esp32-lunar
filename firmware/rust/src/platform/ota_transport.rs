@@ -18,7 +18,7 @@ use lunar_core::update::{
 };
 use nanofish::{
     client::{BodySink, StreamedResponse},
-    parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, SmallHttpTlsClient, StatusCode,
+    parse_endpoint, HttpClientRequest, HttpMethod, HttpEndpoint, HttpTlsClient, StatusCode,
 };
 use esp_hal::rng::Rng;
 
@@ -30,6 +30,13 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
+
+// TLS 1.3 permits encrypted records up to 16,640 bytes. The crate's
+// SmallHttpTlsClient uses a 1 KiB record buffer, which cannot safely accept
+// every valid server record (including certificate/handshake flights).
+// GitHub's signed redirect URL also needs more than the small 512-byte
+// request buffer, so size the request buffer independently.
+type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 16_640, 2048>;
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so
@@ -158,7 +165,7 @@ async fn resolve_release_asset<'a>(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, GITHUB_HOST, 443, &mut rx, &mut tx).await?;
-    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let path = path_for(channel, manifest);
     let (response, _) = client
@@ -169,7 +176,10 @@ async fn resolve_release_asset<'a>(
             &mut response_buffer,
         )
         .await
-        .map_err(|_| OtaTransportError::HttpTransport)?;
+        .map_err(|error| {
+            crate::log_warn_auto!("ota", "GitHub release HTTP/TLS request failed: {:?}", error);
+            OtaTransportError::HttpTransport
+        })?;
 
     if !matches!(response.status_code.as_u16(), 301 | 302 | 307 | 308) {
         return Err(OtaTransportError::InvalidRedirect);
@@ -259,7 +269,7 @@ pub async fn fetch_manifest(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let (response, _) = client
         .request(
@@ -361,7 +371,7 @@ where
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut client = SmallHttpTlsClient::unverified(EspTlsRng::new());
+    let mut client: EspHttpTlsClient<'_> = HttpTlsClient::unverified(EspTlsRng::new());
     let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
@@ -377,7 +387,10 @@ where
         .await
     {
         Ok(response) => response,
-        Err(_) => return Err(sink.failure.unwrap_or(OtaTransportError::HttpTransport)),
+        Err(error) => {
+            crate::log_warn_auto!("ota", "GitHub firmware HTTP/TLS stream failed: {:?}", error);
+            return Err(sink.failure.unwrap_or(OtaTransportError::HttpTransport));
+        },
     };
 
     if streamed.status_code != StatusCode::Ok || streamed.body_len != expected as usize {
