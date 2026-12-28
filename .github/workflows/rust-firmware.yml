@@ -454,7 +454,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ci-emulator \
+            --no-default-features --features chip-esp32,ci-emulator
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
@@ -471,7 +471,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-platform-factory-test \
+            --no-default-features --features chip-esp32,ota-platform-factory-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
@@ -488,7 +488,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-platform-corrupt-test \
+            --no-default-features --features chip-esp32,ota-platform-corrupt-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
@@ -571,7 +571,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,storage-map-emulator-test \
+            --no-default-features --features chip-esp32,storage-map-emulator-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
@@ -588,7 +588,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,efuse-emulator-model,ci-emulator \
+            --no-default-features --features chip-esp32,efuse-emulator-model,ci-emulator
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
@@ -726,7 +726,7 @@ jobs:
           set -euo pipefail
           LUNAR_FIRMWARE_VERSION=7 LUNAR_SECURITY_VERSION=2 \
             cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-state-seed-test \
+            --no-default-features --features chip-esp32,ota-state-seed-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
