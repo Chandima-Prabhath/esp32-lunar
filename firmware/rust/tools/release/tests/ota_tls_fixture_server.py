@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+import pathlib
+import socketserver
+import ssl
+import sys
+import threading
+
+cert_path, key_path, ready_path = sys.argv[1:4]
+PAYLOAD_BYTES = 256 * 1024
+
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.minimum_version = ssl.TLSVersion.TLSv1_3
+context.maximum_version = ssl.TLSVersion.TLSv1_3
+context.load_cert_chain(certfile=cert_path, keyfile=key_path)
+
+class ThreadedServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        tls = None
+        try:
+            tls = context.wrap_socket(self.request, server_side=True)
+            tls.settimeout(20)
+            request = bytearray()
+            while b"\r\n\r\n" not in request:
+                part = tls.recv(4096)
+                if not part:
+                    return
+                request.extend(part)
+                if len(request) > 8192:
+                    return
+
+            if self.server.server_port == self.server.github_port:
+                location = (
+                    f"https://release-assets.githubusercontent.com:{self.server.asset_port}"
+                    "/firmware.bin?token=fixture"
+                )
+                response = (
+                    "HTTP/1.1 302 Found\r\n"
+                    f"Location: {location}\r\n"
+                    "Content-Length: 0\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode("ascii")
+                tls.sendall(response)
+            else:
+                payload = bytes((index * 31 + 7) % 251 for index in range(PAYLOAD_BYTES))
+                headers = (
+                    "HTTP/1.1 200 OK\r\n"
+                    f"Content-Length: {len(payload)}\r\n"
+                    "Content-Type: application/octet-stream\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode("ascii")
+                tls.sendall(headers)
+                for offset in range(0, len(payload), 997):
+                    tls.sendall(payload[offset:offset + 997])
+
+            try:
+                while tls.recv(4096):
+                    pass
+            except (OSError, ssl.SSLError, TimeoutError):
+                pass
+        except (OSError, ssl.SSLError, TimeoutError):
+            pass
+        finally:
+            if tls is not None:
+                try:
+                    tls.close()
+                except OSError:
+                    pass
+
+github_server = ThreadedServer(("127.0.0.1", 0), Handler)
+asset_server = ThreadedServer(("127.0.0.1", 0), Handler)
+github_server.github_port = github_server.server_address[1]
+github_server.asset_port = asset_server.server_address[1]
+asset_server.github_port = github_server.server_address[1]
+asset_server.asset_port = asset_server.server_address[1]
+
+threading.Thread(target=github_server.serve_forever, daemon=True).start()
+threading.Thread(target=asset_server.serve_forever, daemon=True).start()
+pathlib.Path(ready_path).write_text(
+    f"{github_server.github_port} {asset_server.asset_port}\n",
+    encoding="ascii",
+)
+threading.Event().wait()

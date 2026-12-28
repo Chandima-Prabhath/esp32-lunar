@@ -101,55 +101,6 @@ async fn ota_button_task(
     }
 }
 
-#[cfg(all(feature = "chip-esp32", feature = "ota-network-emulator-test"))]
-#[embassy_executor::task]
-async fn ota_network_emulator_test_task(
-    stack: embassy_net::Stack<'static>,
-    flash: &'static storage::SharedFlash,
-) {
-    use embassy_time::{Duration, Timer};
-    use lunar_core::update::UpdateChannel;
-
-    // Run the same OTA entry point used by the physical BOOT-button task,
-    // but only after the emulated Wi-Fi station has obtained IPv4 via DHCP.
-    let mut connected = false;
-    for _ in 0..30 {
-        if stack.is_link_up() && stack.config_v4().is_some() {
-            connected = true;
-            break;
-        }
-        Timer::after(Duration::from_secs(1)).await;
-    }
-    if !connected {
-        esp_println::println!("OTA_EMULATOR_TEST: RESULT=FAIL: Wi-Fi did not obtain an IPv4 lease");
-        loop {
-            Timer::after(Duration::from_secs(60)).await;
-        }
-    }
-
-    esp_println::println!("OTA_EMULATOR_TEST: Wi-Fi ready; running production OTA check/install path.");
-    let table_buffer = storage::ota_partition_table_buffer();
-    match platform::ota::check_and_install(
-        stack,
-        flash,
-        table_buffer,
-        UpdateChannel::Development,
-    ).await {
-        Ok(()) => {
-            esp_println::println!("OTA_EMULATOR_TEST: RESULT=PASS (GitHub HTTPS, signed manifest, streamed image, flash validation and OTA activation)");
-            loop {
-                Timer::after(Duration::from_secs(60)).await;
-            }
-        }
-        Err(error) => {
-            esp_println::println!("OTA_EMULATOR_TEST: RESULT=FAIL: {error:?}");
-            loop {
-                Timer::after(Duration::from_secs(60)).await;
-            }
-        },
-    }
-}
-
 #[inline(always)]
 fn idle_until_interrupt() {
     unsafe {
@@ -436,9 +387,6 @@ async fn main(spawner: Spawner) -> ! {
         Ok(None) => { crate::log_info_auto!("main", "No valid saved configuration; starting first-time setup."); storage::Settings::defaults() }
         Err(_) => panic!("Could not read reserved configuration sector"),
     };
-    #[cfg(feature = "ota-network-emulator-test")]
-    settings.set_wifi(b"myssid", b"mypassword")
-        .unwrap_or_else(|_| panic!("OTA emulator test credentials are invalid"));
     platform::health::mark(lunar_core::health::StartupMilestone::ConfigurationLoaded);
 
     #[cfg(feature = "storage-map-emulator-test")]
@@ -510,9 +458,7 @@ async fn main(spawner: Spawner) -> ! {
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
-    #[cfg(all(feature = "chip-esp32", feature = "ota-network-emulator-test"))]
-    spawner.spawn(ota_network_emulator_test_task(stack, flash).unwrap());
-    #[cfg(all(feature = "chip-esp32", not(feature = "ota-network-emulator-test")))]
+    #[cfg(feature = "chip-esp32")]
     {
         let button = esp_hal::gpio::Input::new(
             peripherals.GPIO0,

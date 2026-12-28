@@ -2,39 +2,43 @@
 
 ## Automated gates
 
-The firmware workflow validates OTA in layers:
+The firmware workflow validates OTA in complementary layers:
 
 1. **Portable transaction tests** exercise signed-manifest policy, image digest
-   verification, malformed input, and flash fault injection without hardware.
-2. **ESP32 emulator tests** boot the real ESP32 image and exercise the flash
-   adapter, OTA-data recovery, persistent settings, and rollback state.
-3. **End-to-end network OTA emulator test** starts the real ESP32 Wi-Fi station
-   against esp-emu's built-in access point and user-mode NAT. It runs the same
-   `check_and_install` function used by the physical BOOT-button task and
-   downloads the currently published `dev-latest` signed image from GitHub.
-   The pass marker is emitted only after DNS, TCP, TLS, GitHub redirect handling,
-   signed-manifest verification, streamed image transfer, flash writes, image
-   validation, and OTA activation have all succeeded.
+   verification, malformed input, flash fault injection, and recovery without
+   hardware.
+2. **Nanofish HTTPS host integration test** uses the exact production
+   `HttpTlsClient` type and its 2048-byte request / 4096-byte TLS-read /
+   2048-byte TLS-write buffers. It performs a TLS 1.3 handshake, receives a
+   GitHub-style HTTPS 302 redirect, parses the signed-asset endpoint, then
+   streams a large firmware body in deliberately fragmented writes through
+   Nanofish's `BodySink` API. The test also enforces a bounded request-future
+   size. This isolates the TLS/HTTP transport from radio-driver limitations.
+3. **ESP32 emulator tests** boot the real ESP32 image and exercise CPU startup,
+   flash adapters, OTA-data recovery, persistent settings, and rollback state.
 
-The network test is intentionally an integration test against the public
-development release endpoint. A missing, invalid, incompatible, or unreachable
-development release fails CI; it is not silently replaced with a mocked success.
+## Wi-Fi emulator limitation
 
-## What emulation does not prove
+esp-emu 1.6.0 starts its virtual Wi-Fi access point and user-mode NAT, but the
+current Rust `esp-radio` adapter stalls synchronously inside
+`WifiController::new()` on the classic ESP32 emulator. The firmware never
+reaches station association or DHCP. The workflow therefore does **not** claim
+that the emulator qualifies this Rust Wi-Fi driver, and it does not treat a
+virtual AP existing as proof that the station path works.
 
-esp-emu models the ESP32 CPU and supported peripherals, including the Wi-Fi
-station path and network transport. It does not reproduce the exact physical
-board's RF environment, antenna, power integrity, thermal behaviour, silicon
-errata under every interrupt load, or every real radio/MAC timing condition.
-The emulator gate is therefore substantially stronger than a boot-only test,
-but it is not a substitute for a final hardware qualification run.
+This limitation is recorded as an explicit hardware-in-the-loop requirement,
+not bypassed with a fake "Wi-Fi connected" result. The host integration test
+qualifies Nanofish TLS and HTTP streaming independently; it does not qualify
+the physical radio, MAC interrupts, RF timing, or DHCP association.
 
-Before any client/production release, qualify the exact image on each supported
-physical board profile: association and DHCP, the BOOT-triggered OTA path,
-GitHub TLS and redirect handling, full streamed download, signature/hash/image
-validation, slot activation, candidate confirmation, and rollback after a
-deliberately unconfirmed candidate. Record heap headroom and stack integrity
-before and during OTA.
+## Hardware qualification gate
+
+Before any client/production release, qualify the exact image on each
+supported physical board profile: radio initialization, association and DHCP,
+the BOOT-triggered OTA path, GitHub TLS and redirect handling, full streamed
+download, signature/hash/image validation, slot activation, candidate
+confirmation, and rollback after a deliberately unconfirmed candidate.
+Record heap headroom and stack integrity before and during OTA.
 
 ## Security status
 
@@ -42,4 +46,5 @@ The current prototype's Nanofish TLS client is constructed with
 `HttpTlsClient::unverified`. The signed Ed25519 manifest and image digest
 authenticate firmware content, but they do not authenticate the HTTPS server.
 Verified TLS with a managed trust anchor and a defensible time strategy remains
-a production blocker. The emulator test does not change that security status.
+a production blocker. The host integration test intentionally mirrors the
+current unverified-client policy and does not change that security status.

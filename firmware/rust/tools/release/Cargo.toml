@@ -9,3 +9,10 @@ lunar-board-config = { path = "../../crates/lunar-board-config" }
 toml = "=0.8.23"
 lunar-core = { path = "../../crates/lunar-core" }
 ed25519-dalek = { version = "=2.1.1", default-features = false }
+
+
+[dev-dependencies]
+embedded-io = { version = "=0.7.1", features = ["std"] }
+embedded-io-async = "=0.7.0"
+nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }
+rand_core = "=0.6.4"

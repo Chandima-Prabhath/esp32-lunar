@@ -1698,8 +1698,12 @@ name = "lunar-release"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
+ "embedded-io 0.7.1",
+ "embedded-io-async 0.7.0",
  "lunar-board-config",
  "lunar-core",
+ "nanofish",
+ "rand_core 0.6.4",
  "toml",
 ]
 

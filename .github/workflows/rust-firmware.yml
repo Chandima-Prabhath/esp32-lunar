@@ -227,6 +227,13 @@ jobs:
             exit 1
           fi
 
+      - name: Exercise Nanofish HTTPS redirect and streamed OTA transport
+        working-directory: firmware/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p lunar-release --test ota_tls_host -- --nocapture
+
       - name: Test portable firmware domain logic and Rust release tool
         working-directory: firmware/rust
         run: |
@@ -424,36 +431,6 @@ jobs:
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/lunar-esp32-merged.bin \
             --timeout 30s --exit-on "No valid saved configuration" 2>&1 | tee "$log"
           grep -F "No valid saved configuration" "$log"
-
-      - name: Exercise end-to-end Wi-Fi HTTPS OTA in ESP32 emulator
-        working-directory: firmware/rust
-        shell: bash
-        run: |
-          set -euo pipefail
-          # This is the same OTA entry point used by the physical BOOT task.
-          # esp-emu supplies a real emulated 802.11 station + DHCP and user-mode
-          # NAT, so DNS, TCP, TLS, GitHub redirects, signed metadata, streaming
-          # download, flash writes, image validation and OTA activation all run.
-          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-network-emulator-test \
-            --target-dir target/ota-network-emulator
-          espflash save-image --chip esp32 --merge \
-            --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
-            --partition-table boards/partitions/esp32-4mb.csv \
-            target/ota-network-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
-            target/ota-network-emulator-merged.bin
-          log="target/ota-network-emulator.log"
-          timeout 360s "$RUNNER_TEMP/bin/esp-emu" --chip esp32 \
-            --firmware target/ota-network-emulator-merged.bin \
-            --wifi-ssid myssid --wifi-password mypassword \
-            --net "user,restrict=yes" --timeout 300s \
-            --exit-on "OTA_EMULATOR_TEST: RESULT=" 2>&1 | tee "$log"
-          grep -F "OTA_EMULATOR_TEST: Wi-Fi ready" "$log"
-          grep -F "OTA_EMULATOR_TEST: RESULT=PASS" "$log"
-          if grep -E "InstrProhibited|Stack overflow|stack canary|Stack smashing" "$log"; then
-            echo "OTA emulator run reported a CPU/stack integrity failure." >&2
-            exit 1
-          fi
 
       - name: Exercise factory-booted ESP32 OTA flash adapter
         working-directory: firmware/rust
