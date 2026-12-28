@@ -53,7 +53,9 @@ esp_bootloader_esp_idf::esp_app_desc!(
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
 static PROVISIONING_CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
+#[cfg(feature = "chip-esp32")]
 static OTA_EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
+#[cfg(feature = "chip-esp32")]
 const OTA_THREAD_STACK_SIZE: usize = 16 * 1024;
 
 #[cfg(feature = "chip-esp32")]
@@ -88,8 +90,6 @@ async fn ota_button_task(
                     continue;
                 }
             }
-            button_armed = false;
-
             let channel = if web_requested {
                 UpdateChannel::Stable
             } else {
@@ -135,6 +135,23 @@ async fn ota_button_task(
         }
         Timer::after(Duration::from_millis(100)).await;
     }
+}
+
+#[cfg(feature = "chip-esp32")]
+fn run_ota_executor(
+    stack: embassy_net::Stack<'static>,
+    flash: &'static storage::SharedFlash,
+    button: esp_hal::gpio::Input<'static>,
+) -> ! {
+    // Initialize and run the !Send executor on the worker thread itself.
+    // The executor is never moved between RTOS threads.
+    let executor = OTA_EXECUTOR.init(esp_rtos::embassy::Executor::new());
+    executor.run(|ota_spawner| {
+        ota_spawner.spawn(
+            ota_button_task(stack, flash, button)
+                .unwrap_or_else(|_| panic!("Could not reserve OTA button task slot")),
+        );
+    });
 }
 
 #[inline(always)]
@@ -449,17 +466,11 @@ async fn main(spawner: Spawner) -> ! {
         // stack instead of consuming the main Embassy executor's 8 KiB stack.
         // The thread uses a separate Embassy executor so network timers and
         // async socket operations remain fully supported.
-        let ota_executor = OTA_EXECUTOR.init(esp_rtos::embassy::Executor::new());
         match esp_rtos::thread::ThreadSpawner::try_new(OTA_THREAD_STACK_SIZE) {
             Ok(thread) => {
-                let handle = thread.with_name("lunar-ota").spawn(move || {
-                    ota_executor.run(|ota_spawner| {
-                        ota_spawner.spawn(
-                            ota_button_task(stack, flash, button)
-                                .unwrap_or_else(|_| panic!("Could not reserve OTA button task slot")),
-                        );
-                    });
-                });
+                let handle = thread
+                    .with_name("lunar-ota")
+                    .spawn(move || run_ota_executor(stack, flash, button));
                 drop(handle); // Detached worker; it intentionally runs for the device lifetime.
                 report_heap("after OTA worker stack allocation");
                 crate::log_info_auto!(
