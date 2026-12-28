@@ -146,16 +146,19 @@ fn start_fixture() -> (FixtureServer, u16, u16) {
 
     let server = FixtureServer { child, directory };
     for _ in 0..200 {
-        if ready.exists() {
-            let ports = std::fs::read_to_string(&ready).expect("read fixture ports");
+        if let Ok(ports) = std::fs::read_to_string(&ready) {
             let mut values = ports.split_whitespace();
-            let github_port = values.next().expect("GitHub fixture port").parse().expect("valid port");
-            let asset_port = values.next().expect("asset fixture port").parse().expect("valid port");
-            return (server, github_port, asset_port);
+            if let (Some(github), Some(asset)) = (values.next(), values.next()) {
+                if let (Ok(github_port), Ok(asset_port)) = (github.parse(), asset.parse()) {
+                    return (server, github_port, asset_port);
+                }
+            }
         }
         thread::sleep(Duration::from_millis(25));
     }
-    panic!("TLS fixture did not start");
+    let log_path = server.directory.join("server.log");
+    let server_log = std::fs::read_to_string(log_path).unwrap_or_default();
+    panic!("TLS fixture did not start with valid ports. Server log:\\n{server_log}");
 }
 
 fn connect(port: u16) -> BlockingTcpStream {
