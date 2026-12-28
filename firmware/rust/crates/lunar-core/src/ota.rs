@@ -722,6 +722,10 @@ mod tests {
         }
     }
 
+    // A NOR-like test fixture: erased bytes are 0xff, programming may only
+    // clear bits (1 -> 0), and erase operates on 4 KiB sectors.
+    const TEST_FLASH_SECTOR_SIZE: usize = 4096;
+
     struct Flash {
         slots: [Vec<u8>; 2],
         active: OtaSlot,
@@ -746,20 +750,33 @@ mod tests {
     impl OtaFlash for Flash {
         type Error = ();
         fn erase(&mut self, slot: OtaSlot, length: u32) -> Result<(), Self::Error> {
+            let bytes = length as usize;
+            let capacity = self.slots[Self::index(slot)].len();
+            let rounded = bytes.checked_add(TEST_FLASH_SECTOR_SIZE - 1)
+                .ok_or(())? / TEST_FLASH_SECTOR_SIZE * TEST_FLASH_SECTOR_SIZE;
+            if rounded > capacity { return Err(()); }
             self.erased = true;
-            self.slots[Self::index(slot)][..length as usize].fill(0xff);
+            self.slots[Self::index(slot)][..rounded].fill(0xff);
             Ok(())
         }
         fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
-            self.writes_aligned &= offset % FLASH_WRITE_ALIGNMENT as u32 == 0
+            let aligned = offset % FLASH_WRITE_ALIGNMENT as u32 == 0
                 && bytes.len() % FLASH_WRITE_ALIGNMENT == 0;
+            self.writes_aligned &= aligned;
+            if !aligned { return Err(()); }
             let start = offset as usize;
-            self.slots[Self::index(slot)][start..start + bytes.len()].copy_from_slice(bytes);
+            let end = start.checked_add(bytes.len()).ok_or(())?;
+            let destination = self.slots[Self::index(slot)].get_mut(start..end).ok_or(())?;
+            if destination.iter().zip(bytes).any(|(old, new)| old & new != *new) {
+                return Err(()); // NOR cannot change a programmed zero back to one.
+            }
+            for (old, new) in destination.iter_mut().zip(bytes) { *old &= *new; }
             Ok(())
         }
         fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
             let start = offset as usize;
-            output.copy_from_slice(&self.slots[Self::index(slot)][start..start + output.len()]);
+            let end = start.checked_add(output.len()).ok_or(())?;
+            output.copy_from_slice(self.slots[Self::index(slot)].get(start..end).ok_or(())?);
             Ok(())
         }
         fn before_activate(&mut self, _: &UpdateManifest, _: OtaSlot) -> Result<(), Self::Error> {
@@ -1169,6 +1186,43 @@ mod tests {
         }
     }
 
+    // Simulate power disappearing during a program operation: only a
+    // prefix of the requested bytes reaches NOR before the adapter reports
+    // failure. The prefix is deliberately write-aligned.
+    struct TornWriteFlash {
+        inner: Flash,
+        programmed_prefix: usize,
+    }
+    impl OtaFlash for TornWriteFlash {
+        type Error = usize;
+        fn erase(&mut self, slot: OtaSlot, length: u32) -> Result<(), Self::Error> {
+            self.inner.erase(slot, length).map_err(|_| 0)
+        }
+        fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+            let prefix = core::cmp::min(self.programmed_prefix, bytes.len());
+            if prefix > 0 {
+                self.inner.write(slot, offset, &bytes[..prefix]).map_err(|_| 0)?;
+            }
+            Err(prefix)
+        }
+        fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+            self.inner.read(slot, offset, output).map_err(|_| 0)
+        }
+        fn before_activate(&mut self, manifest: &UpdateManifest, slot: OtaSlot) -> Result<(), Self::Error> {
+            self.inner.before_activate(manifest, slot).map_err(|_| 0)
+        }
+        fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
+            self.inner.activate(slot).map_err(|_| 0)
+        }
+    }
+    struct TornWriteValidator;
+    impl InstalledImageValidator<TornWriteFlash> for TornWriteValidator {
+        fn validate(&mut self, _: &mut TornWriteFlash, _: OtaSlot, _: &UpdateManifest) -> Result<(), ()> {
+            Ok(())
+        }
+    }
+
+
     fn run_with_power_cut(cut_after: usize) ->
         (Result<(), TransactionError<(), usize>>, Flash, usize)
     {
@@ -1250,6 +1304,40 @@ mod tests {
             &mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
             identity(), &metadata, OtaSlot::B, 4096,
         ))
+    }
+
+    #[test]
+    fn nor_flash_rejects_zero_to_one_programming_and_unaligned_writes() {
+        let mut flash = Flash::new(TEST_FLASH_SECTOR_SIZE);
+        assert!(flash.write(OtaSlot::B, 0, &[0x00; 16]).is_ok());
+        assert!(flash.write(OtaSlot::B, 0, &[0xff; 16]).is_err());
+        assert!(flash.write(OtaSlot::B, 1, &[0x00; 16]).is_err());
+        assert_eq!(&flash.slots[1][..16], &[0x00; 16]);
+        assert!(flash.erase(OtaSlot::B, 1).is_ok());
+        assert_eq!(&flash.slots[1][..16], &[0xff; 16]);
+    }
+
+    #[test]
+    fn interrupted_nor_program_leaves_partial_target_but_never_activates_it() {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut source = Source { bytes: bytes.clone(), offset: 0 };
+        let mut flash = TornWriteFlash {
+            inner: Flash::new(4096),
+            programmed_prefix: 512,
+        };
+        let mut validator = TornWriteValidator;
+        let result = block_on(install(
+            &mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096,
+        ));
+        assert_eq!(result, Err(TransactionError::Flash(512)));
+        assert_eq!(flash.inner.active, OtaSlot::A);
+        assert!(!flash.inner.pending_staged);
+        assert!(!flash.inner.activated);
+        assert_eq!(&flash.inner.slots[1][..512], &bytes[..512]);
+        assert!(flash.inner.slots[1][512..].iter().all(|byte| *byte == 0xff));
+        assert!(flash.inner.slots[0].iter().all(|byte| *byte == 0xff));
     }
 
     #[test]
