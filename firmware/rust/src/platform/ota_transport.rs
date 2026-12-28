@@ -34,7 +34,7 @@ const TCP_BUFFER_SIZE: usize = 2048;
 // Manifest and streamed-image responses contain only small HTTP headers.
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 // GitHub's signed asset redirect is carried in both the response header and
-// the subsequent request target. Keep one bounded 4 KiB workspace for it.
+// the subsequent request target. Keep one bounded 8 KiB workspace for it.
 const REDIRECT_BUFFER_SIZE: usize = 8192;
 // embedded-tls must be able to hold a complete maximum-size TLS record.
 // TLS 1.3 permits 16 KiB plaintext plus record overhead (16,640 bytes total).
@@ -254,6 +254,7 @@ async fn https_request<'a, 'b>(
     let client = nanofish::HttpClient::<HTTP_REQUEST_BUFFER_SIZE>::with_options(
         nanofish::HttpClientOptions::default(),
     );
+    let response_buffer_len = response_buffer.len();
     let result = client.request(&mut diagnostic, request, response_buffer).await;
 
     let tls = diagnostic.into_inner();
@@ -266,7 +267,7 @@ async fn https_request<'a, 'b>(
             "ota",
             "GitHub HTTP request failed during {} ({}-byte response buffer): {:?}",
             request_stage,
-            response_buffer.len(),
+            response_buffer_len,
             error
         );
         OtaTransportError::HttpTransport
