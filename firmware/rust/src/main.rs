@@ -61,7 +61,7 @@ const OTA_THREAD_STACK_SIZE: usize = 16 * 1024;
 async fn ota_button_task(
     stack: embassy_net::Stack<'static>,
     flash: &'static storage::SharedFlash,
-    mut button: esp_hal::gpio::Input<'static>,
+    button: esp_hal::gpio::Input<'static>,
 ) {
     use embassy_time::{Duration, Timer};
     use lunar_core::update::UpdateChannel;
@@ -80,7 +80,6 @@ async fn ota_button_task(
         }
         let physical_requested = button_armed && button.is_low();
         if web_requested || physical_requested {
-            button_armed = false;
             if !web_requested {
                 Timer::after(Duration::from_secs(3)).await;
                 if !button.is_low() {
@@ -89,6 +88,7 @@ async fn ota_button_task(
                     continue;
                 }
             }
+            button_armed = false;
 
             let channel = if web_requested {
                 UpdateChannel::Stable
@@ -454,9 +454,10 @@ async fn main(spawner: Spawner) -> ! {
             Ok(thread) => {
                 let handle = thread.with_name("lunar-ota").spawn(move || {
                     ota_executor.run(|ota_spawner| {
-                        ota_spawner
-                            .spawn(ota_button_task(stack, flash, button))
-                            .unwrap_or_else(|_| panic!("Could not spawn OTA button task"));
+                        ota_spawner.spawn(
+                            ota_button_task(stack, flash, button)
+                                .unwrap_or_else(|_| panic!("Could not reserve OTA button task slot")),
+                        );
                     });
                 });
                 drop(handle); // Detached worker; it intentionally runs for the device lifetime.
