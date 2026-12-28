@@ -1114,6 +1114,91 @@ mod tests {
         fault: InjectedFlashFault,
     }
 
+    // A reset is injected immediately after a persistent flash operation.
+    // The wrapped Flash is the retained non-volatile state; dropping the
+    // adapter and constructing a new one models a cold reboot.
+    struct PowerCutFlash {
+        inner: Flash,
+        cut_after: usize,
+        operations: usize,
+    }
+
+    impl PowerCutFlash {
+        fn boundary(&mut self) -> Result<(), usize> {
+            self.operations += 1;
+            if self.operations == self.cut_after {
+                return Err(self.cut_after);
+            }
+            Ok(())
+        }
+    }
+
+    impl OtaFlash for PowerCutFlash {
+        type Error = usize;
+
+        fn erase(&mut self, slot: OtaSlot, length: u32) -> Result<(), Self::Error> {
+            self.inner.erase(slot, length).map_err(|_| self.operations)?;
+            self.boundary()
+        }
+
+        fn write(&mut self, slot: OtaSlot, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
+            self.inner.write(slot, offset, bytes).map_err(|_| self.operations)?;
+            self.boundary()
+        }
+
+        fn read(&mut self, slot: OtaSlot, offset: u32, output: &mut [u8]) -> Result<(), Self::Error> {
+            self.inner.read(slot, offset, output).map_err(|_| self.operations)?;
+            self.boundary()
+        }
+
+        fn before_activate(&mut self, manifest: &UpdateManifest, slot: OtaSlot) -> Result<(), Self::Error> {
+            self.inner.before_activate(manifest, slot).map_err(|_| self.operations)?;
+            self.boundary()
+        }
+
+        fn activate(&mut self, slot: OtaSlot) -> Result<(), Self::Error> {
+            self.inner.activate(slot).map_err(|_| self.operations)?;
+            self.boundary()
+        }
+    }
+
+    struct PowerCutValidator;
+    impl InstalledImageValidator<PowerCutFlash> for PowerCutValidator {
+        fn validate(&mut self, _: &mut PowerCutFlash, _: OtaSlot, _: &UpdateManifest) -> Result<(), ()> {
+            Ok(())
+        }
+    }
+
+    fn run_with_power_cut(cut_after: usize) ->
+        (Result<(), TransactionError<(), usize>>, Flash, usize)
+    {
+        let bytes = test_image();
+        let metadata = signed(&bytes);
+        let mut source = Source { bytes, offset: 0 };
+        let mut flash = PowerCutFlash {
+            inner: Flash::new(4096),
+            cut_after,
+            operations: 0,
+        };
+        let mut validator = PowerCutValidator;
+        let result = block_on(install(
+            &mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
+            identity(), &metadata, OtaSlot::B, 4096,
+        ));
+        (result, flash.inner, flash.operations)
+    }
+
+    // Model the bootloader's unconfirmed-candidate rollback after a reset.
+    // A pending record without an activated OTA slot is orphaned and cleared;
+    // an activated but unhealthy candidate rolls back to the old slot.
+    fn recover_unconfirmed_candidate(flash: &mut Flash) {
+        if flash.pending_staged && flash.active != OtaSlot::A {
+            flash.active = OtaSlot::A;
+        }
+        flash.pending_staged = false;
+        flash.activated = false;
+    }
+
     impl OtaFlash for FaultInjectingFlash {
         type Error = InjectedFlashFault;
 
@@ -1165,6 +1250,39 @@ mod tests {
             &mut source, &mut flash, &Auth(true), &Hashes, &mut validator,
             identity(), &metadata, OtaSlot::B, 4096,
         ))
+    }
+
+    #[test]
+    fn ota_power_loss_at_every_flash_boundary_recovers_without_losing_factory_slot() {
+        // First run without a cut to learn the exact number of persistent
+        // boundaries in this transaction (erase, writes, readbacks, journal,
+        // and boot selection). The test adapts if chunking changes.
+        let (baseline, _, boundary_count) = run_with_power_cut(usize::MAX);
+        assert_eq!(baseline, Ok(()));
+        assert!(boundary_count >= 5);
+
+        for cut_after in 1..=boundary_count {
+            let (result, mut persisted, observed_boundaries) =
+                run_with_power_cut(cut_after);
+            assert_eq!(observed_boundaries, cut_after);
+            assert_eq!(result, Err(TransactionError::Flash(cut_after)));
+
+            // Until boot selection is the final persistent operation, the
+            // currently selected slot must remain the original factory slot.
+            if cut_after < boundary_count {
+                assert_eq!(persisted.active, OtaSlot::A, "cut after boundary {cut_after}");
+                assert!(!persisted.activated, "cut after boundary {cut_after}");
+            } else {
+                // A cut immediately after selection leaves an unconfirmed
+                // candidate. The next boot must roll it back if unhealthy.
+                assert_eq!(persisted.active, OtaSlot::B);
+                assert!(persisted.pending_staged);
+            }
+
+            recover_unconfirmed_candidate(&mut persisted);
+            assert_eq!(persisted.active, OtaSlot::A, "reboot recovery at boundary {cut_after}");
+            assert!(!persisted.pending_staged, "orphan pending state at boundary {cut_after}");
+        }
     }
 
     #[test]
