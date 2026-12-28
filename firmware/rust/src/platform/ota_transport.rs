@@ -603,6 +603,7 @@ where
     transaction: Option<OtaTransaction<'a, F, H, V>>,
     expected_length: u32,
     failure: Option<OtaTransportError>,
+    received_bytes: u32,
 }
 
 impl<'a, F, H, V> FlashBodySink<'a, F, H, V>
@@ -616,6 +617,7 @@ where
             transaction: Some(transaction),
             expected_length,
             failure: None,
+            received_bytes: 0,
         }
     }
 
@@ -638,9 +640,11 @@ where
         let Some(transaction) = self.transaction.as_mut() else {
             return Err(self.fail(OtaTransportError::TransactionUnavailable));
         };
+        crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::Installing);
         if let Err(error) = transaction.start() {
             return Err(self.fail(map_transaction_error(error)));
         }
+        crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::Downloading);
         Ok(())
     }
 
@@ -651,6 +655,8 @@ where
         if let Err(error) = transaction.push(data) {
             return Err(self.fail(map_transaction_error(error)));
         }
+        self.received_bytes = self.received_bytes.saturating_add(data.len() as u32);
+        crate::platform::device_status::set_download_progress(self.received_bytes, self.expected_length);
         Ok(())
     }
 }
@@ -709,6 +715,7 @@ where
     if streamed.status_code != StatusCode::Ok || streamed.body_len != expected as usize {
         return Err(OtaTransportError::InvalidHttpResponse);
     }
+    crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::Verifying);
     let transaction = sink
         .transaction
         .take()

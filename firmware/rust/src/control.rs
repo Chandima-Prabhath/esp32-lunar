@@ -2,7 +2,7 @@
 //! The output remains simulated until the product LED driver is selected.
 use core::fmt::Write as FmtWrite;
 use core::future::Future;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use embassy_net::{Stack, tcp::TcpSocket};
 use lunar_core::{ConfigStore, DeviceConfig};
@@ -27,6 +27,13 @@ const OTA_CONFIRM_RETRY_MS: u64 = 5_000;
 static STATE: AtomicU32 = AtomicU32::new(POWER | (65 << BRIGHTNESS_SHIFT));
 static RENDERED: AtomicU32 = AtomicU32::new(65);
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
+static OTA_REQUESTED: AtomicBool = AtomicBool::new(false);
+pub fn request_update() -> bool {
+ let stage=crate::platform::device_status::snapshot().ota_stage;
+ if !matches!(stage,crate::platform::device_status::OtaStage::Idle|crate::platform::device_status::OtaStage::Success|crate::platform::device_status::OtaStage::Failed){return false;}
+ OTA_REQUESTED.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_ok()
+}
+pub fn take_update_request()->bool{OTA_REQUESTED.swap(false,Ordering::AcqRel)}
 
 fn maybe_confirm_pending_ota(
     store: &mut FlashConfigStore,
@@ -37,16 +44,21 @@ fn maybe_confirm_pending_ota(
     if *attempted || !health::is_ready() || now < *retry_at_ms {
         return;
     }
+    crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::HealthCheck);
     match store.confirm_pending_ota() {
         Ok(true) => {
             *attempted = true;
+            crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::Success);
             crate::log_info_auto!("control", "OTA: pending image confirmed after digest verification and startup health.");
         }
         Ok(false) => {
+            crate::platform::device_status::set_stage(crate::platform::device_status::OtaStage::Idle);
+            crate::platform::device_status::set_network_connected(true);
             *attempted = true;
             crate::log_info_auto!("control", "OTA: no pending image confirmation required (or bootloader rollback recovered).");
         }
         Err(_) => {
+            crate::platform::device_status::fail(2);
             *retry_at_ms = now.saturating_add(OTA_CONFIRM_RETRY_MS);
             crate::log_warn_auto!("control", "OTA: confirmation failed; retry scheduled while rollback remains armed.");
         }
@@ -317,7 +329,8 @@ async fn write_response(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<
 fn handle_path(path: &[u8]) -> (&'static str, String<192>) {
     let mut status = "200 OK";
     let state = match path {
-        b"/api/state" => {}
+        b"/api/state" => {},
+        b"/api/update" => { if request_update() { status="202 Accepted"; } else { status="409 Conflict"; } }
         b"/api/power/on" | b"/api/power/1" => update(POWER, POWER),
         b"/api/power/off" | b"/api/power/0" => update(POWER, 0),
         b"/api/brightness/0" => update(BRIGHTNESS_MASK, 0),
@@ -350,16 +363,11 @@ fn handle_path(path: &[u8]) -> (&'static str, String<192>) {
         _ => "steady",
     };
     let _ = state;
-    let mut body = String::<192>::new();
-    let _ = write!(
-        body,
-        "{{\"power\":{},\"brightness\":{},\"scene\":\"{}\",\"output\":{},\"requests\":{}}}\n",
-        power,
-        brightness,
-        scene,
-        RENDERED.load(Ordering::Relaxed),
-        REQUESTS.load(Ordering::Relaxed)
-    );
+    let mut body = String::<512>::new();
+    let d=crate::platform::device_status::snapshot();
+    let version=crate::ESP_APP_DESC.version();
+    let _=write!(body,"{{\"power\":{},\"brightness\":{},\"scene\":\"{}\",\"output\":{},\"requests\":{},\"device_state\":\"{}\",\"ota_state\":\"{}\",\"downloaded_bytes\":{},\"total_bytes\":{},\"target_version\":{},\"firmware_version\":\"{}\",\"error_code\":{}}}\n",
+    power,brightness,scene,RENDERED.load(Ordering::Relaxed),REQUESTS.load(Ordering::Relaxed),d.device_state.as_str(),d.ota_stage.as_str(),d.downloaded_bytes,d.total_bytes,d.target_version,version,d.error_code);
     (status, body)
 }
 

@@ -5,4 +5,4 @@ pub mod network;
 pub mod board;
 pub mod ota;
 pub mod ota_transport;
-pub mod status_led;
+pub mod device_status;

@@ -69,43 +69,43 @@ async fn ota_button_task(
     // both services can be active concurrently. It is claimed once and reused.
     let table_buffer = storage::ota_partition_table_buffer();
     loop {
-        if button.is_low() {
-            Timer::after(Duration::from_secs(3)).await;
-            if button.is_low() {
-                crate::log_info_auto!("main", "Development OTA requested. Fetching signed release from GitHub...");
-                platform::status_led::set_mode(platform::status_led::Mode::Updating);
-                let ota_future = platform::ota::check_and_install(
-                    stack,
-                    flash,
-                    table_buffer,
-                    UpdateChannel::Development,
-                );
+        let web_requested = crate::control::take_update_request();
+        if web_requested || button.is_low() {
+            if !web_requested {
+                Timer::after(Duration::from_secs(3)).await;
+                if !button.is_low() {
+                    Timer::after(Duration::from_millis(100)).await;
+                    continue;
+                }
+            }
+            let channel = if web_requested { UpdateChannel::Stable } else { UpdateChannel::Development };
+            crate::log_info_auto!("main", "OTA requested through {} channel; fetching signed release from GitHub...", if web_requested { "stable" } else { "development" });
+            platform::device_status::begin_update();
+            let ota_future = platform::ota::check_and_install(stack, flash, table_buffer, channel);
                 let ota_future_size = core::mem::size_of_val(&ota_future);
                 crate::log_info_auto!("main", "OTA operation future size: {} bytes", ota_future_size);
                 report_heap("before OTA operation");
                 match ota_future.await {
                     Ok(()) => {
-                        platform::status_led::set_mode(platform::status_led::Mode::Restarting);
+                        platform::device_status::set_stage(platform::device_status::OtaStage::Restarting);
                         crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
                         // GPIO0 must be high at reset or the ROM enters download mode.
-                        while button.is_low() {
-                            Timer::after(Duration::from_millis(100)).await;
-                        }
+                        while button.is_low() { Timer::after(Duration::from_millis(100)).await; }
                         crate::log_info_auto!("main", "Rebooting into the candidate slot.");
                         // Let the UART record drain before the software reset.
                         Timer::after(Duration::from_millis(250)).await;
                         esp_hal::system::software_reset();
                     }
                     Err(error) => {
-                        platform::status_led::set_mode(platform::status_led::Mode::Error);
+                        platform::device_status::fail(1);
                         crate::log_error_auto!("main", "OTA check/install failed: {error:?}");
                     },
                 }
                 report_heap("after OTA operation");
                 // Require a release before another attempt so one long press
                 // cannot repeatedly start downloads or rewrite OTA metadata.
-                while button.is_low() {
-                    Timer::after(Duration::from_millis(100)).await;
+                if !web_requested {
+                    while button.is_low() { Timer::after(Duration::from_millis(100)).await; }
                 }
             }
         }
@@ -198,24 +198,6 @@ fn read_serial_line(
 async fn main(spawner: Spawner) -> ! {
     let config = platform::board::hal_config();
     let peripherals = esp_hal::init(config);
-
-    // Provisional onboard-LED mapping for this classic ESP32 trial.
-    // GPIO2 is a strapping pin; the application initializes it only after boot.
-    #[cfg(feature = "chip-esp32")]
-    let mut status_led = platform::board::configure_status_led(peripherals.GPIO2);
-
-    // Direct, scheduler-independent GPIO self-test. This runs immediately
-    // after HAL initialization, before heap, Wi-Fi, or Embassy task startup.
-    // Alternating both levels distinguishes pin control from task scheduling
-    // and works with either active-high or active-low onboard LED wiring.
-    #[cfg(feature = "chip-esp32")]
-    {
-        let delay = esp_hal::delay::Delay::new();
-        for _ in 0..4 {
-            status_led.toggle();
-            delay.delay_millis(250);
-        }
-    }
 
     // Console routing is a board-profile decision, not a chip-family default.
     #[cfg(feature = "chip-esp32")]
@@ -487,8 +469,6 @@ async fn main(spawner: Spawner) -> ! {
         spawner,
         &settings,
     );
-    #[cfg(feature = "chip-esp32")]
-    spawner.spawn(platform::status_led::task(status_led).unwrap());
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());
