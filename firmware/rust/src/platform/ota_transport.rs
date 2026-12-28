@@ -4,6 +4,7 @@
 //! HTTPS server certificate. Firmware authenticity is established separately
 //! by the embedded Ed25519 release key and the signed image digest.
 
+use alloc::vec::Vec;
 use core::{convert::Infallible, str};
 
 use embassy_net::{dns::DnsQueryType, tcp::TcpSocket, IpEndpoint, Stack};
@@ -31,7 +32,7 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 ];
 const TCP_BUFFER_SIZE: usize = 2048;
 // Manifest and streamed-image responses contain only small HTTP headers.
-const RESPONSE_BUFFER_SIZE: usize = 512;
+const RESPONSE_BUFFER_SIZE: usize = 1024;
 // GitHub's signed asset redirect is carried in both the response header and
 // the subsequent request target. Keep one bounded 4 KiB workspace for it.
 const REDIRECT_BUFFER_SIZE: usize = 4096;
@@ -49,6 +50,79 @@ const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;
 // A separate 4 KiB redirect workspace is reused in-place for the long
 // Location header and the following signed-URL request. Small response
 // workspaces remain sufficient for manifest and streamed-image headers.
+
+const OTA_WORKSPACE_SIZE: usize = 2 * TCP_BUFFER_SIZE
+    + REDIRECT_BUFFER_SIZE
+    + RESPONSE_BUFFER_SIZE
+    + TLS_READ_BUFFER_SIZE
+    + TLS_WRITE_BUFFER_SIZE;
+
+/// Large transport buffers are allocated only while an OTA attempt is active.
+/// Keeping them out of the Embassy task future avoids permanently reserving
+/// tens of kilobytes while the lamp is idle.
+pub struct OtaTransportWorkspace {
+    bytes: Vec<u8>,
+}
+
+impl OtaTransportWorkspace {
+    pub fn new() -> Result<Self, OtaTransportError> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(OTA_WORKSPACE_SIZE)
+            .map_err(|_| OtaTransportError::WorkspaceAllocation)?;
+        bytes.resize(OTA_WORKSPACE_SIZE, 0);
+
+        let stats = esp_alloc::HEAP.stats();
+        crate::log_info_auto!(
+            "ota",
+            "Allocated {}-byte transport workspace; heap free={}",
+            OTA_WORKSPACE_SIZE,
+            stats.size.saturating_sub(stats.current_usage)
+        );
+
+        Ok(Self { bytes })
+    }
+
+    fn parts(&mut self) -> OtaWorkspaceParts<'_> {
+        let (tcp_rx, rest) = self.bytes.split_at_mut(TCP_BUFFER_SIZE);
+        let (tcp_tx, rest) = rest.split_at_mut(TCP_BUFFER_SIZE);
+        let (redirect, rest) = rest.split_at_mut(REDIRECT_BUFFER_SIZE);
+        let (response, rest) = rest.split_at_mut(RESPONSE_BUFFER_SIZE);
+        let (tls_read, rest) = rest.split_at_mut(TLS_READ_BUFFER_SIZE);
+        let (tls_write, rest) = rest.split_at_mut(TLS_WRITE_BUFFER_SIZE);
+        debug_assert!(rest.is_empty());
+
+        OtaWorkspaceParts {
+            tcp_rx: tcp_rx.try_into().expect("OTA TCP RX workspace size"),
+            tcp_tx: tcp_tx.try_into().expect("OTA TCP TX workspace size"),
+            redirect: redirect.try_into().expect("OTA redirect workspace size"),
+            response: response.try_into().expect("OTA response workspace size"),
+            tls_read: tls_read.try_into().expect("OTA TLS read workspace size"),
+            tls_write: tls_write.try_into().expect("OTA TLS write workspace size"),
+        }
+    }
+}
+
+impl Drop for OtaTransportWorkspace {
+    fn drop(&mut self) {
+        // Clear TLS records and signed redirect URLs before returning the
+        // on-demand workspace to the shared allocator.
+        for byte in self.bytes.iter_mut() {
+            unsafe {
+                core::ptr::write_volatile(byte, 0);
+            }
+        }
+    }
+}
+
+struct OtaWorkspaceParts<'a> {
+    tcp_rx: &'a mut [u8; TCP_BUFFER_SIZE],
+    tcp_tx: &'a mut [u8; TCP_BUFFER_SIZE],
+    redirect: &'a mut [u8; REDIRECT_BUFFER_SIZE],
+    response: &'a mut [u8; RESPONSE_BUFFER_SIZE],
+    tls_read: &'a mut [u8; TLS_READ_BUFFER_SIZE],
+    tls_write: &'a mut [u8; TLS_WRITE_BUFFER_SIZE],
+}
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so
@@ -158,12 +232,12 @@ async fn https_request<'a, 'b>(
     server_name: &str,
     request: HttpClientRequest<'_>,
     response_buffer: &'b mut [u8],
+    tls_read_buffer: &'a mut [u8; TLS_READ_BUFFER_SIZE],
+    tls_write_buffer: &'a mut [u8; TLS_WRITE_BUFFER_SIZE],
 ) -> Result<(nanofish::HttpResponse<'b>, usize), OtaTransportError> {
     let tls_config = TlsConfig::new().with_server_name(server_name);
-    let mut read_record_buffer = [0u8; TLS_READ_BUFFER_SIZE];
-    let mut write_record_buffer = [0u8; TLS_WRITE_BUFFER_SIZE];
     let mut rng = EspTlsRng::new();
-    let mut tls = TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer);
+    let mut tls = TlsConnection::new(socket, tls_read_buffer, tls_write_buffer);
 
     tls.open(TlsContext::new(
         &tls_config,
@@ -199,16 +273,16 @@ async fn https_request_streaming<'a, K>(
     server_name: &str,
     request: HttpClientRequest<'_>,
     response_buffer: &mut [u8],
+    tls_read_buffer: &'a mut [u8; TLS_READ_BUFFER_SIZE],
+    tls_write_buffer: &'a mut [u8; TLS_WRITE_BUFFER_SIZE],
     sink: &mut K,
 ) -> Result<StreamedResponse, OtaTransportError>
 where
     K: BodySink,
 {
     let tls_config = TlsConfig::new().with_server_name(server_name);
-    let mut read_record_buffer = [0u8; TLS_READ_BUFFER_SIZE];
-    let mut write_record_buffer = [0u8; TLS_WRITE_BUFFER_SIZE];
     let mut rng = EspTlsRng::new();
-    let mut tls = TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer);
+    let mut tls = TlsConnection::new(socket, tls_read_buffer, tls_write_buffer);
 
     tls.open(TlsContext::new(
         &tls_config,
@@ -248,6 +322,7 @@ pub enum OtaTransportError {
     DnsResolution,
     TcpConnect,
     HttpTransport,
+    WorkspaceAllocation,
     TlsHandshake,
     InvalidHttpResponse,
     InvalidRedirect,
@@ -324,15 +399,17 @@ fn allowed_release_asset_host(host: &str) -> bool {
         .any(|allowed| host.eq_ignore_ascii_case(allowed))
 }
 
-async fn resolve_release_asset<'a>(
+async fn resolve_release_asset<'a, 'b>(
     stack: Stack<'static>,
     channel: UpdateChannel,
     manifest: bool,
-    redirect_buffer: &'a mut [u8; REDIRECT_BUFFER_SIZE],
-) -> Result<HttpEndpoint<'a>, OtaTransportError> {
-    let mut rx = [0u8; TCP_BUFFER_SIZE];
-    let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let socket = connect_tcp(stack, GITHUB_HOST, 443, &mut rx, &mut tx).await?;
+    rx: &'a mut [u8; TCP_BUFFER_SIZE],
+    tx: &'a mut [u8; TCP_BUFFER_SIZE],
+    tls_read_buffer: &'a mut [u8; TLS_READ_BUFFER_SIZE],
+    tls_write_buffer: &'a mut [u8; TLS_WRITE_BUFFER_SIZE],
+    redirect_buffer: &'b mut [u8; REDIRECT_BUFFER_SIZE],
+) -> Result<HttpEndpoint<'b>, OtaTransportError> {
+    let socket = connect_tcp(stack, GITHUB_HOST, 443, rx, tx).await?;
     let path = path_for(channel, manifest);
     // The redirect response's Location header can exceed a normal 2 KiB
     // response buffer. Reuse the caller-owned redirect workspace for parsing
@@ -346,6 +423,8 @@ async fn resolve_release_asset<'a>(
         GITHUB_HOST,
         request_for(GITHUB_HOST, path, None),
         redirect_buffer,
+        tls_read_buffer,
+        tls_write_buffer,
     )
     .await?;
 
@@ -439,19 +518,36 @@ fn map_transaction_error(error: TransactionError<Infallible, FlashOtaError>) -> 
 pub async fn fetch_manifest(
     stack: Stack<'static>,
     channel: UpdateChannel,
+    workspace: &mut OtaTransportWorkspace,
 ) -> Result<SignedUpdateManifest, OtaTransportError> {
-    let mut redirect_buffer = [0u8; REDIRECT_BUFFER_SIZE];
-    let endpoint = resolve_release_asset(stack, channel, true, &mut redirect_buffer).await?;
+    let mut buffers = workspace.parts();
+    let endpoint = resolve_release_asset(
+        stack,
+        channel,
+        true,
+        &mut *buffers.tcp_rx,
+        &mut *buffers.tcp_tx,
+        &mut *buffers.tls_read,
+        &mut *buffers.tls_write,
+        &mut *buffers.redirect,
+    )
+    .await?;
 
-    let mut rx = [0u8; TCP_BUFFER_SIZE];
-    let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
+    let socket = connect_tcp(
+        stack,
+        endpoint.host,
+        endpoint.port,
+        &mut *buffers.tcp_rx,
+        &mut *buffers.tcp_tx,
+    )
+    .await?;
     let (response, _) = https_request(
         socket,
         endpoint.host,
         request_for(endpoint.host, endpoint.path, endpoint.query),
-        &mut response_buffer,
+        &mut *buffers.response,
+        &mut *buffers.tls_read,
+        &mut *buffers.tls_write,
     )
     .await?;
 
@@ -533,19 +629,34 @@ pub async fn stream_image<F, H, V>(
     channel: UpdateChannel,
     prepared: &PreparedUpdate,
     transaction: OtaTransaction<'_, F, H, V>,
+    workspace: &mut OtaTransportWorkspace,
 ) -> Result<(), OtaTransportError>
 where
     F: OtaFlash<Error = FlashOtaError>,
     H: Sha256Engine,
     V: InstalledImageValidator<F>,
 {
-    let mut redirect_buffer = [0u8; REDIRECT_BUFFER_SIZE];
-    let endpoint = resolve_release_asset(stack, channel, false, &mut redirect_buffer).await?;
+    let mut buffers = workspace.parts();
+    let endpoint = resolve_release_asset(
+        stack,
+        channel,
+        false,
+        &mut *buffers.tcp_rx,
+        &mut *buffers.tcp_tx,
+        &mut *buffers.tls_read,
+        &mut *buffers.tls_write,
+        &mut *buffers.redirect,
+    )
+    .await?;
 
-    let mut rx = [0u8; TCP_BUFFER_SIZE];
-    let mut tx = [0u8; TCP_BUFFER_SIZE];
-    let socket = connect_tcp(stack, endpoint.host, endpoint.port, &mut rx, &mut tx).await?;
-    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
+    let socket = connect_tcp(
+        stack,
+        endpoint.host,
+        endpoint.port,
+        &mut *buffers.tcp_rx,
+        &mut *buffers.tcp_tx,
+    )
+    .await?;
     let expected = prepared.image_size();
     let mut sink = FlashBodySink::new(transaction, expected);
 
@@ -553,7 +664,9 @@ where
         socket,
         endpoint.host,
         request_for(endpoint.host, endpoint.path, endpoint.query),
-        &mut response_buffer,
+        &mut *buffers.response,
+        &mut *buffers.tls_read,
+        &mut *buffers.tls_write,
         &mut sink,
     )
     .await

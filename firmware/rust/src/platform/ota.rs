@@ -328,8 +328,12 @@ pub async fn check_and_install(
         adapter.booted_slot(),
         runtime,
     ).map_err(|_| super::ota_transport::OtaTransportError::HardwareRevisionUnavailable)?;
+    // Allocate large transport buffers only for this OTA attempt, not in the
+    // permanently resident Embassy task state.
+    let mut workspace = super::ota_transport::OtaTransportWorkspace::new()?;
+
     // Fail closed on unknown physical board revision before any network request.
-    let signed = super::ota_transport::fetch_manifest(stack, channel).await?;
+    let signed = super::ota_transport::fetch_manifest(stack, channel, &mut workspace).await?;
     let prepared = preflight(
         &Ed25519ReleaseAuthenticator, identity, &signed,
         adapter.target_slot(), adapter.slot_capacity(),
@@ -341,5 +345,5 @@ pub async fn check_and_install(
         silicon_revision: identity.silicon_revision,
     };
     let transaction = OtaTransaction::new(&mut adapter, &hashes, &mut validator, &prepared);
-    super::ota_transport::stream_image(stack, channel, &prepared, transaction).await
+    super::ota_transport::stream_image(stack, channel, &prepared, transaction, &mut workspace).await
 }

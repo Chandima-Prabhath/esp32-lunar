@@ -221,7 +221,10 @@ jobs:
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
           grep -Fq 'const TLS_MAX_RECORD_SIZE: usize = 16_640;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;' src/platform/ota_transport.rs
-          grep -Fq 'const RESPONSE_BUFFER_SIZE: usize = 512;' src/platform/ota_transport.rs
+          grep -Fq 'const RESPONSE_BUFFER_SIZE: usize = 1024;' src/platform/ota_transport.rs
+          grep -Fq 'pub struct OtaTransportWorkspace' src/platform/ota_transport.rs
+          grep -Fq 'try_reserve_exact(OTA_WORKSPACE_SIZE)' src/platform/ota_transport.rs
+          grep -Fq 'WIFI_DYNAMIC_RX_BUFFER_COUNT: u16 = 8;' src/platform/network.rs
           grep -Fq 'const REDIRECT_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
@@ -286,7 +289,8 @@ jobs:
           elf=target/xtensa-esp32-none-elf/release/lunar-rust-esp32
           xtensa-esp32-elf-size -A "$elf" | tee target/xtensa-esp32-none-elf/release/size-report.txt
           xtensa-esp32-elf-nm -S --size-sort "$elf" | tail -n 50 | tee target/xtensa-esp32-none-elf/release/largest-symbols.txt
-          test -s target/xtensa-esp32-none-elf/release/lunar-rust-esp32.map
+          test -s target/lunar-rust-esp32.map
+          cp target/lunar-rust-esp32.map target/classic-esp32-release.map
 
       - name: Check out pinned espflash bootloader builder
         uses: actions/checkout@v4
@@ -771,7 +775,7 @@ jobs:
             firmware/rust/target/esp32-emulator.log
             firmware/rust/target/efuse-emulator.log
             firmware/rust/target/esp32s3/emulator.log
-            firmware/rust/target/xtensa-esp32-none-elf/release/lunar-rust-esp32.map
+            firmware/rust/target/classic-esp32-release.map
             firmware/rust/target/xtensa-esp32-none-elf/release/size-report.txt
             firmware/rust/target/xtensa-esp32-none-elf/release/largest-symbols.txt
             ${{ runner.temp }}/ota-rollback-first-boot.log

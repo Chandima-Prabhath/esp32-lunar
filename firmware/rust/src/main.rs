@@ -2,6 +2,8 @@
 #![feature(asm_experimental_arch)]
 #![no_main]
 
+extern crate alloc;
+
 use core::{cell::RefCell, str};
 
 use embassy_executor::Spawner;

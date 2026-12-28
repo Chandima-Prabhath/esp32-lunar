@@ -21,6 +21,18 @@ use static_cell::StaticCell;
 
 static STACK_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
 
+// Conservative always-on lamp profile. Six static RX buffers match the
+// default six-frame AMPDU receive window; dynamic queues are capped at eight.
+const WIFI_STATIC_RX_BUFFER_COUNT: u8 = 6;
+const WIFI_DYNAMIC_RX_BUFFER_COUNT: u16 = 8;
+const WIFI_RX_QUEUE_SIZE: usize = 8;
+const WIFI_DYNAMIC_TX_BUFFER_COUNT: u16 = 8;
+const WIFI_TX_QUEUE_SIZE: usize = 8;
+
+const _: () = assert!(WIFI_DYNAMIC_RX_BUFFER_COUNT >= WIFI_STATIC_RX_BUFFER_COUNT as u16);
+const _: () = assert!(WIFI_RX_QUEUE_SIZE <= WIFI_DYNAMIC_RX_BUFFER_COUNT as usize);
+const _: () = assert!(WIFI_TX_QUEUE_SIZE <= WIFI_DYNAMIC_TX_BUFFER_COUNT as usize);
+
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
     crate::log_info_auto!("network", 
@@ -55,7 +67,23 @@ pub fn start(
     crate::log_info_auto!("network", "RTOS scheduler started");
 
     let wifi_interface = Interface::station();
-    let controller_config = ControllerConfig::default().with_initial_config(station_config);
+    let controller_config = ControllerConfig::default()
+        .with_static_rx_buf_num(WIFI_STATIC_RX_BUFFER_COUNT)
+        .with_dynamic_rx_buf_num(WIFI_DYNAMIC_RX_BUFFER_COUNT)
+        .with_rx_queue_size(WIFI_RX_QUEUE_SIZE)
+        .with_dynamic_tx_buf_num(WIFI_DYNAMIC_TX_BUFFER_COUNT)
+        .with_tx_queue_size(WIFI_TX_QUEUE_SIZE)
+        .with_initial_config(station_config);
+
+    crate::log_info_auto!(
+        "network",
+        "Wi-Fi buffers: static_rx={} dynamic_rx={} rx_queue={} dynamic_tx={} tx_queue={}",
+        WIFI_STATIC_RX_BUFFER_COUNT,
+        WIFI_DYNAMIC_RX_BUFFER_COUNT,
+        WIFI_RX_QUEUE_SIZE,
+        WIFI_DYNAMIC_TX_BUFFER_COUNT,
+        WIFI_TX_QUEUE_SIZE
+    );
 
     crate::log_info_auto!("network", "Initializing Wi-Fi station...");
     let mut controller = WifiController::new(wifi, controller_config)

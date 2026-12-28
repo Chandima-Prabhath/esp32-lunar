@@ -19,7 +19,7 @@ use rand_core::{CryptoRng, RngCore};
 
 const REQUEST_BYTES: usize = 4096;
 const REDIRECT_RESPONSE_BYTES: usize = 4096;
-const RESPONSE_BYTES: usize = 512;
+const RESPONSE_BYTES: usize = 1024;
 // Match embedded-tls' documented maximum encrypted TLS record capacity.
 const TLS_READ_BYTES: usize = 16_640;
 const TLS_WRITE_BYTES: usize = 2048;

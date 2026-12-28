@@ -5,12 +5,12 @@
 rustflags = [
   "-C", "linker=rust-lld",
   "-C", "link-arg=-Tlinkall.x",
-  "-C", "link-arg=-Map=target/xtensa-esp32-none-elf/release/lunar-rust-esp32.map",
+  "-C", "link-arg=-Map=target/lunar-rust-esp32.map",
 ]
 
 [target.xtensa-esp32s3-none-elf]
 rustflags = [
   "-C", "linker=rust-lld",
   "-C", "link-arg=-Tlinkall.x",
-  "-C", "link-arg=-Map=target/xtensa-esp32s3-none-elf/release/lunar-rust-esp32.map",
+  "-C", "link-arg=-Map=target/lunar-rust-esp32.map",
 ]
