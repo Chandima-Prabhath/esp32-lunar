@@ -35,7 +35,7 @@ class Handler(socketserver.BaseRequestHandler):
             if self.server.server_address[1] == self.server.github_port:
                 location = (
                     f"https://release-assets.githubusercontent.com:{self.server.asset_port}"
-                    "/firmware.bin?token=fixture"
+                    "/firmware.bin?token=" + ("a" * 3072)
                 )
                 response = (
                     "HTTP/1.1 302 Found\r\n"

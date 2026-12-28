@@ -221,8 +221,11 @@ jobs:
           grep -Fq 'nanofish = { version = "=0.18.0", default-features = false, features = ["tls"] }' Cargo.toml
           grep -Fq 'const TLS_MAX_RECORD_SIZE: usize = 16_640;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;' src/platform/ota_transport.rs
+          grep -Fq 'const RESPONSE_BUFFER_SIZE: usize = 512;' src/platform/ota_transport.rs
+          grep -Fq 'const REDIRECT_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
-          grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
+          grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
+          grep -Fq 'redirect_buffer.copy_within(location_offset..location_end, 0);' src/platform/ota_transport.rs
           grep -Fq 'TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer)' src/platform/ota_transport.rs
           grep -Fq 'UnsecureProvider::new::<Aes128GcmSha256>(&mut rng)' src/platform/ota_transport.rs
           grep -Fq 'impl<S> Read for TlsIoDiagnostic<S>' src/platform/ota_transport.rs
@@ -275,9 +278,15 @@ jobs:
             cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,physical-efuse-provisioning
 
-      - name: Report classic ESP32 ELF size
+      - name: Report classic ESP32 ELF and section sizes
         working-directory: firmware/rust
-        run: xtensa-esp32-elf-size target/xtensa-esp32-none-elf/release/lunar-rust-esp32
+        shell: bash
+        run: |
+          set -euo pipefail
+          elf=target/xtensa-esp32-none-elf/release/lunar-rust-esp32
+          xtensa-esp32-elf-size -A "$elf" | tee target/xtensa-esp32-none-elf/release/size-report.txt
+          xtensa-esp32-elf-nm -S --size-sort "$elf" | tail -n 50 | tee target/xtensa-esp32-none-elf/release/largest-symbols.txt
+          test -s target/xtensa-esp32-none-elf/release/lunar-rust-esp32.map
 
       - name: Check out pinned espflash bootloader builder
         uses: actions/checkout@v4
@@ -762,6 +771,9 @@ jobs:
             firmware/rust/target/esp32-emulator.log
             firmware/rust/target/efuse-emulator.log
             firmware/rust/target/esp32s3/emulator.log
+            firmware/rust/target/xtensa-esp32-none-elf/release/lunar-rust-esp32.map
+            firmware/rust/target/xtensa-esp32-none-elf/release/size-report.txt
+            firmware/rust/target/xtensa-esp32-none-elf/release/largest-symbols.txt
             ${{ runner.temp }}/ota-rollback-first-boot.log
             ${{ runner.temp }}/ota-rollback-second-boot.log
             ${{ runner.temp }}/ota-confirm-first-boot.log

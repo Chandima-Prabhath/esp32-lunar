@@ -71,12 +71,16 @@ async fn ota_button_task(
             Timer::after(Duration::from_secs(3)).await;
             if button.is_low() {
                 crate::log_info_auto!("main", "Development OTA requested. Fetching signed release from GitHub...");
-                match platform::ota::check_and_install(
+                let ota_future = platform::ota::check_and_install(
                     stack,
                     flash,
                     table_buffer,
                     UpdateChannel::Development,
-                ).await {
+                );
+                let ota_future_size = core::mem::size_of_val(&ota_future);
+                crate::log_info_auto!("main", "OTA operation future size: {} bytes", ota_future_size);
+                report_heap("before OTA operation");
+                match ota_future.await {
                     Ok(()) => {
                         crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
                         // GPIO0 must be high at reset or the ROM enters download mode.
@@ -90,6 +94,7 @@ async fn ota_button_task(
                     }
                     Err(error) => crate::log_error_auto!("main", "OTA check/install failed: {error:?}"),
                 }
+                report_heap("after OTA operation");
                 // Require a release before another attempt so one long press
                 // cannot repeatedly start downloads or rewrite OTA metadata.
                 while button.is_low() {
@@ -118,7 +123,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
-    crate::log_debug_auto!("main", 
+    crate::log_info_auto!("main", 
         "HEAP {stage}: size={} used={} free={} max_used={}",
         stats.size,
         stats.current_usage,

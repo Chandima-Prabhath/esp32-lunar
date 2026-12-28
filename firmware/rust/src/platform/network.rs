@@ -23,7 +23,7 @@ static STACK_RESOURCES: StaticCell<StackResources<4>> = StaticCell::new();
 
 fn report_heap(stage: &str) {
     let stats = esp_alloc::HEAP.stats();
-    crate::log_debug_auto!("network", 
+    crate::log_info_auto!("network", 
         "HEAP {stage}: size={} used={} free={} max_used={}",
         stats.size,
         stats.current_usage,

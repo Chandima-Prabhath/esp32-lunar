@@ -17,7 +17,9 @@ use nanofish::{
 };
 use rand_core::{CryptoRng, RngCore};
 
-const REQUEST_BYTES: usize = 2048;
+const REQUEST_BYTES: usize = 4096;
+const REDIRECT_RESPONSE_BYTES: usize = 4096;
+const RESPONSE_BYTES: usize = 512;
 // Match embedded-tls' documented maximum encrypted TLS record capacity.
 const TLS_READ_BYTES: usize = 16_640;
 const TLS_WRITE_BYTES: usize = 2048;
@@ -212,7 +214,7 @@ fn nanofish_tls_redirect_and_maximum_record_firmware_stream_fit_embedded_buffers
 
     let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
         HttpTlsClient::unverified(TestRng(0x8f31_72a9_04d5_6c17));
-    let mut response_buffer = [0u8; 2048];
+    let mut response_buffer = [0u8; REDIRECT_RESPONSE_BYTES];
     let redirect_request = HttpClientRequest {
         method: HttpMethod::GET,
         host: "github.com",
@@ -242,11 +244,13 @@ fn nanofish_tls_redirect_and_maximum_record_firmware_stream_fit_embedded_buffers
     assert_eq!(endpoint.host, "release-assets.githubusercontent.com");
     assert_eq!(endpoint.port, asset_port);
     assert_eq!(endpoint.path, "/firmware.bin");
-    assert_eq!(endpoint.query, Some("token=fixture"));
+    let signed_query = endpoint.query.expect("signed asset query");
+    assert!(signed_query.starts_with("token="));
+    assert_eq!(signed_query.len(), 6 + 3072, "large signed URL query was truncated");
 
     let mut client: HttpTlsClient<'static, TestRng, REQUEST_BYTES, TLS_READ_BYTES, TLS_WRITE_BYTES> =
         HttpTlsClient::unverified(TestRng(0x3d7a_41f2_9c06_b85e));
-    let mut response_buffer = [0u8; 2048];
+    let mut response_buffer = [0u8; RESPONSE_BYTES];
     let mut sink = CountingSink::default();
     let asset_request = HttpClientRequest {
         method: HttpMethod::GET,

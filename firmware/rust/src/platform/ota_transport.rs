@@ -30,20 +30,25 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
     "objects.githubusercontent.com",
 ];
 const TCP_BUFFER_SIZE: usize = 2048;
-const RESPONSE_BUFFER_SIZE: usize = 2048;
-const REDIRECT_BUFFER_SIZE: usize = 2048;
+// Manifest and streamed-image responses contain only small HTTP headers.
+const RESPONSE_BUFFER_SIZE: usize = 512;
+// GitHub's signed asset redirect is carried in both the response header and
+// the subsequent request target. Keep one bounded 4 KiB workspace for it.
+const REDIRECT_BUFFER_SIZE: usize = 4096;
 // embedded-tls must be able to hold a complete maximum-size TLS record.
 // TLS 1.3 permits 16 KiB plaintext plus record overhead (16,640 bytes total).
 const TLS_MAX_RECORD_SIZE: usize = 16_640;
 const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;
 const _: () = assert!(TLS_READ_BUFFER_SIZE >= TLS_MAX_RECORD_SIZE);
 const TLS_WRITE_BUFFER_SIZE: usize = 2048;
-const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;
+const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;
 
 // TLS record buffers are bounded and live in the HTTPS request future. The
 // read workspace accommodates a complete maximum-size TLS record; the write
 // workspace remains 2 KiB because outgoing records are deliberately chunked.
-// The HTTP request workspace is independently sized for GitHub's signed URL.
+// A separate 4 KiB redirect workspace is reused in-place for the long
+// Location header and the following signed-URL request. Small response
+// workspaces remain sufficient for manifest and streamed-image headers.
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
 /// TLS requests are only attempted after Wi-Fi has an IP configuration, so
@@ -328,13 +333,15 @@ async fn resolve_release_asset<'a>(
     let mut rx = [0u8; TCP_BUFFER_SIZE];
     let mut tx = [0u8; TCP_BUFFER_SIZE];
     let socket = connect_tcp(stack, GITHUB_HOST, 443, &mut rx, &mut tx).await?;
-    let mut response_buffer = [0u8; RESPONSE_BUFFER_SIZE];
     let path = path_for(channel, manifest);
+    // The redirect response's Location header can exceed a normal 2 KiB
+    // response buffer. Reuse the caller-owned redirect workspace for parsing
+    // the response, then compact the Location value to its beginning in-place.
     let (response, _) = https_request(
         socket,
         GITHUB_HOST,
         request_for(GITHUB_HOST, path, None),
-        &mut response_buffer,
+        redirect_buffer,
     )
     .await?;
 
@@ -354,13 +361,22 @@ async fn resolve_release_asset<'a>(
     let location = response
         .header("location")
         .ok_or(OtaTransportError::InvalidRedirect)?;
-    if location.is_empty() || location.len() > redirect_buffer.len() {
+    if location.is_empty() {
         return Err(OtaTransportError::InvalidRedirect);
     }
-    redirect_buffer[..location.len()].copy_from_slice(location.as_bytes());
     let location_len = location.len();
+    let location_offset = (location.as_ptr() as usize)
+        .checked_sub(redirect_buffer.as_ptr() as usize)
+        .ok_or(OtaTransportError::InvalidRedirect)?;
+    let location_end = location_offset
+        .checked_add(location_len)
+        .filter(|end| *end <= redirect_buffer.len())
+        .ok_or(OtaTransportError::InvalidRedirect)?;
     drop(response);
 
+    // copy_within supports overlapping source/destination and avoids a second
+    // multi-kilobyte redirect allocation.
+    redirect_buffer.copy_within(location_offset..location_end, 0);
     let location = str::from_utf8(&redirect_buffer[..location_len])
         .map_err(|_| OtaTransportError::InvalidRedirect)?;
     let endpoint = parse_endpoint(location).map_err(|_| OtaTransportError::InvalidRedirect)?;
