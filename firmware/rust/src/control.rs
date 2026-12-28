@@ -206,6 +206,14 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
             &mut confirmation_retry_at_ms,
         ).await;
         if !accepted {
+            // Recover the listener after transient accept errors. Without a
+            // reset and delay, an invalid socket state can become a tight log
+            // and CPU loop instead of a recoverable network condition.
+            socket.abort();
+            if let Err(error) = socket.flush().await {
+                crate::log_debug_auto!("control", "HTTP listener reset after accept error: {error:?}");
+            }
+            Timer::after(Duration::from_millis(100)).await;
             continue;
         }
         crate::log_trace_auto!("control", "HTTP client connected");
@@ -226,7 +234,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     }
                 }
                 Err(error) => {
-                    crate::log_warn_auto!("control", "HTTP request read failed: {error:?}");
+                    crate::log_debug_auto!("control", "HTTP request ended before completion: {error:?}");
                     break;
                 }
             }
@@ -238,6 +246,7 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
             None
         };
         let mut response: String<1024> = String::new();
+        let mut response_failed = false;
         match path {
             Some(b"/") => {
                 if write!(
@@ -246,11 +255,11 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     INDEX_HTML.len()
                 ).is_err() {
                     crate::log_error_auto!("control", "Failed to format HTTP index response");
-                    socket.close();
-                    continue;
-                }
-                if write_response(&mut socket, response.as_bytes()).await.is_ok() {
-                    let _ = write_response(&mut socket, INDEX_HTML).await;
+                    response_failed = true;
+                } else if write_response(&mut socket, response.as_bytes()).await.is_err() {
+                    response_failed = true;
+                } else if write_response(&mut socket, INDEX_HTML).await.is_err() {
+                    response_failed = true;
                 }
             }
             Some(path) => {
@@ -270,10 +279,10 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     body.len()
                 ).is_err() {
                     crate::log_error_auto!("control", "Failed to format HTTP API response");
-                    socket.close();
-                    continue;
+                    response_failed = true;
+                } else if write_response(&mut socket, response.as_bytes()).await.is_err() {
+                    response_failed = true;
                 }
-                let _ = write_response(&mut socket, response.as_bytes()).await;
             }
             None => {
                 let body = "Bad Request\n";
@@ -283,22 +292,23 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
                     body.len()
                 ).is_err() {
                     crate::log_error_auto!("control", "Failed to format HTTP error response");
-                    socket.close();
-                    continue;
+                    response_failed = true;
+                } else if write_response(&mut socket, response.as_bytes()).await.is_err() {
+                    response_failed = true;
                 }
-                let _ = write_response(&mut socket, response.as_bytes()).await;
             }
         }
-        // Embassy-net buffers writes. Flush before closing so the complete
-        // HTML/JSON response is transmitted and acknowledged by the client.
-        if let Err(error) = socket.flush().await {
-            crate::log_warn_auto!("control", "HTTP response flush failed: {error:?}");
+        // Embassy-net buffers writes. Flush only when the peer accepted the
+        // complete response. A browser closing a keepalive/polling connection
+        // is normal and must not turn into a warning flood or a failed flush.
+        if !response_failed {
+            if let Err(error) = socket.flush().await {
+                crate::log_debug_auto!("control", "HTTP response ended after client disconnect: {error:?}");
+            }
         }
-        // close() only closes the TCP write half; it does not return the
-        // socket to CLOSED. Reusing it in the next accept() therefore yields
-        // AcceptError::InvalidState on subsequent browser requests.
-        // The response was fully flushed above, so abort now resets the socket;
-        // flush waits for the reset to leave the interface before reuse.
+        // close() only closes the TCP write half; abort+flush returns the
+        // socket to CLOSED before the next accept. This cleanup is shared by
+        // successful responses, client disconnects, and formatting failures.
         socket.abort();
         if let Err(error) = socket.flush().await {
             crate::log_debug_auto!("control", "HTTP socket reset flush completed with: {error:?}");
@@ -326,7 +336,7 @@ async fn write_response(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<
             }
             Ok(n) => bytes = &bytes[n..],
             Err(error) => {
-                crate::log_warn_auto!("control", "HTTP response socket write failed: {error:?}");
+                crate::log_debug_auto!("control", "HTTP client disconnected during response: {error:?}");
                 return Err(());
             }
         }
