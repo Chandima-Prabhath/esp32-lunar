@@ -259,7 +259,7 @@ jobs:
           cargo test --locked -p lunar-release --test ota_tls_host -- --nocapture
 
       - name: Probe published development OTA assets against production HTTP and signature policy
-        if: github.event_name == 'workflow_dispatch' && inputs.probe_live_ota == true && inputs.publish_ota != true
+        if: (github.event_name == 'push' && github.repository == 'Chandima-Prabhath/esp32-lunar') || (github.event_name == 'workflow_dispatch' && inputs.probe_live_ota == true && inputs.publish_ota != true)
         working-directory: firmware/rust
         env:
           LUNAR_OTA_LIVE_PROBE: "1"
