@@ -491,12 +491,41 @@ async fn resolve_release_asset<'a, 'b>(
 fn validate_response(
     response: &nanofish::HttpResponse<'_>,
     expected_length: u32,
+    stage: &'static str,
 ) -> Result<(), OtaTransportError> {
     let headers = response.headers.iter().map(|header| (header.name, header.value));
-    if let Err(error) = lunar_core::ota_http::validate_response(
-        response.status_code.as_u16(), headers, expected_length,
-    ) {
-        crate::log_warn_auto!("ota", "HTTP response rejected by signed-asset policy: {:?}", error);
+    let status = response.status_code.as_u16();
+    if let Err(error) = lunar_core::ota_http::validate_response(status, headers, expected_length) {
+        crate::log_warn_auto!(
+            "ota",
+            "{} response rejected: status={} expected_length={} policy_error={:?}",
+            stage,
+            status,
+            expected_length,
+            error
+        );
+        for header in &response.headers {
+            if [
+                "content-length",
+                "content-type",
+                "transfer-encoding",
+                "content-encoding",
+                "content-range",
+                "location",
+                "trailer",
+            ]
+            .iter()
+            .any(|name| header.name.eq_ignore_ascii_case(name))
+            {
+                crate::log_warn_auto!(
+                    "ota",
+                    "{} response header {}: {}",
+                    stage,
+                    header.name,
+                    header.value
+                );
+            }
+        }
         return Err(OtaTransportError::InvalidHttpResponse);
     }
     Ok(())
@@ -547,9 +576,15 @@ pub async fn fetch_manifest(
     )
     .await?;
 
-    validate_response(&response, SIGNED_MANIFEST_SIZE as u32)?;
+    validate_response(&response, SIGNED_MANIFEST_SIZE as u32, "manifest")?;
     let body = response.body.as_bytes();
     if body.len() != SIGNED_MANIFEST_SIZE {
+        crate::log_warn_auto!(
+            "ota",
+            "Manifest body length mismatch: actual={} expected={}",
+            body.len(),
+            SIGNED_MANIFEST_SIZE
+        );
         return Err(OtaTransportError::InvalidHttpResponse);
     }
     let signed = SignedUpdateManifest::parse(body).map_err(OtaTransportError::Manifest)?;
@@ -597,7 +632,7 @@ where
     V: InstalledImageValidator<F>,
 {
     async fn head(&mut self, response: &nanofish::HttpResponse<'_>) -> Result<(), nanofish::Error> {
-        if let Err(error) = validate_response(response, self.expected_length) {
+        if let Err(error) = validate_response(response, self.expected_length, "firmware image") {
             return Err(self.fail(error));
         }
         let Some(transaction) = self.transaction.as_mut() else {

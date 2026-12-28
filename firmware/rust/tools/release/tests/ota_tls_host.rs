@@ -189,11 +189,14 @@ struct CountingSink {
 
 impl BodySink for CountingSink {
     async fn head(&mut self, response: &nanofish::HttpResponse<'_>) -> Result<(), HttpError> {
-        if response.status_code != StatusCode::Ok
-            || response.content_length() != Some(PAYLOAD_BYTES)
-            || response.content_type() != Some("application/octet-stream")
+        if lunar_core::ota_http::validate_response(
+            response.status_code.as_u16(),
+            response.headers.iter().map(|header| (header.name, header.value)),
+            PAYLOAD_BYTES as u32,
+        )
+        .is_err()
         {
-            return Err(HttpError::InvalidResponse("unexpected firmware fixture headers"));
+            return Err(HttpError::InvalidResponse("firmware fixture rejected by production OTA response policy"));
         }
         self.hash = 0xcbf29ce484222325;
         Ok(())
