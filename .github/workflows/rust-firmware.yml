@@ -229,7 +229,7 @@ jobs:
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
           grep -Fq 'redirect_buffer.copy_within(location_offset..location_end, 0);' src/platform/ota_transport.rs
-          grep -Fq 'TlsConnection::new(socket, &mut read_record_buffer, &mut write_record_buffer)' src/platform/ota_transport.rs
+          grep -Fq 'TlsConnection::new(socket, tls_read_buffer, tls_write_buffer)' src/platform/ota_transport.rs
           grep -Fq 'UnsecureProvider::new::<Aes128GcmSha256>(&mut rng)' src/platform/ota_transport.rs
           grep -Fq 'impl<S> Read for TlsIoDiagnostic<S>' src/platform/ota_transport.rs
           grep -Fq 'impl<S> Write for TlsIoDiagnostic<S>' src/platform/ota_transport.rs
