@@ -53,6 +53,8 @@ esp_bootloader_esp_idf::esp_app_desc!(
 static FLASH: StaticCell<storage::SharedFlash> = StaticCell::new();
 static CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
 static PROVISIONING_CONFIG_STORE: StaticCell<storage::FlashConfigStore<'static>> = StaticCell::new();
+static OTA_EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
+const OTA_THREAD_STACK_SIZE: usize = 16 * 1024;
 
 #[cfg(feature = "chip-esp32")]
 #[embassy_executor::task]
@@ -67,12 +69,22 @@ async fn ota_button_task(
     // This buffer is separate from the configuration store buffer because
     // both services can be active concurrently. It is claimed once and reused.
     let table_buffer = storage::ota_partition_table_buffer();
+    // A BOOT press is accepted only after the button has first been observed
+    // released since this task started. This prevents a held button from
+    // retriggering OTA after a panic/reset during an update attempt.
+    let mut button_armed = false;
     loop {
         let web_requested = crate::control::take_update_request();
-        if web_requested || button.is_low() {
+        if !button.is_low() {
+            button_armed = true;
+        }
+        let physical_requested = button_armed && button.is_low();
+        if web_requested || physical_requested {
+            button_armed = false;
             if !web_requested {
                 Timer::after(Duration::from_secs(3)).await;
                 if !button.is_low() {
+                    button_armed = true;
                     Timer::after(Duration::from_millis(100)).await;
                     continue;
                 }
@@ -113,12 +125,13 @@ async fn ota_button_task(
             }
 
             report_heap("after OTA operation");
-            // Require a release before another physical-button attempt.
-            if !web_requested {
-                while button.is_low() {
-                    Timer::after(Duration::from_millis(100)).await;
-                }
+            // Require a release before rearming after every attempt. In
+            // particular, a panic/reset while BOOT is held must not create an
+            // automatic OTA retry loop on the next boot.
+            while button.is_low() {
+                Timer::after(Duration::from_millis(100)).await;
             }
+            button_armed = true;
         }
         Timer::after(Duration::from_millis(100)).await;
     }
@@ -430,8 +443,38 @@ async fn main(spawner: Spawner) -> ! {
             peripherals.GPIO0,
             esp_hal::gpio::InputConfig::default().with_pull(esp_hal::gpio::Pull::Up),
         );
-        spawner.spawn(ota_button_task(stack, flash, button).unwrap());
-        crate::log_info_auto!("main", "Development OTA trigger armed: after Wi-Fi connects, hold BOOT for 3 seconds.");
+
+        // OTA includes cryptographic verification and deep transport state
+        // machines. Run it on a dedicated RTOS thread with its own 16 KiB
+        // stack instead of consuming the main Embassy executor's 8 KiB stack.
+        // The thread uses a separate Embassy executor so network timers and
+        // async socket operations remain fully supported.
+        let ota_executor = OTA_EXECUTOR.init(esp_rtos::embassy::Executor::new());
+        match esp_rtos::thread::ThreadSpawner::try_new(OTA_THREAD_STACK_SIZE) {
+            Ok(thread) => {
+                let handle = thread.with_name("lunar-ota").spawn(move || {
+                    ota_executor.run(|ota_spawner| {
+                        ota_spawner
+                            .spawn(ota_button_task(stack, flash, button))
+                            .unwrap_or_else(|_| panic!("Could not spawn OTA button task"));
+                    });
+                });
+                drop(handle); // Detached worker; it intentionally runs for the device lifetime.
+                report_heap("after OTA worker stack allocation");
+                crate::log_info_auto!(
+                    "main",
+                    "Development OTA trigger armed on dedicated {}-byte worker stack; release BOOT, then hold for 3 seconds.",
+                    OTA_THREAD_STACK_SIZE
+                );
+            }
+            Err(error) => {
+                crate::log_error_auto!(
+                    "main",
+                    "Could not allocate the dedicated OTA worker stack ({} bytes): {error:?}; OTA button trigger disabled.",
+                    OTA_THREAD_STACK_SIZE
+                );
+            }
+        }
     }
     crate::log_info_auto!("main", "Moon Lamp control server task started on TCP port 80.");
 
