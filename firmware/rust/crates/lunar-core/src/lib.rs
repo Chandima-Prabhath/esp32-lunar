@@ -7,6 +7,7 @@ pub mod crypto;
 pub mod health;
 pub mod ota;
 pub mod update;
+pub mod ota_http;
 pub mod security;
 
 pub const CONFIG_RECORD_SIZE: usize = 128;

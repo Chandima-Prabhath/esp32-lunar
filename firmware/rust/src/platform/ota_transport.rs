@@ -492,51 +492,11 @@ fn validate_response(
     response: &nanofish::HttpResponse<'_>,
     expected_length: u32,
 ) -> Result<(), OtaTransportError> {
-    if response.status_code != StatusCode::Ok {
-        crate::log_warn_auto!(
-            "ota",
-            "HTTP response rejected: status={} expected=200",
-            response.status_code.as_u16()
-        );
-        return Err(OtaTransportError::InvalidHttpResponse);
-    }
-    let mut content_length_count = 0usize;
-    let mut content_type_count = 0usize;
-    for header in &response.headers {
-        if header.name.eq_ignore_ascii_case("content-length") {
-            content_length_count += 1;
-        } else if header.name.eq_ignore_ascii_case("content-type") {
-            content_type_count += 1;
-        } else if header.name.eq_ignore_ascii_case("transfer-encoding")
-            || header.name.eq_ignore_ascii_case("content-encoding")
-            || header.name.eq_ignore_ascii_case("content-range")
-            || header.name.eq_ignore_ascii_case("location")
-            || header.name.eq_ignore_ascii_case("trailer")
-        {
-            crate::log_warn_auto!(
-                "ota",
-                "HTTP response rejected: unsupported header {}",
-                header.name
-            );
-            return Err(OtaTransportError::InvalidHttpResponse);
-        }
-    }
-    let actual_length = response.content_length();
-    let actual_type = response.content_type();
-    if content_length_count != 1
-        || actual_length != Some(expected_length as usize)
-        || content_type_count != 1
-        || actual_type != Some("application/octet-stream")
-    {
-        crate::log_warn_auto!(
-            "ota",
-            "HTTP response headers rejected: content-length count={} value={:?} expected={}, content-type count={} value={:?} expected=application/octet-stream",
-            content_length_count,
-            actual_length,
-            expected_length,
-            content_type_count,
-            actual_type
-        );
+    let headers = response.headers.iter().map(|header| (header.name, header.value));
+    if let Err(error) = lunar_core::ota_http::validate_response(
+        response.status_code.as_u16(), headers, expected_length,
+    ) {
+        crate::log_warn_auto!("ota", "HTTP response rejected by signed-asset policy: {:?}", error);
         return Err(OtaTransportError::InvalidHttpResponse);
     }
     Ok(())

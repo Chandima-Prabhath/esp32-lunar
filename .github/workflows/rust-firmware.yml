@@ -194,7 +194,8 @@ jobs:
             ${{ runner.os }}-cargo-deps-
 
       # Keep compiled crates, core/alloc and firmware objects between runs.
-      # Cargo fingerprints decide which cached objects really need rebuilding.
+      # All classic ESP32 feature variants share this target directory, allowing
+      # Cargo to reuse target dependencies/build-std and rebuild only what changes.
       - name: Restore Rust build cache
         uses: actions/cache@v4
         with:
@@ -454,11 +455,10 @@ jobs:
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ci-emulator \
-            --target-dir target/ci-emulator
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/ci-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/lunar-esp32-merged.bin
           log="target/esp32-emulator.log"
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/lunar-esp32-merged.bin \
@@ -472,11 +472,10 @@ jobs:
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-platform-factory-test \
-            --target-dir target/ota-platform-factory-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/ota-platform-factory-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/ota-platform-factory-test-merged.bin
           log="target/ota-platform-factory-test.log"
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/ota-platform-factory-test-merged.bin \
@@ -490,11 +489,10 @@ jobs:
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-platform-corrupt-test \
-            --target-dir target/ota-platform-corrupt-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/ota-platform-corrupt-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/ota-platform-corrupt-test-merged.bin
           python3 - <<'PY'
           from pathlib import Path
@@ -574,11 +572,10 @@ jobs:
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,storage-map-emulator-test \
-            --target-dir target/storage-map-emulator
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/storage-map-emulator/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/storage-map-emulator-merged.bin
           log="target/storage-map-emulator.log"
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/storage-map-emulator-merged.bin \
@@ -592,11 +589,10 @@ jobs:
           set -euo pipefail
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,efuse-emulator-model,ci-emulator \
-            --target-dir target/efuse-emulator-model
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/efuse-emulator-model/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             target/efuse-emulator-model-merged.bin
           log="target/efuse-emulator.log"
           "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware target/efuse-emulator-model-merged.bin \
@@ -609,28 +605,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          classic_elf="target/xtensa-esp32-none-elf/release/lunar-rust-esp32"
           cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-rollback-test-factory \
-            --target-dir target/ota-rollback-factory
-          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-rollback-test-candidate \
-            --target-dir target/ota-rollback-candidate
-          LUNAR_FIRMWARE_VERSION=2 LUNAR_SECURITY_VERSION=1 \
-            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
-            --no-default-features --features chip-esp32,ota-confirm-test-candidate \
-            --target-dir target/ota-confirm-candidate
+            --no-default-features --features chip-esp32,ota-rollback-test-factory
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv --target-app-partition factory \
-            target/ota-rollback-factory/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-rollback-factory.bin"
+            "$classic_elf" "$RUNNER_TEMP/ota-rollback-factory.bin"
+          cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-rollback-test-candidate
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
-            target/ota-rollback-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-rollback-candidate.bin"
-          espflash save-image --chip esp32 \
-            target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
-            "$RUNNER_TEMP/ota-confirm-app.bin"
+            "$classic_elf" "$RUNNER_TEMP/ota-rollback-candidate.bin"
+          LUNAR_FIRMWARE_VERSION=2 LUNAR_SECURITY_VERSION=1 \
+            cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
+            --no-default-features --features chip-esp32,ota-confirm-test-candidate
+          espflash save-image --chip esp32 "$classic_elf" "$RUNNER_TEMP/ota-confirm-app.bin"
           espflash save-image --chip esp32 --merge --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv --target-app-partition ota_0 \
-            target/ota-confirm-candidate/xtensa-esp32-none-elf/release/lunar-rust-esp32 "$RUNNER_TEMP/ota-confirm-candidate.bin"
+            "$classic_elf" "$RUNNER_TEMP/ota-confirm-candidate.bin"
           python3 - <<'PY'
           from pathlib import Path
           import hashlib, os, struct, zlib
@@ -735,11 +727,10 @@ jobs:
           LUNAR_FIRMWARE_VERSION=7 LUNAR_SECURITY_VERSION=2 \
             cargo -Z build-std=core,alloc build --locked --release --target xtensa-esp32-none-elf \
             --no-default-features --features chip-esp32,ota-state-seed-test \
-            --target-dir target/ota-state-seed-test
           espflash save-image --chip esp32 --merge \
             --bootloader "$RUNNER_TEMP/rollback-enabled-esp32-bootloader.bin" \
             --partition-table boards/partitions/esp32-4mb.csv \
-            target/ota-state-seed-test/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
+            target/xtensa-esp32-none-elf/release/lunar-rust-esp32 \
             "$RUNNER_TEMP/ota-state-seed-test.bin"
           image="$RUNNER_TEMP/ota-state-seed-test.bin"
           first="$RUNNER_TEMP/ota-state-seed-first-boot.log"
