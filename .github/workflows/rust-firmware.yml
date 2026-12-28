@@ -457,30 +457,70 @@ jobs:
             target/ota-platform-corrupt-test-merged.bin
           python3 - <<'PY'
           from pathlib import Path
-          import os, struct
+          import os, struct, zlib
           root = Path(os.environ["RUNNER_TEMP"])
           source = Path("target/ota-platform-corrupt-test-merged.bin").read_bytes()
           offset = 0xF000
           if len(source) < offset + 0x2000:
               raise SystemExit("Merged image does not contain the full OTA-data partition")
-          # A torn/invalid entry: sequence is programmed but CRC is not valid.
-          bad = bytearray(b"\xff" * 32)
-          bad[0:4] = struct.pack("<I", 1)
-          bad[24:28] = struct.pack("<I", 0xFFFFFFFF)
-          bad[28:32] = struct.pack("<I", 0)
+
+          def ota_entry(sequence, state=0xFFFFFFFF, valid=True):
+              entry = bytearray(b"\xff" * 32)
+              encoded = struct.pack("<I", sequence)
+              entry[0:4] = encoded
+              entry[24:28] = struct.pack("<I", state)
+              crc = zlib.crc32(encoded) & 0xFFFFFFFF
+              entry[28:32] = struct.pack("<I", crc if valid else crc ^ 1)
+              return entry
+
+          # Both records invalid: the bootloader must start the factory image.
           single = bytearray(source)
-          single[offset:offset + 32] = bad
+          single[offset:offset + 32] = ota_entry(1, valid=False)
           (root / "ota-data-single-corrupt.bin").write_bytes(single)
           dual = bytearray(source)
-          dual[offset:offset + 32] = bad
-          bad_second = bytearray(bad)
-          bad_second[0:4] = struct.pack("<I", 2)
-          dual[offset + 0x1000:offset + 0x1000 + 32] = bad_second
+          dual[offset:offset + 32] = ota_entry(1, valid=False)
+          dual[offset + 0x1000:offset + 0x1000 + 32] = ota_entry(2, valid=False)
           (root / "ota-data-dual-corrupt.bin").write_bytes(dual)
+
+          def image_with_ota_apps():
+              image = bytearray(source)
+              image.extend(b"\xff" * max(0, 0x400000 - len(image)))
+              factory = bytes(image[0x20000:0x20000 + 0x120000])
+              image[0x140000:0x260000] = factory
+              image[0x260000:0x380000] = factory
+              return image
+
+          # ESP-IDF can boot the one valid record when its peer is torn.
+          # The Rust OTA library rejects that same pair because it strictly
+          # parses both records. Exercise both currently running OTA slots.
+          for name, sequence in (("ota0-partial", 1), ("ota1-partial", 2)):
+              image = image_with_ota_apps()
+              image[offset:offset + 32] = ota_entry(sequence)
+              image[offset + 0x1000:offset + 0x1000 + 32] = ota_entry(sequence + 1, valid=False)
+              (root / ("ota-data-" + name + ".bin")).write_bytes(image)
+
+          # Simulate bootloader rollback: the newest selection is Aborted,
+          # so the older Valid app is what actually runs. The adapter must
+          # reconcile metadata to the running app before selecting the target.
+          for name, active_sequence, aborted_sequence in (
+              ("ota0-fallback", 1, 2),
+              ("ota1-fallback", 2, 3),
+          ):
+              image = image_with_ota_apps()
+              image[offset:offset + 32] = ota_entry(active_sequence, state=2)
+              image[offset + 0x1000:offset + 0x1000 + 32] = ota_entry(aborted_sequence, state=4)
+              (root / ("ota-data-" + name + ".bin")).write_bytes(image)
           PY
           for scenario in single dual; do
             image="$RUNNER_TEMP/ota-data-${scenario}-corrupt.bin"
             log="target/ota-platform-${scenario}-corrupt.log"
+            "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
+              --exit-on "OTA_PLATFORM_CORRUPT_TEST: PASS" 2>&1 | tee "$log"
+            grep -F "OTA_PLATFORM_CORRUPT_TEST: PASS" "$log"
+          done
+          for scenario in ota0-partial ota1-partial ota0-fallback ota1-fallback; do
+            image="$RUNNER_TEMP/ota-data-${scenario}.bin"
+            log="target/ota-platform-${scenario}.log"
             "$RUNNER_TEMP/bin/esp-emu" --chip esp32 --firmware "$image" --timeout 30s \
               --exit-on "OTA_PLATFORM_CORRUPT_TEST: PASS" 2>&1 | tee "$log"
             grep -F "OTA_PLATFORM_CORRUPT_TEST: PASS" "$log"

@@ -244,11 +244,15 @@ async fn main(spawner: Spawner) -> ! {
         let adapter = platform::ota::FlashOtaAdapter::new(
             flash,
             storage::ota_partition_table_buffer(),
-        ).unwrap_or_else(|error| panic!("Corrupt OTA-data recovery failed: {error:?}"));
-        if adapter.booted_slot() != None || adapter.target_slot() != OtaSlot::A {
-            panic!("Corrupt OTA-data recovery did not select ota_0 from factory");
+        ).unwrap_or_else(|error| panic!("OTA-data reconciliation failed: {error:?}"));
+        let expected_target = match adapter.booted_slot() {
+            None | Some(OtaSlot::B) => OtaSlot::A,
+            Some(OtaSlot::A) => OtaSlot::B,
+        };
+        if adapter.target_slot() != expected_target {
+            panic!("OTA-data reconciliation selected the running slot as its target");
         }
-        crate::log_info_auto!("main", "OTA_PLATFORM_CORRUPT_TEST: PASS (invalid OTA records recovered to factory baseline; ota_0 selected)");
+        crate::log_info_auto!("main", "OTA_PLATFORM_CORRUPT_TEST: PASS (OTA-data reconciled to running app; inactive slot selected)");
         loop { core::future::pending::<()>().await; }
     }
 

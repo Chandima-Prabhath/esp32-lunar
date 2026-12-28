@@ -98,3 +98,10 @@ Production blockers:
 - full transport/flash/power-loss fault injection and physical-device OTA qualification.
 
 No device was flashed and no production release was published as part of this work.
+
+
+## Runtime OTA-data reconciliation
+
+The application that is actually executing is authoritative when selecting an inactive update slot. The ESP-IDF bootloader can tolerate one valid OTA-data sector when its peer is torn, while the pinned `esp-bootloader-esp-idf 0.7.0` Rust reader rejects the pair if either entry is invalid. Before an update, the platform adapter therefore reconciles invalid or stale OTA selection metadata to the running factory/OTA partition, verifies that reconciliation, and only then selects the opposite OTA slot. This also handles bootloader rollback where the newest OTA sequence names an aborted image but an older image is running.
+
+When activating a fully written and validated candidate, the adapter selects the exact target partition and explicitly records `OtaImageState::New`; this is required for the rollback-enabled bootloader to place the candidate into pending verification. Emulator qualification covers erased/corrupt records, one-valid/one-torn records while either OTA slot is running, and valid-but-aborted newer selections that cause bootloader fallback.

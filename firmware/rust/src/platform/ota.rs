@@ -5,6 +5,7 @@
 //! only the canonical single-image manifest and an abstract A/B flash trait.
 
 use esp_bootloader_esp_idf::{
+    ota::OtaImageState,
     ota_updater::OtaUpdater,
     partitions::{
         read_partition_table, AppPartitionSubType, AutoFlashRegion, PartitionType,
@@ -62,7 +63,7 @@ pub enum FlashOtaError {
  RuntimePartitionLayout, PartitionTableRead, BootedPartitionRead, BootedPartitionUnavailable,
  UnsupportedBootedPartition, UpdaterInitialization, TargetSelectionInvalidOtaData,
  TargetSelectionStorage, TargetSelectionOutOfBounds, TargetSelectionOther,
- OtaDataRecoveryFailed, UnsupportedTarget,
+ OtaDataRecoveryFailed, OtaDataRecoveryVerificationFailed, UnsupportedTarget,
  TargetPartitionRead, TargetPartitionMissing, WrongTargetSlot, InvalidEraseLength,
  EraseOutOfBounds, WriteAlignment, WriteOutOfBounds, ReadOutOfBounds, FlashErase,
  FlashWrite, FlashRead, ConfigStoreInitialization, PendingStatePersistence,
@@ -87,32 +88,64 @@ impl<'a> FlashOtaAdapter<'a> {
   let (booted_slot,subtype,capacity)=flash.lock(|flash|{
    let mut flash=flash.borrow_mut(); let flash=&mut *flash;
    crate::storage::validate_runtime_partition_layout(flash,table_buffer).map_err(|_|FlashOtaError::RuntimePartitionLayout)?;
-   let booted_slot={
+   let booted_subtype={
     let table=read_partition_table(flash,table_buffer).map_err(|_|FlashOtaError::PartitionTableRead)?;
     let booted=table.booted_partition().map_err(|_|FlashOtaError::BootedPartitionRead)?
       .ok_or(FlashOtaError::BootedPartitionUnavailable)?;
     match booted.partition_type(){
-     PartitionType::App(AppPartitionSubType::Factory)=>None,
-     PartitionType::App(AppPartitionSubType::Ota0)=>Some(OtaSlot::A),
-     PartitionType::App(AppPartitionSubType::Ota1)=>Some(OtaSlot::B),
+     PartitionType::App(AppPartitionSubType::Factory)=>AppPartitionSubType::Factory,
+     PartitionType::App(AppPartitionSubType::Ota0)=>AppPartitionSubType::Ota0,
+     PartitionType::App(AppPartitionSubType::Ota1)=>AppPartitionSubType::Ota1,
      _=>return Err(FlashOtaError::UnsupportedBootedPartition),
     }
    };
-   let mut updater=OtaUpdater::new(flash,table_buffer).map_err(|_|FlashOtaError::UpdaterInitialization)?;
-   // ESP-IDF can boot the factory image when OTA selection metadata is corrupt.
-   // In that one safe state, restore the documented factory baseline before
-   // selecting ota_0. Never rewrite OTA metadata while an OTA slot is running.
-   let selection = match updater.next_partition() {
-    Ok(selection) => selection,
-    Err(esp_bootloader_esp_idf::partitions::Error::Invalid) if booted_slot.is_none() => {
-     updater.reset_data().map_err(|_|FlashOtaError::OtaDataRecoveryFailed)?;
-     updater.next_partition().map_err(map_target_selection_error)?
-    }
-    Err(error) => return Err(map_target_selection_error(error)),
+   let booted_slot=match booted_subtype {
+    AppPartitionSubType::Factory=>None,
+    AppPartitionSubType::Ota0=>Some(OtaSlot::A),
+    AppPartitionSubType::Ota1=>Some(OtaSlot::B),
+    _=>return Err(FlashOtaError::UnsupportedBootedPartition),
    };
-   let (region,subtype)=selection;
-   let capacity=u32::try_from(region.capacity()).map_err(|_|FlashOtaError::UnsupportedTarget)?;
-   drop(region);drop(updater);Ok((booted_slot,subtype,capacity))
+   let mut updater=OtaUpdater::new(flash,table_buffer).map_err(|_|FlashOtaError::UpdaterInitialization)?;
+
+   // ESP-IDF can use one valid OTA-data sector when its peer is torn.
+   // esp-bootloader-esp-idf 0.7.0 reads both entries strictly and rejects the
+   // selection if either entry is invalid. The booted app is authoritative:
+   // repair invalid or stale metadata to that app before choosing a write slot.
+   let selected=updater.ota_data().and_then(|mut ota|ota.current_app_partition());
+   let needs_recovery=match selected {
+    Ok(selected)=>selected!=booted_subtype,
+    Err(esp_bootloader_esp_idf::partitions::Error::Invalid)=>true,
+    Err(error)=>return Err(map_target_selection_error(error)),
+   };
+   if needs_recovery {
+    updater.reset_data().map_err(|_|FlashOtaError::OtaDataRecoveryFailed)?;
+    if booted_subtype!=AppPartitionSubType::Factory {
+     updater.ota_data().map_err(map_target_selection_error)?
+      .set_current_app_partition(booted_subtype)
+      .map_err(|_|FlashOtaError::OtaDataRecoveryFailed)?;
+    }
+    let recovered=updater.ota_data().and_then(|mut ota|ota.current_app_partition())
+     .map_err(map_target_selection_error)?;
+    if recovered!=booted_subtype{return Err(FlashOtaError::OtaDataRecoveryVerificationFailed)}
+   }
+
+   // Select the inactive slot from the image actually executing, not from a
+   // potentially stale OTA sequence number.
+   let subtype=match booted_subtype {
+    AppPartitionSubType::Factory|AppPartitionSubType::Ota1=>AppPartitionSubType::Ota0,
+    AppPartitionSubType::Ota0=>AppPartitionSubType::Ota1,
+    _=>return Err(FlashOtaError::UnsupportedTarget),
+   };
+   drop(updater);
+   let capacity={
+    let table=read_partition_table(flash,table_buffer).map_err(|_|FlashOtaError::TargetPartitionRead)?;
+    let entry=table.find_partition(PartitionType::App(subtype))
+     .map_err(|_|FlashOtaError::TargetPartitionRead)?
+     .ok_or(FlashOtaError::TargetPartitionMissing)?;
+    let region=entry.as_auto_flash_region(flash);
+    u32::try_from(region.capacity()).map_err(|_|FlashOtaError::UnsupportedTarget)?
+   };
+   Ok((booted_slot,subtype,capacity))
   })?;
   let slot=match subtype {AppPartitionSubType::Ota0=>OtaSlot::A,AppPartitionSubType::Ota1=>OtaSlot::B,_=>return Err(FlashOtaError::UnsupportedTarget)};
   Ok(Self{flash,table_buffer,slot,subtype,capacity,booted_slot})
@@ -167,10 +200,13 @@ impl OtaFlash for FlashOtaAdapter<'_>{
   flash.lock(|flash|{
    let mut flash=flash.borrow_mut();let flash=&mut *flash;
    let mut updater=OtaUpdater::new(flash,table_buffer).map_err(|_|FlashOtaError::ActivationUpdaterInitialization)?;
-   let (region,next)=updater.next_partition().map_err(|_|FlashOtaError::ActivationTargetSelection)?;
-   drop(region);
-   if next!=self.subtype{return Err(FlashOtaError::ActivationTargetChanged)}
-   updater.activate_next_partition().map_err(|_|FlashOtaError::BootSelectionActivation)
+   let mut ota=updater.ota_data().map_err(|_|FlashOtaError::ActivationTargetSelection)?;
+   ota.set_current_app_partition(self.subtype).map_err(|_|FlashOtaError::BootSelectionActivation)?;
+   ota.set_current_ota_state(OtaImageState::New).map_err(|_|FlashOtaError::BootSelectionActivation)?;
+   let selected=ota.current_app_partition().map_err(|_|FlashOtaError::ActivationTargetSelection)?;
+   let state=ota.current_ota_state().map_err(|_|FlashOtaError::ActivationTargetSelection)?;
+   if selected!=self.subtype||state!=OtaImageState::New{return Err(FlashOtaError::ActivationTargetChanged)}
+   Ok(())
   })
  }
 }
