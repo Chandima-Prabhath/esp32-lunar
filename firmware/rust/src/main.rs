@@ -78,34 +78,46 @@ async fn ota_button_task(
                     continue;
                 }
             }
-            let channel = if web_requested { UpdateChannel::Stable } else { UpdateChannel::Development };
-            crate::log_info_auto!("main", "OTA requested through {} channel; fetching signed release from GitHub...", if web_requested { "stable" } else { "development" });
+
+            let channel = if web_requested {
+                UpdateChannel::Stable
+            } else {
+                UpdateChannel::Development
+            };
+            crate::log_info_auto!(
+                "main",
+                "OTA requested through {} channel; fetching signed release from GitHub...",
+                if web_requested { "stable" } else { "development" }
+            );
             platform::device_status::begin_update();
             let ota_future = platform::ota::check_and_install(stack, flash, table_buffer, channel);
-                let ota_future_size = core::mem::size_of_val(&ota_future);
-                crate::log_info_auto!("main", "OTA operation future size: {} bytes", ota_future_size);
-                report_heap("before OTA operation");
-                match ota_future.await {
-                    Ok(()) => {
-                        platform::device_status::set_stage(platform::device_status::OtaStage::Restarting);
-                        crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
-                        // GPIO0 must be high at reset or the ROM enters download mode.
-                        while button.is_low() { Timer::after(Duration::from_millis(100)).await; }
-                        crate::log_info_auto!("main", "Rebooting into the candidate slot.");
-                        // Let the UART record drain before the software reset.
-                        Timer::after(Duration::from_millis(250)).await;
-                        esp_hal::system::software_reset();
+            let ota_future_size = core::mem::size_of_val(&ota_future);
+            crate::log_info_auto!("main", "OTA operation future size: {} bytes", ota_future_size);
+            report_heap("before OTA operation");
+
+            match ota_future.await {
+                Ok(()) => {
+                    platform::device_status::set_stage(platform::device_status::OtaStage::Restarting);
+                    crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
+                    // GPIO0 must be high at reset or the ROM enters download mode.
+                    while button.is_low() {
+                        Timer::after(Duration::from_millis(100)).await;
                     }
-                    Err(error) => {
-                        platform::device_status::fail(1);
-                        crate::log_error_auto!("main", "OTA check/install failed: {error:?}");
-                    },
+                    crate::log_info_auto!("main", "Rebooting into the candidate slot.");
+                    Timer::after(Duration::from_millis(250)).await;
+                    esp_hal::system::software_reset();
                 }
-                report_heap("after OTA operation");
-                // Require a release before another attempt so one long press
-                // cannot repeatedly start downloads or rewrite OTA metadata.
-                if !web_requested {
-                    while button.is_low() { Timer::after(Duration::from_millis(100)).await; }
+                Err(error) => {
+                    platform::device_status::fail(1);
+                    crate::log_error_auto!("main", "OTA check/install failed: {error:?}");
+                }
+            }
+
+            report_heap("after OTA operation");
+            // Require a release before another physical-button attempt.
+            if !web_requested {
+                while button.is_low() {
+                    Timer::after(Duration::from_millis(100)).await;
                 }
             }
         }

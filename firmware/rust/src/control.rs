@@ -326,7 +326,7 @@ async fn write_response(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<
     Ok(())
 }
 
-fn handle_path(path: &[u8]) -> (&'static str, String<192>) {
+fn handle_path(path: &[u8]) -> (&'static str, String<512>) {
     let mut status = "200 OK";
     let state = match path {
         b"/api/state" => {},
