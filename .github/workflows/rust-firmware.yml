@@ -440,17 +440,20 @@ jobs:
           esptool, package manager or internet connection is required to flash.
 
           Development validation image only; not a production/client release.
-          First boot prompts for Wi-Fi credentials over serial. Credentials are
-          stored in plain flash on this development prototype, never logged and
-          not exposed through HTTP. The device then connects in station mode and
-          serves the local control app. Power, brightness and steady/breathing/
-          pulse scenes are supported; LED output is simulated until the physical
-          driver is finalized. After Wi-Fi connects, hold BOOT (GPIO0) for 3
-          seconds to request a development OTA from GitHub Releases. HTTPS uses
-          TLS 1.3 without server-certificate verification; the Ed25519 manifest
-          signature and image digest remain mandatory. A successful update is
-          staged for the next power cycle. This prototype uses unknown board
-          revision sentinel 0 for development only; production OTA is blocked.
+          On first boot, the device opens a temporary WPA2 setup network named
+          MoonLamp-Setup-xxxxxx (suffix derived from the device MAC). Join it
+          with the shared setup password: moonlamp-setup. The captive portal
+          collects Wi-Fi credentials; credentials are saved only after the
+          station connects successfully. The setup access point then shuts down.
+          The local control dashboard is available on the customer's Wi-Fi.
+          Power, brightness and steady/breathing/pulse scenes are supported;
+          LED output remains simulated until the physical driver is finalized.
+          After Wi-Fi connects, hold BOOT (GPIO0) for 3 seconds to request a
+          development OTA from GitHub Releases. HTTPS uses TLS 1.3 without
+          server-certificate verification; the Ed25519 manifest signature and
+          image digest remain mandatory. A successful update is staged for the
+          next power cycle. Production OTA remains blocked until board revision
+          identity is verified.
 
           Verify integrity with: sha256sum --check SHA256SUMS
           EOF
