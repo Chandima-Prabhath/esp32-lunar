@@ -202,7 +202,20 @@ async fn main(spawner: Spawner) -> ! {
     // Provisional onboard-LED mapping for this classic ESP32 trial.
     // GPIO2 is a strapping pin; the application initializes it only after boot.
     #[cfg(feature = "chip-esp32")]
-    let status_led = platform::board::configure_status_led(peripherals.GPIO2);
+    let mut status_led = platform::board::configure_status_led(peripherals.GPIO2);
+
+    // Direct, scheduler-independent GPIO self-test. This runs immediately
+    // after HAL initialization, before heap, Wi-Fi, or Embassy task startup.
+    // Alternating both levels distinguishes pin control from task scheduling
+    // and works with either active-high or active-low onboard LED wiring.
+    #[cfg(feature = "chip-esp32")]
+    {
+        let delay = esp_hal::delay::Delay::new();
+        for _ in 0..4 {
+            status_led.toggle();
+            delay.delay_millis(250);
+        }
+    }
 
     // Console routing is a board-profile decision, not a chip-family default.
     #[cfg(feature = "chip-esp32")]
