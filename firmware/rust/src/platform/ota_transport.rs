@@ -31,12 +31,13 @@ const TCP_BUFFER_SIZE: usize = 2048;
 const RESPONSE_BUFFER_SIZE: usize = 2048;
 const REDIRECT_BUFFER_SIZE: usize = 2048;
 
-// Keep the TLS record workspace at Nanofish's supported 4 KiB default.
-// A 16 KiB record workspace makes the async TLS connection future excessively
-// large for this ESP32 task's constrained runtime memory. TLS peers may split
-// handshake data across records; do not reserve the protocol maximum here.
-// GitHub's signed redirect URL needs more than the 512-byte small request
-// buffer, so size the request buffer independently.
+// Nanofish stores these record buffers inside its async connection future.
+// They therefore contribute to the statically allocated Embassy task future
+// and its poll-time working set; they are not separately heap allocated.
+// Keep the record workspace at 4 KiB instead of reserving 16 KiB per direction.
+// TLS peers may split handshake data across records, so a protocol-maximum
+// record buffer is not required. GitHub's signed redirect URL needs more than
+// the 512-byte small request buffer, so size the request buffer independently.
 type EspHttpTlsClient<'a> = HttpTlsClient<'a, EspTlsRng, 2048, 4096, 2048>;
 
 /// Adapter from the ESP32 hardware RNG to embedded-tls' rand_core 0.6 API.
