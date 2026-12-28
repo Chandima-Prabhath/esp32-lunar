@@ -32,7 +32,7 @@ const RELEASE_ASSET_HOSTS: [&str; 2] = [
 ];
 const TCP_BUFFER_SIZE: usize = 2048;
 // Manifest and streamed-image responses contain only small HTTP headers.
-const RESPONSE_BUFFER_SIZE: usize = 1024;
+const RESPONSE_BUFFER_SIZE: usize = 2048;
 // GitHub's signed asset redirect is carried in both the response header and
 // the subsequent request target. Keep one bounded 4 KiB workspace for it.
 const REDIRECT_BUFFER_SIZE: usize = 8192;
@@ -315,7 +315,12 @@ where
     }
 
     result.map_err(|error| {
-        crate::log_warn_auto!("ota", "GitHub HTTP stream failed: {:?}", error);
+        crate::log_warn_auto!(
+            "ota",
+            "GitHub HTTP stream failed ({}-byte response buffer): {:?}",
+            response_buffer.len(),
+            error
+        );
         OtaTransportError::HttpTransport
     })
 }
