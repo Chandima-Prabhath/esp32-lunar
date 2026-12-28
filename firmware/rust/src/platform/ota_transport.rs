@@ -36,6 +36,7 @@ const REDIRECT_BUFFER_SIZE: usize = 2048;
 // TLS 1.3 permits 16 KiB plaintext plus record overhead (16,640 bytes total).
 const TLS_MAX_RECORD_SIZE: usize = 16_640;
 const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;
+const _: () = assert!(TLS_READ_BUFFER_SIZE >= TLS_MAX_RECORD_SIZE);
 const TLS_WRITE_BUFFER_SIZE: usize = 2048;
 const HTTP_REQUEST_BUFFER_SIZE: usize = 2048;
 
