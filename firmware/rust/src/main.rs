@@ -73,6 +73,7 @@ async fn ota_button_task(
             Timer::after(Duration::from_secs(3)).await;
             if button.is_low() {
                 crate::log_info_auto!("main", "Development OTA requested. Fetching signed release from GitHub...");
+                platform::status_led::set_mode(platform::status_led::Mode::Updating);
                 let ota_future = platform::ota::check_and_install(
                     stack,
                     flash,
@@ -84,6 +85,7 @@ async fn ota_button_task(
                 report_heap("before OTA operation");
                 match ota_future.await {
                     Ok(()) => {
+                        platform::status_led::set_mode(platform::status_led::Mode::Restarting);
                         crate::log_info_auto!("main", "OTA image activated; waiting for BOOT release before reboot.");
                         // GPIO0 must be high at reset or the ROM enters download mode.
                         while button.is_low() {
@@ -94,7 +96,10 @@ async fn ota_button_task(
                         Timer::after(Duration::from_millis(250)).await;
                         esp_hal::system::software_reset();
                     }
-                    Err(error) => crate::log_error_auto!("main", "OTA check/install failed: {error:?}"),
+                    Err(error) => {
+                        platform::status_led::set_mode(platform::status_led::Mode::Error);
+                        crate::log_error_auto!("main", "OTA check/install failed: {error:?}");
+                    },
                 }
                 report_heap("after OTA operation");
                 // Require a release before another attempt so one long press
@@ -193,6 +198,11 @@ fn read_serial_line(
 async fn main(spawner: Spawner) -> ! {
     let config = platform::board::hal_config();
     let peripherals = esp_hal::init(config);
+
+    // Provisional onboard-LED mapping for this classic ESP32 trial.
+    // GPIO2 is a strapping pin; the application initializes it only after boot.
+    #[cfg(feature = "chip-esp32")]
+    let status_led = platform::board::configure_status_led(peripherals.GPIO2);
 
     // Console routing is a board-profile decision, not a chip-family default.
     #[cfg(feature = "chip-esp32")]
@@ -464,6 +474,8 @@ async fn main(spawner: Spawner) -> ! {
         spawner,
         &settings,
     );
+    #[cfg(feature = "chip-esp32")]
+    spawner.spawn(platform::status_led::task(status_led).unwrap());
     control::initialize_state(settings.power, settings.brightness, settings.scene);
     spawner.spawn(control::server(stack, store, settings).unwrap());
     spawner.spawn(control::output_task().unwrap());

@@ -6,6 +6,7 @@
 use esp_hal::{
     Blocking,
     clock::CpuClock,
+    gpio::{Level, Output, OutputConfig},
     peripherals::UART1,
     uart::{Config as UartConfig, Uart},
 };
@@ -17,6 +18,15 @@ include!(concat!(env!("OUT_DIR"), "/board_profile.rs"));
 /// Clock policy for the current engineering profiles.
 pub fn hal_config() -> esp_hal::Config {
     esp_hal::Config::default().with_cpu_clock(CpuClock::_80MHz)
+}
+
+/// Configure the provisional onboard blue LED on GPIO2.
+///
+/// GPIO2 is a classic ESP32 strapping pin. The output is initialized low
+/// (LED off for this active-high trial) after ROM strap sampling has completed.
+#[cfg(feature = "chip-esp32")]
+pub fn configure_status_led(pin: esp_hal::peripherals::GPIO2<'static>) -> Output<'static> {
+    Output::new(pin, Level::Low, OutputConfig::default())
 }
 
 /// Configure the prototype's confirmed USB-UART receive route.

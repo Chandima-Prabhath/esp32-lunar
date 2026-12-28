@@ -126,6 +126,7 @@ async fn connection_task(mut controller: WifiController<'static>) {
     let mut backoff = ReconnectBackoff::new();
 
     loop {
+        crate::platform::status_led::set_mode(crate::platform::status_led::Mode::WifiConnecting);
         crate::log_info_auto!("network", "Connecting to the configured access point...");
         match controller.connect_async().await {
             Ok(info) => {
@@ -205,6 +206,7 @@ async fn network_monitor(stack: Stack<'static>) {
         .await
         {
             Ok(()) => {
+                crate::platform::status_led::set_mode(crate::platform::status_led::Mode::Ready);
                 if let Some(config) = stack.config_v4() {
                     crate::log_info_auto!("network", "DHCP IPv4 configuration acquired: {config:?}");
                 }
@@ -220,6 +222,7 @@ async fn network_monitor(stack: Stack<'static>) {
                     .await
                     {
                         Ok(()) => {
+                            crate::platform::status_led::set_mode(crate::platform::status_led::Mode::WifiConnecting);
                             crate::log_warn_auto!("network", "DHCP configuration lost; waiting for network recovery.");
                             break;
                         }
