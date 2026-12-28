@@ -203,7 +203,9 @@ async fn main(spawner: Spawner) -> ! {
     // Wi-Fi's driver and scheduler require dynamic memory. Reclaim the
     // dedicated uninitialized RAM region and add a second bounded heap.
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
-    esp_alloc::heap_allocator!(size: 36 * 1024);
+    // The OTA task now keeps its large TLS/TCP workspace on-demand. Reuse
+    // part of the recovered static RAM for a larger general-purpose heap.
+    esp_alloc::heap_allocator!(size: 64 * 1024);
 
     crate::log_info_auto!("main", "ESP32 Lunar Rust experiment");
     crate::log_info_auto!("main", "Target: {TARGET_LABEL} (selected by an explicit build feature)");

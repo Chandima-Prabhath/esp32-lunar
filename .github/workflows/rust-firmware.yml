@@ -225,6 +225,7 @@ jobs:
           grep -Fq 'pub struct OtaTransportWorkspace' src/platform/ota_transport.rs
           grep -Fq 'try_reserve_exact(OTA_WORKSPACE_SIZE)' src/platform/ota_transport.rs
           grep -Fq 'WIFI_DYNAMIC_RX_BUFFER_COUNT: u16 = 8;' src/platform/network.rs
+          grep -Fq 'heap_allocator!(size: 64 * 1024)' src/main.rs
           grep -Fq 'const REDIRECT_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;' src/platform/ota_transport.rs
@@ -289,6 +290,14 @@ jobs:
           elf=target/xtensa-esp32-none-elf/release/lunar-rust-esp32
           xtensa-esp32-elf-size -A "$elf" | tee target/xtensa-esp32-none-elf/release/size-report.txt
           xtensa-esp32-elf-nm -S --size-sort "$elf" | tail -n 50 | tee target/xtensa-esp32-none-elf/release/largest-symbols.txt
+          ota_pool_hex="$(xtensa-esp32-elf-nm -S "$elf" | awk '/ota_button_task4POOL/ { print $2; exit }')"
+          test -n "$ota_pool_hex"
+          ota_pool_bytes=$((16#$ota_pool_hex))
+          if (( ota_pool_bytes > 32768 )); then
+            echo "OTA task pool exceeds the 32 KiB static-memory budget: $ota_pool_bytes bytes" >&2
+            exit 1
+          fi
+          printf 'OTA task pool: %s bytes (32 KiB budget)\n' "$ota_pool_bytes"
           test -s target/lunar-rust-esp32.map
           cp target/lunar-rust-esp32.map target/classic-esp32-release.map
 
