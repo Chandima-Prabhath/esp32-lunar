@@ -493,6 +493,11 @@ fn validate_response(
     expected_length: u32,
 ) -> Result<(), OtaTransportError> {
     if response.status_code != StatusCode::Ok {
+        crate::log_warn_auto!(
+            "ota",
+            "HTTP response rejected: status={} expected=200",
+            response.status_code.as_u16()
+        );
         return Err(OtaTransportError::InvalidHttpResponse);
     }
     let mut content_length_count = 0usize;
@@ -508,14 +513,30 @@ fn validate_response(
             || header.name.eq_ignore_ascii_case("location")
             || header.name.eq_ignore_ascii_case("trailer")
         {
+            crate::log_warn_auto!(
+                "ota",
+                "HTTP response rejected: unsupported header {}",
+                header.name
+            );
             return Err(OtaTransportError::InvalidHttpResponse);
         }
     }
+    let actual_length = response.content_length();
+    let actual_type = response.content_type();
     if content_length_count != 1
-        || response.content_length() != Some(expected_length as usize)
+        || actual_length != Some(expected_length as usize)
         || content_type_count != 1
-        || response.content_type() != Some("application/octet-stream")
+        || actual_type != Some("application/octet-stream")
     {
+        crate::log_warn_auto!(
+            "ota",
+            "HTTP response headers rejected: content-length count={} value={:?} expected={}, content-type count={} value={:?} expected=application/octet-stream",
+            content_length_count,
+            actual_length,
+            expected_length,
+            content_type_count,
+            actual_type
+        );
         return Err(OtaTransportError::InvalidHttpResponse);
     }
     Ok(())
