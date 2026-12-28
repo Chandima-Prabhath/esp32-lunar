@@ -17,7 +17,7 @@ use nanofish::{
 };
 use rand_core::{CryptoRng, RngCore};
 
-const REQUEST_BYTES: usize = 4096;
+const REQUEST_BYTES: usize = 8192;
 const REDIRECT_RESPONSE_BYTES: usize = 8192;
 const RESPONSE_BYTES: usize = 2048;
 // Match embedded-tls' documented maximum encrypted TLS record capacity.

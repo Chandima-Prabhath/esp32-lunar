@@ -42,13 +42,13 @@ const TLS_MAX_RECORD_SIZE: usize = 16_640;
 const TLS_READ_BUFFER_SIZE: usize = TLS_MAX_RECORD_SIZE;
 const _: () = assert!(TLS_READ_BUFFER_SIZE >= TLS_MAX_RECORD_SIZE);
 const TLS_WRITE_BUFFER_SIZE: usize = 2048;
-const HTTP_REQUEST_BUFFER_SIZE: usize = 4096;
+const HTTP_REQUEST_BUFFER_SIZE: usize = 8192;
 
 // TLS record buffers are bounded and live in the HTTPS request future. The
 // read workspace accommodates a complete maximum-size TLS record; the write
 // workspace remains 2 KiB because outgoing records are deliberately chunked.
-// A separate 4 KiB redirect workspace is reused in-place for the long
-// Location header and the following signed-URL request. Small response
+// The redirect workspace holds GitHub's long Location header. Nanofish's
+// separate 8 KiB request workspace must also hold the signed asset URL. Small response
 // workspaces remain sufficient for manifest and streamed-image headers.
 
 const OTA_WORKSPACE_SIZE: usize = 2 * TCP_BUFFER_SIZE
