@@ -314,10 +314,14 @@ fn live_dev_release_ota_assets_match_signed_manifest_and_response_policy() {
         lunar_core::update::SIGNED_MANIFEST_SIZE as u32,
     )
     .expect("live manifest response must satisfy production OTA header policy");
-    let signed = lunar_core::update::SignedUpdateManifest::parse(
-        manifest_response.body.as_bytes(),
-    )
-    .expect("parse live signed OTA manifest");
+    let manifest_bytes = manifest_response.body.as_bytes();
+    println!(
+        "Live manifest prefix ({} bytes): {:02x?}",
+        manifest_bytes.len().min(32),
+        &manifest_bytes[..manifest_bytes.len().min(32)]
+    );
+    let signed = lunar_core::update::SignedUpdateManifest::parse(manifest_bytes)
+        .expect("parse live signed OTA manifest");
     assert!(signed.verify_release_key(), "live manifest signature is invalid");
     assert_eq!(signed.manifest.channel, lunar_core::update::UpdateChannel::Development);
     let expected_length = signed.manifest.image_size;
