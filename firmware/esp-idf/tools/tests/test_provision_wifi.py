@@ -1,4 +1,6 @@
+import csv
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,6 +12,25 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CredentialRecordTests(unittest.TestCase):
+    def test_nvs_csv_has_three_real_rows_and_correct_namespace_key(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            csv_path = root / "nvs.csv"
+            record_path = root / "wifi-record.bin"
+            record_path.write_bytes(MODULE.encode_record("Home", "12345678"))
+
+            MODULE.write_nvs_csv(csv_path, record_path)
+
+            with csv_path.open(encoding="utf-8", newline="") as csv_file:
+                rows = list(csv.reader(csv_file))
+            self.assertEqual(
+                rows,
+                [
+                    ["key", "type", "encoding", "value"],
+                    ["product", "namespace", "", ""],
+                    ["wifi_v1", "file", "binary", str(record_path)],
+                ],
+            )
     def test_open_network(self):
         self.assertEqual(
             MODULE.encode_record("MoonLamp", ""),

@@ -39,6 +39,15 @@ def encode_record(ssid: str, password: str) -> bytes:
     return RECORD_HEADER + bytes((len(ssid_bytes), len(password_bytes))) + ssid_bytes + password_bytes
 
 
+def write_nvs_csv(csv_path: Path, record_path: Path) -> None:
+    """Write the exact three-row CSV schema consumed by Espressif's generator."""
+    with csv_path.open("w", encoding="utf-8", newline="") as csv_file:
+        writer = csv.writer(csv_file, lineterminator="\\n")
+        writer.writerow(("key", "type", "encoding", "value"))
+        writer.writerow(("product", "namespace", "", ""))
+        writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
+
+
 def run(command: list[str], *, capture: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
@@ -81,11 +90,7 @@ def main() -> int:
         csv_path = temp / "nvs.csv"
         image_path = temp / "nvs_product.bin"
         record_path.write_bytes(record)
-        with csv_path.open("w", encoding="utf-8", newline="") as csv_file:
-            writer = csv.writer(csv_file, lineterminator="\\n")
-            writer.writerow(("key", "type", "encoding", "value"))
-            writer.writerow(("product", "namespace", "", ""))
-            writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
+        write_nvs_csv(csv_path, record_path))
 
         print("Installing pinned flashing and NVS utilities into a temporary directory...")
         run([
