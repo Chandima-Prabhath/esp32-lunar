@@ -57,12 +57,6 @@ def main() -> int:
     parser.add_argument("--port", default="/dev/ttyUSB0", help="serial port (default: /dev/ttyUSB0)")
     args = parser.parse_args()
 
-    try:
-        version = run([sys.executable, "-m", "esptool", "version"], capture=True)
-        print(version.stdout.strip())
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        parser.error("esptool is unavailable. Install it with: python3 -m pip install esptool==5.1.0")
-
     ssid = input("Test Wi-Fi SSID: ")
     password = getpass.getpass("Wi-Fi password (blank for open network): ")
     try:
@@ -93,12 +87,17 @@ def main() -> int:
             writer.writerow(("product", "namespace", "", ""))
             writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
 
-        print(f"Installing temporary Espressif NVS generator {NVS_GENERATOR_VERSION}...")
+        print("Installing pinned flashing and NVS utilities into a temporary directory...")
         run([
             sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
             "--quiet", "--target", str(python_target),
+            "esptool==5.1.0",
             f"esp-idf-nvs-partition-gen=={NVS_GENERATOR_VERSION}",
         ])
+        tool_env = os.environ.copy()
+        tool_env["PYTHONPATH"] = str(python_target) + os.pathsep + tool_env.get("PYTHONPATH", "")
+        version = run([sys.executable, "-m", "esptool", "version"], capture=True, env=tool_env)
+        print(version.stdout.strip())
         generator_env = os.environ.copy()
         generator_env["PYTHONPATH"] = str(python_target) + os.pathsep + generator_env.get("PYTHONPATH", "")
         run([
