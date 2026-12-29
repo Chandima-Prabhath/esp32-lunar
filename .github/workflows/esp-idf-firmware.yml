@@ -92,6 +92,7 @@ jobs:
           mkdir -p dist
           install -m 0644 build/bootloader/bootloader.bin dist/bootloader.bin
           install -m 0644 build/partition_table/partition-table.bin dist/partition-table.bin
+          install -m 0644 build/ota_data_initial.bin dist/ota_data_initial.bin
           install -m 0644 build/esp32_lunar.bin dist/esp32_lunar.bin
           {
             printf 'commit=%s\n' "$GITHUB_SHA"
@@ -100,11 +101,12 @@ jobs:
             printf 'esp_idf=v6.1.1\n'
             printf 'bootloader_offset=0x1000\n'
             printf 'partition_table_offset=0x10000\n'
+            printf 'otadata_offset=0x17000\n'
             printf 'application_offset=0x20000\n'
             printf 'nvs_partitions=not_written\n'
             printf 'efuses=not_touched\n'
           } > dist/BUILD_INFO
-          (cd dist && sha256sum bootloader.bin partition-table.bin esp32_lunar.bin BUILD_INFO > SHA256SUMS)
+          (cd dist && sha256sum bootloader.bin partition-table.bin ota_data_initial.bin esp32_lunar.bin BUILD_INFO > SHA256SUMS)
           (cd dist && sha256sum --check SHA256SUMS)
 
       - name: Upload one-shot flash package

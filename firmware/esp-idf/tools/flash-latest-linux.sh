@@ -100,7 +100,7 @@ mkdir -p "$TMP/package"
 unzip -q "$TMP/flash-package.zip" -d "$TMP/package"
 cd "$TMP/package"
 
-for file in bootloader.bin partition-table.bin esp32_lunar.bin BUILD_INFO SHA256SUMS; do
+for file in bootloader.bin partition-table.bin ota_data_initial.bin esp32_lunar.bin BUILD_INFO SHA256SUMS; do
   if [[ ! -s "$file" ]]; then
     echo "Flash package is missing '$file'." >&2
     exit 1
@@ -133,13 +133,14 @@ fi
 
 echo
 echo "Flashing classic ESP32 development firmware to $PORT..."
-echo "Only bootloader, partition table and OTA slot A are written."
-echo "The NVS partitions are not written; no full-chip erase or eFuse operation is performed."
+echo "Writing bootloader, partition table, OTA selection metadata and OTA slot A."
+echo "NVS partitions are not written; no full-chip erase or eFuse operation is performed."
 python3 -m esptool \
   --chip esp32 --port "$PORT" --baud 460800 \
-  write-flash --flash-size 4MB \
+  write-flash --flash-mode dio --flash-freq 40m --flash-size 4MB \
   0x1000 bootloader.bin \
   0x10000 partition-table.bin \
+  0x17000 ota_data_initial.bin \
   0x20000 esp32_lunar.bin
 
 echo
