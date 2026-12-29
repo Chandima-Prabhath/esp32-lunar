@@ -25,7 +25,7 @@ The initial application deliberately does only platform bring-up and baseline di
 - detects physical flash capacity;
 - reports reset reason and initial free/minimum heap.
 
-It does not initialize Wi-Fi, create FreeRTOS application tasks, drive an LED, enable OTA, or configure production security. Those capabilities will be added only after their design and acceptance criteria are established.
+It does not initialize Wi-Fi, create FreeRTOS application tasks, drive an LED, enable OTA, or configure production security. A host-tested, versioned Wi-Fi credential-record codec defines bounded serialization only; it is not connected to NVS or the Wi-Fi driver and does not provide encryption.
 
 ## Partition layout
 

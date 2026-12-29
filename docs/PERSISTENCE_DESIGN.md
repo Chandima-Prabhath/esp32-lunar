@@ -1,6 +1,6 @@
 # Persistent configuration and NVS design
 
-**Status:** proposed design; implementation not started  
+**Status:** credential-record format implemented and host-tested; NVS persistence and Wi-Fi integration not started  
 **Platform:** native ESP-IDF v6.1.1, initial classic ESP32 4 MiB target  
 **Scope:** customer settings, Wi-Fi credentials, pairing metadata, schema migration and power-loss behavior  
 **Dependencies:** connectivity, local-control ownership and production security decisions
@@ -34,6 +34,8 @@ A separate product NVS partition is the recommended direction. Its size must be 
 ## 3. Proposed logical schema
 
 Use short NVS namespace/key names within ESP-IDF limits. Keep schema versioning explicit.
+
+The first implementation slice is `firmware/esp-idf/components/product_config/moonlamp_wifi_credential_record.c`. It encodes a single bounded record with a four-byte magic, format version, explicit SSID/password byte lengths and raw bytes. The codec rejects unknown versions, invalid lengths, truncation and trailing bytes. It deliberately does not decide whether open networks or particular authentication modes are allowed. It is not encryption, authentication, persistence or a credential policy. Host tests exercise round trips, maximum bounds and malformed records under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 | Logical record | Contents | Write frequency |
 |---|---|---|
