@@ -7,8 +7,6 @@ on:
       - "firmware/rust/**"
       - ".github/workflows/rust-firmware.yml"
       - "relay/**"
-      - ".gitignore"
-      - "POLICIES.md"
   pull_request:
     branches: [dev]
     paths:

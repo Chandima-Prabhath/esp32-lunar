@@ -6,7 +6,7 @@ CI must be scoped to the implementation it validates.
 
 - The legacy Rust workflow is regression coverage for the retained `firmware/rust/` prototype and associated Rust release/relay tooling. It must not run for documentation-only changes.
 - The native ESP-IDF workflow will validate `firmware/esp-idf/`, its component/build configuration, partition definitions, and the workflow/tooling that builds it.
-- Documentation, product requirements and architecture-note changes should use lightweight Markdown/link checks only, not compile or package firmware.
+- Documentation, product requirements and architecture-note changes must not compile or package firmware. A separate lightweight Markdown/link check may be added if useful.
 - Workflow dispatch is reserved for explicitly requested validation or release operations. A normal push must never publish OTA firmware or production artifacts.
 
 ## What CI does not prove

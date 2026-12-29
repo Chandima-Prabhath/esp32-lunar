@@ -144,3 +144,17 @@ These require product/security decisions, not speculative code:
 - Secure Boot/Flash Encryption/NVS encryption manufacturing and recovery plan;
 - whether a factory app is worth its flash cost;
 - numerical boot, reconnect, heap, stack, current, thermal, OTA and soak-test acceptance limits.
+
+## 11. Official ESP-IDF references
+
+The design above is based on the ESP-IDF v6.1.1 documentation. Verify API details against the pinned release during implementation.
+
+- [Wi-Fi driver overview and event lifecycle](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/wifi-driver/overview.html)
+- [Unified provisioning](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/provisioning/provisioning.html)
+- [HTTP server](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/esp_http_server.html)
+- [ESP Local Control](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/esp_local_ctrl.html)
+- [mDNS component](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/mdns.html)
+- [NVS encryption](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/storage/nvs_encryption.html)
+- [OTA and application rollback](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html)
+- [ESP HTTPS OTA](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/esp_https_ota.html)
+- [ESP32 security overview](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/security.html)
