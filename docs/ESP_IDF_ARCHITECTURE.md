@@ -95,6 +95,8 @@ Use NVS transactions/commit semantics and power-cut tests. Schema migration must
 
 Credential-at-rest protection is a production requirement. ESP-IDF NVS encryption depends on a key-protection strategy and, for the standard flash-encryption-backed scheme, Flash Encryption. Design this with Secure Boot and the manufacturing flow together; do not invent a software-only obfuscation layer or burn eFuses during development.
 
+The persistence proposal defines versioned records, credential replacement semantics, schema migration, corruption recovery, partition separation and key protection: [Persistent configuration and NVS design](PERSISTENCE_DESIGN.md). The current 24 KiB NVS partition remains provisional until system/product data separation and encryption overhead are measured.
+
 ## 6. OTA and firmware trust
 
 Prefer ESP-IDF's native OTA partition APIs and `esp_https_ota`, with normal TLS server validation enabled. Never repeat the old choice to disable certificate/hostname validation.
@@ -181,6 +183,7 @@ These require product/security decisions, not speculative code:
 - final LED strip, driver and electrical design;
 - production module/flash size and board-revision identity source;
 - Secure Boot/Flash Encryption/NVS encryption manufacturing and recovery plan;
+- final system/product NVS partition split and capacity;
 - whether a factory app is worth its flash cost;
 - numerical boot, reconnect, heap, stack, current, thermal, OTA and soak-test acceptance limits.
 
