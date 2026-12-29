@@ -91,6 +91,20 @@ static void on_ip_event(
             xTaskNotify(s_reconnect_task, CONNECTIVITY_EVENT_GOT_IP, eSetBits);
         }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_LOST_IP) {
+        /*
+         * LOST_IP is delayed by the netif lost-IP timer. The station may
+         * already have reacquired an address by the time this event is
+         * dispatched, so reject a stale notification using the live netif.
+         * IP events are dispatched serially by the default event loop.
+         */
+        esp_netif_ip_info_t ip_info = {0};
+        if (s_sta_netif != NULL &&
+            esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
+            ip_info.ip.addr != 0U) {
+            ESP_LOGD(TAG, "Ignoring stale lost-IP event; IPv4 is present");
+            return;
+        }
+
         set_connectivity_state(MOONLAMP_CONNECTIVITY_RECONNECTING);
         ESP_LOGW(TAG, "Station lost its IPv4 address");
         if (s_reconnect_task != NULL) {
