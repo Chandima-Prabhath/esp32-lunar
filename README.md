@@ -1,43 +1,38 @@
 # ESP32 Lunar
 
-ESP32 Lunar is the firmware platform for the Moon Lamp product. The active device-firmware migration is to **native Espressif ESP-IDF (C/C++)** under `firmware/esp-idf/`. The previous Rust/esp-hal/Embassy implementation is retained as a read-only engineering reference during migration; it is not the target runtime.
+ESP32 Lunar is the firmware for the Moon Lamp product. The approved direction is a **requirements-led rebuild using native Espressif ESP-IDF (C/C++)**.
 
 ## Repository map
 
-- `firmware/esp-idf/`: native ESP-IDF application (active migration target).
-- `firmware/rust/`: previous prototype implementation, retained temporarily for behavioral and protocol reference only.
-- `firmware/rust/boards/`: historical board profiles and partition evidence; migrate authoritative geometry into the ESP-IDF project before retiring this directory.
-- `relay/`: legacy Cloudflare Worker source; not assumed to be part of the new OTA architecture.
-- `docs/`: architecture, migration, validation, release and production-status documentation.
-- `POLICIES.md`: engineering, security, release and manufacturing rules.
+- `firmware/esp-idf/`: native ESP-IDF application and active rebuild target.
+- `firmware/rust/`: previous prototype, consulted only as a reference for product behavior, known failures, safety goals and measured hardware facts. It is not an architectural template.
+- `docs/ESP_IDF_MIGRATION.md`: product requirements, rebuild principles, design process and acceptance gates.
+- `docs/`: architecture, validation, release and production-readiness documentation.
 
 ## Branch model
 
-- `experimental`: active engineering and migration.
+- `experimental`: active rebuild and engineering.
 - `dev`: integration branch.
 - `main`: production branch; promotion requires explicit approval and qualification.
 
 ## Platform direction
 
-- Native ESP-IDF, pinned to a reviewed stable release.
-- ESP-IDF owns Wi-Fi, TCP/IP, DNS, HTTP server/client, TLS, NVS, timers/tasks and OTA flash operations.
-- Use Espressif's supported components before introducing third-party networking stacks.
-- Keep product behavior separated from board-specific GPIO, LED-driver and hardware identity configuration.
-- The first physical target remains the classic ESP32 prototype with 4 MiB flash. Other MCU families require explicit board profiles and qualification.
+ESP-IDF should be used natively and idiomatically. The product requirements determine what the firmware must do; the ESP-IDF architecture determines how it should be implemented. Do not mechanically port Rust modules, task structure, protocols, buffers, partitions or workarounds.
 
-## Product requirements to preserve
+## Product goals
 
-- Credential-only customer Wi-Fi onboarding with captive portal and safe recovery.
-- Local dashboard and API, with bounded requests and authenticated state-changing operations before production.
-- Versioned persistent configuration and safe credential replacement.
-- Signed OTA metadata, image digest verification, inactive-slot installation, boot validation and rollback.
-- Runtime hardware compatibility checks; unknown or mismatched hardware must fail closed.
-- 24/7 operation with measured memory, watchdog, current and thermal margins.
+- Straightforward and secure customer Wi-Fi onboarding.
+- Reliable 24/7 standalone lamp operation with Wi-Fi control.
+- Responsive local dashboard/control experience and practical device discovery.
+- Safe persistent configuration and recovery.
+- Authenticated, compatibility-checked, integrity-verified OTA with rollback.
+- Hardware-profile gating for different MCU/module/flash variants.
+- Measured memory, watchdog, power and thermal margins.
 
-## Migration status
+## Status
 
-The migration plan and acceptance gates are in [ESP-IDF migration plan](docs/ESP_IDF_MIGRATION.md). No ESP-IDF image has been physically flashed or qualified yet. The existing Rust firmware is not a production release and remains untouched as historical reference until the ESP-IDF implementation has passed its replacement gates.
+The native ESP-IDF rebuild is approved and its requirements are documented. Implementation and physical qualification are pending. CI success alone does not authorize flashing or production deployment.
 
-## Safety boundaries
+## Safety
 
-CI success is not physical qualification. No physical flashing, OTA deployment, signing-key operation, eFuse programming or production release is permitted without explicit approval. See [production readiness](docs/PRODUCTION_READINESS.md) and [technical debt](docs/TECH_DEBT.md).
+No physical flashing, OTA deployment, signing-key operation, eFuse programming or production release without explicit approval.
