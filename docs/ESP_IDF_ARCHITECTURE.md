@@ -108,12 +108,17 @@ Anti-rollback is separate from ordinary rollback. Hardware eFuse anti-rollback i
 
 The classic ESP32 4 MiB board is the first validation profile, not the permanent product definition. The profile must state expected chip family/variant and revision range, flash size, board revision evidence, crystal and relevant electrical capabilities. Runtime identity checks must fail closed for an unsupported target.
 
-Do not copy the Rust partition CSV. First build a minimal native application and measure bootloader, partition table, application, NVS and security-key storage needs. Then compare:
-- two OTA slots with rollback and no factory app;
-- a factory/recovery app plus OTA slots, if the measured image fits;
-- serial/ROM recovery as a manufacturing/service fallback.
+Do not copy the Rust partition CSV. The first native baseline has been measured, and the 4 MiB prototype is now configured for ESP-IDF's two-large-OTA-slot layout as an initial capacity candidate:
+- `ota_0`: 1700 KiB;
+- `ota_1`: 1700 KiB;
+- NVS: 24 KiB;
+- OTA selection data: 8 KiB;
+- PHY init data: 4 KiB;
+- no factory app; erased OTA metadata boots the first OTA slot.
 
-A/B OTA recovery is mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
+The partition-table offset is moved from the default `0x8000` to `0x10000`. This reserves a larger bootloader region for the production security configuration. Espressif documents that Secure Boot V2 still has an absolute bootloader-size ceiling of 48 KiB (excluding its signature), so the bootloader must be measured again when security features are enabled. All application offsets in the built-in large-OTA table are auto-aligned after the partition table.
+
+This is a measured-development candidate, not yet the production layout. The app is currently only a diagnostic baseline; networking, provisioning, local control, TLS and OTA logic will increase its size. CI must verify that the generated table really describes a 4 MiB target and that both slots retain sufficient growth margin as features are added. Reassess data/security partitions and image headroom before calling the layout production-qualified. A/B OTA recovery remains mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
 
 ## 8. Lamp output boundary
 
@@ -124,6 +129,7 @@ The logical lamp model must not know about GPIO numbers, LEDC channels, PWM freq
 Before networking or OTA implementation:
 - pin an exact ESP-IDF release/toolchain and component dependencies;
 - create the smallest native project for the classic ESP32 target;
+- build against the prototype's actual 4 MiB flash configuration and two-slot OTA candidate;
 - compile and report app/bootloader/partition sizes;
 - report reset reason, chip/revision, detected flash size and app descriptor;
 - measure free/minimum heap and task stack high-water marks at defined checkpoints;
@@ -132,7 +138,17 @@ Before networking or OTA implementation:
 
 Then implement one subsystem at a time against its own design note and acceptance tests. CI should be path-filtered so documentation-only changes do not run firmware builds. No build artifact should be automatically flashed, deployed or published as a production/OTA release.
 
-## 10. Decisions still open
+## 10. Phase-A baseline (2026-12-29)
+
+The first successful native ESP-IDF v6.1.1 CI build produced:
+
+- Application binary: `0x22EC0` bytes (142,? bytes; verify the exact ELF total from the CI size report rather than inferring it from the padded binary).
+- Bootloader binary: `0x6530` bytes with the default `0x8000` partition-table offset; only `0xAD0` bytes remained before the partition table.
+- Initial CI configuration: ESP-IDF default 2 MiB flash setting and a single 1 MiB factory application partition. This was a compile baseline only, not representative of the prototype or OTA design.
+
+The next baseline corrects the flash setting to 4 MiB, selects the two-large-OTA-slot layout, enables bootloader application rollback support, and moves the partition-table offset to `0x10000` to reserve bootloader growth room for security features. CI will report the resulting real geometry and sizes. This does not enable Secure Boot, Flash Encryption, production signing, eFuse changes or deployment.
+
+## 11. Decisions still open
 
 These require product/security decisions, not speculative code:
 - exact browser provisioning UX and per-device setup authorization;
@@ -145,7 +161,7 @@ These require product/security decisions, not speculative code:
 - whether a factory app is worth its flash cost;
 - numerical boot, reconnect, heap, stack, current, thermal, OTA and soak-test acceptance limits.
 
-## 11. Official ESP-IDF references
+## 12. Official ESP-IDF references
 
 The design above is based on the ESP-IDF v6.1.1 documentation. Verify API details against the pinned release during implementation.
 

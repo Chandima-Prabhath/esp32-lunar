@@ -29,6 +29,6 @@ It does not initialize Wi-Fi, create FreeRTOS application tasks, drive an LED, e
 
 ## Partition layout
 
-No custom partition table is committed yet. The framework's default build configuration is temporary and is used only to establish a reproducible application-size baseline. It is not the final OTA layout and must not be treated as a production flashing package.
+The initial 4 MiB prototype configuration uses ESP-IDF's two-large-OTA-slot layout (two 1700 KiB app slots) with application rollback enabled. The partition-table offset is `0x10000` to reserve more room for the bootloader's future security configuration. This is a development capacity candidate, not a production-qualified partition table; app growth, NVS encryption/key storage, Secure Boot V2 bootloader size, recovery, and manufacturing requirements still need validation.
 
-The final layout will be designed after measuring the native application and deciding the recovery/security partition requirements. No hardware flashing or deployment is part of this project stage.
+The baseline does not enable Secure Boot, Flash Encryption, production signing, eFuse changes, or deployment. No hardware flashing or OTA installation is part of this project stage.
