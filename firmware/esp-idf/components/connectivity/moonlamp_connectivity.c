@@ -1,6 +1,7 @@
 #include "moonlamp_connectivity.h"
 
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -112,8 +113,6 @@ static void reconnect_task(void *argument)
             }
             ESP_LOGW(TAG, "Reconnect request failed: %s",
                      esp_err_to_name(result));
-            xTaskNotify(s_reconnect_task,
-                        CONNECTIVITY_EVENT_DISCONNECTED, eSetBits);
         }
         if ((xEventGroupGetBits(s_state_events) &
              CONNECTIVITY_STATE_HAS_IP) != 0U) {
