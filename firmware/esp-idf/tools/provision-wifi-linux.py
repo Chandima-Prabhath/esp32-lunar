@@ -42,7 +42,7 @@ def encode_record(ssid: str, password: str) -> bytes:
 def write_nvs_csv(csv_path: Path, record_path: Path) -> None:
     """Write the exact three-row CSV schema consumed by Espressif's generator."""
     with csv_path.open("w", encoding="utf-8", newline="") as csv_file:
-        writer = csv.writer(csv_file, lineterminator="\\n")
+        writer = csv.writer(csv_file, lineterminator="\n")
         writer.writerow(("key", "type", "encoding", "value"))
         writer.writerow(("product", "namespace", "", ""))
         writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
