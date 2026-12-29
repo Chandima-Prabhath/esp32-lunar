@@ -8,6 +8,7 @@ idf_component_register(
     PRIV_REQUIRES
         esp_event
         esp_netif
+        nvs_flash
         esp_wifi
         freertos
         log

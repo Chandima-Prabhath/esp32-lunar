@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -215,6 +216,19 @@ esp_err_t moonlamp_connectivity_start(
     }
     if (s_started) {
         return ESP_ERR_INVALID_STATE;
+    }
+
+    /*
+     * ESP-IDF's Wi-Fi driver uses the default system NVS partition during
+     * initialization, even though product credentials are supplied directly
+     * and Wi-Fi configuration storage is switched to RAM below. Initialize
+     * the system partition without erasing or repairing it automatically.
+     */
+    result = nvs_flash_init();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "System NVS initialization failed: %s",
+                 esp_err_to_name(result));
+        return result;
     }
 
     result = esp_netif_init();
