@@ -116,17 +116,16 @@ Anti-rollback is separate from ordinary rollback. Hardware eFuse anti-rollback i
 
 The classic ESP32 4 MiB board is the first validation profile, not the permanent product definition. The profile must state expected chip family/variant and revision range, flash size, board revision evidence, crystal and relevant electrical capabilities. Runtime identity checks must fail closed for an unsupported target.
 
-Do not copy the Rust partition CSV. The first native baseline has been measured, and the 4 MiB prototype is now configured for ESP-IDF's two-large-OTA-slot layout as an initial capacity candidate:
-- `ota_0`: 1700 KiB;
-- `ota_1`: 1700 KiB;
-- NVS: 24 KiB;
-- OTA selection data: 8 KiB;
-- PHY init data: 4 KiB;
-- no factory app; erased OTA metadata boots the first OTA slot.
+The active CI build uses a custom partition table in 'firmware/esp-idf/partitions.csv'. The current 4 MiB candidate is:
+- 'nvs': 24 KiB at '0x11000', reserved for ESP-IDF/system-owned NVS;
+- 'otadata': 8 KiB at '0x17000';
+- 'phy_init': 4 KiB at '0x19000';
+- 'ota_0' and 'ota_1': 1700 KiB each, at '0x20000' and '0x1D0000';
+- 'nvs_product': 32 KiB at '0x379000', reserved for customer settings, credentials and ownership metadata;
+- 'nvs_keys': 4 KiB at '0x381000', marked 'encrypted' for the ESP32 NVS key-protection scheme;
+- 504 KiB remains unallocated at the end of flash.
 
-The partition-table offset is moved from the default `0x8000` to `0x10000`. This reserves a larger bootloader region for the production security configuration. Espressif documents that Secure Boot V2 still has an absolute bootloader-size ceiling of 48 KiB (excluding its signature), so the bootloader must be measured again when security features are enabled. All application offsets in the built-in large-OTA table are auto-aligned after the partition table.
-
-This is a measured-development candidate, not yet the production layout. The app is currently only a diagnostic baseline; networking, provisioning, local control, TLS and OTA logic will increase its size. CI decodes the generated partition-table binary and asserts the exact reviewed partition names, types, subtypes, offsets and sizes, checks non-overlap and the 4 MiB boundary, verifies that both OTA slots and `otadata` exist, and reports app/bootloader headroom. It also guards the current bootloader against exceeding the documented 48 KiB Secure Boot V2 ceiling (signature excluded). Reassess data/security partitions and image headroom before calling the layout production-qualified. A/B OTA recovery remains mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
+The custom table preserves both OTA slot offsets/sizes and the '0x10000' partition-table offset. CI decodes and validates every partition's name, type, subtype, offset, size and flags, checks overlap and the 4 MiB boundary, verifies both OTA slots, and asserts the exact unallocated reserve. The 'nvs_keys' entry is reserved only: Flash Encryption and NVS encryption are not enabled in this build, so no data-at-rest confidentiality is provided. The 32 KiB product NVS size is a starting candidate pending record sizing, encryption overhead and migration/power-cut tests. The current bootloader must be remeasured with the final security configuration; Secure Boot V2 has a documented 48 KiB ceiling (signature excluded). A/B OTA recovery remains mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
 
 ## 8. Lamp output boundary
 

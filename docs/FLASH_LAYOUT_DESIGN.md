@@ -1,6 +1,6 @@
 # 4 MiB flash layout and NVS partition proposal
 
-**Status:** engineering proposal; not yet applied to the firmware build  
+**Status:** provisional partition candidate applied to CI build; not flashed to hardware or production-qualified  
 **Target:** classic ESP32, 4 MiB flash, ESP-IDF v6.1.1  
 **Branch:** `esp-idf/rebuild`
 
