@@ -1,162 +1,121 @@
-# ESP-IDF Platform Migration Decision
+# Native ESP-IDF migration plan
 
-**Status:** Accepted for implementation on `experimental`  
-**Decision date:** 2026-12-29  
-**Scope:** Replace the current `esp-hal + esp-radio + Embassy` platform foundation with Espressif ESP-IDF, retaining Rust for product logic and security policy.
+**Active branch:** `experimental`  
+**Target runtime:** native ESP-IDF C/C++  
+**Initial hardware:** classic ESP32, ESP32-D0WD-V3 rev 3.1, 4 MiB flash  
+**Framework baseline:** ESP-IDF v6.1.1 (stable; pin exactly and update deliberately)  
+**Status:** migration approved; implementation and physical qualification pending
 
 ## Decision
 
-Move the Moon Lamp firmware to ESP-IDF as its platform foundation.
+The device firmware is moving from Rust `no_std` + `esp-hal` + Embassy + `esp-radio` to native Espressif ESP-IDF. The goal is to use the platform's maintained Wi-Fi, lwIP, HTTP, TLS, NVS, event loop, FreeRTOS and OTA facilities rather than maintaining a custom low-level network/runtime integration.
 
-The current firmware is a `no_std` Rust application built on `esp-hal`, `esp-radio`, Embassy networking and a project-owned HTTP/TLS transport. This is a valid embedded Rust architecture, but it makes the product responsible for coordinating several low-level asynchronous components and their lifecycle behavior.
+This is a full firmware-platform migration. The old Rust implementation is retained temporarily as a behavioral and protocol reference. It must not remain a second active device runtime or be mixed into the ESP-IDF application. It can be retired after the ESP-IDF replacement has passed the migration acceptance gates.
 
-The product needs a dependable, maintainable 24/7 IoT foundation. ESP-IDF provides an integrated Espressif-supported C framework for Wi-Fi, lwIP networking, event handling, HTTP, TLS, NVS, partition management and OTA. The migration should use those native services rather than continue growing project-owned networking infrastructure.
+Use the latest stable ESP-IDF release at the migration baseline, not a development branch or release candidate. Pin the exact version in CI and developer setup. Revisit upgrades as deliberate, tested maintenance changes.
 
-Rust remains the application language. The preferred integration is the ESP-IDF Rust ecosystem:
-- `esp-idf-sys` for ESP-IDF bindings and build integration.
-- `esp-idf-hal` for hardware abstractions where useful.
-- `esp-idf-svc` for Wi-Fi, HTTP, NVS and other service wrappers where their APIs meet requirements.
-- Direct ESP-IDF C API calls through `esp-idf-sys` for critical capabilities when a wrapper is incomplete or imposes unsuitable behavior.
+## Non-negotiable migration rules
 
-Important ecosystem qualification: ESP-IDF itself is Espressif's framework. The Rust `esp-idf-*` crates are community-maintained by esp-rs, not a paid-maintained Espressif Rust SDK. They can lag ESP-IDF releases and have limited hardware-in-the-loop coverage. Pin versions and test the exact combination used by this product. Do not describe the Rust wrappers as officially maintained by Espressif.
+1. Work only on `experimental`; do not modify `main` or `dev`.
+2. Do not flash hardware, trigger OTA, deploy services, publish firmware/OTA releases, provision eFuses or change production signing keys without explicit approval.
+3. Preserve the existing product behavior where it is sound, but do not mechanically port implementation bugs or unsafe API choices.
+4. Keep board-specific facts (GPIO, flash, crystal, module, LED driver, revision) in an explicit profile. Unknown hardware must fail closed for firmware installation.
+5. Treat a successful build or emulator run as necessary but not sufficient evidence of physical reliability.
+6. Batch related changes, run CI to completion after each coherent push, inspect failures and fix them before further pushes.
 
-## Why this decision
+## Architecture target
 
-The current stack requires the application to coordinate:
-- Wi-Fi radio lifecycle and reconnect policy.
-- Embassy network runner and socket lifecycle.
-- Custom HTTP request parsing and response framing.
-- TLS client lifecycle and HTTP redirect behavior.
-- DHCP, captive DNS, mDNS and provisioning service tasks.
+- **Runtime:** ESP-IDF FreeRTOS tasks, event loop and component model.
+- **Connectivity:** `esp_wifi`, `esp_netif`, DHCP and DNS; explicit station reconnect state machine; setup AP only when onboarding/recovery requires it.
+- **Provisioning:** Espressif provisioning facilities or a small captive portal built on ESP-IDF HTTP server. Preserve credential-only onboarding and safe replacement semantics. Do not keep the setup AP enabled during normal station operation.
+- **Local control:** `esp_http_server`, bounded URI/body sizes, bounded handler work, explicit timeouts and correct HTTP methods. Require an authentication/pairing design before production; state-changing operations must not remain unauthenticated GET requests.
+- **Persistence:** NVS with versioned schema, migration, factory reset and an explicit credential-protection plan. Do not enable irreversible flash/eFuse security features without separate approval and a recovery plan.
+- **OTA transport:** ESP-IDF `esp_http_client` / TLS facilities for manifest and image transport; ESP-IDF OTA partition APIs for inactive-slot writes and boot selection. Use `esp_https_ota` only if its lifecycle fits the signed-manifest preflight and streaming requirements; otherwise use the lower-level supported APIs.
+- **Firmware authorization:** retain signed manifest verification, product/board/MCU/flash/layout compatibility checks, image digest validation, inactive-slot installation, readback/image validation where supported, pending-image health confirmation and rollback. Select a vetted Ed25519 implementation compatible with the pinned IDF; do not assume the standard Mbed TLS build provides the required Ed25519 API.
+- **Observability:** structured ESP-IDF logging, bounded diagnostics, heap/stack high-water measurements, watchdog coverage and meaningful health milestones.
+- **Lamp output:** keep the driver behind a board/product interface until the warm-white strip and electrical driver are finalized.
 
-The dashboard has demonstrated one successful response followed by connection refusal on a subsequent request. Separately, OTA has reached GitHub HTTPS but failed while reading a redirected release response. Heap and stack work improved the firmware enough to reach these paths, but the remaining failures show that transport lifecycle complexity is consuming too much engineering effort.
+## Flash and partition gate
 
-ESP-IDF offers integrated native implementations for these responsibilities. The objective is to use its mature services and reduce custom platform code, not to promise that switching frameworks alone guarantees reliability.
+The current physical prototype has 4 MiB flash. The historical partition layout reserves two 0x120000-byte (1.125 MiB) OTA slots, plus factory and data partitions. The previous Rust application image already occupied approximately 86% of an OTA slot.
 
-## Target architecture
+Do not copy the old partition table blindly. First build a minimal ESP-IDF application and measure bootloader, partition table, app image, static RAM and runtime heap. Then design and validate a 4 MiB layout that can hold two independently bootable ESP-IDF images and required NVS/OTA metadata. If the native image cannot fit with safe headroom, stop and present options: reduce features, change partition strategy, or require a larger flash module for production. Do not silently remove A/B rollback.
 
-```
-Rust product application
-  ├── Lunar domain logic and product state
-  ├── Configuration and provisioning policy
-  ├── Dashboard/API handlers and authorization policy
-  ├── OTA release policy and compatibility preflight
-  ├── Ed25519 signature and image-digest verification
-  └── Hardware-independent LED driver interface
-          |
-          v
-ESP-IDF platform adapter (Rust)
-  ├── Wi-Fi station + provisioning AP lifecycle
-  ├── ESP-IDF event loop and reconnect handling
-  ├── ESP-IDF HTTP server
-  ├── ESP-IDF HTTP client + verified TLS
-  ├── ESP-IDF NVS / flash partition APIs
-  ├── ESP-IDF OTA partition and boot selection APIs
-  └── ESP-IDF timers / task supervision
-          |
-          v
-ESP-IDF + FreeRTOS + lwIP + mbedTLS + ESP32 hardware
-```
+The factory partition is not automatically an OTA slot. Partition offsets and sizes must be generated from or validated against one canonical board profile. CI must check alignment, overlap, flash bounds and app-slot capacity.
 
-The application should depend on project-owned traits/interfaces rather than ESP-IDF service types wherever practical. This preserves testability and leaves room for future MCU/profile changes without spreading platform-specific APIs through product logic.
+## Migration sequence and exit gates
 
-## Non-negotiable behavior to preserve
+### Phase 0 — project foundation
+- Add a standalone ESP-IDF project under `firmware/esp-idf/`.
+- Pin ESP-IDF v6.1.1 and build the classic ESP32 target in CI.
+- Add a minimal boot application with version/build identity, reset reason and heap/stack diagnostics.
+- Establish a reproducible 4 MiB partition-table build and image-size report.
+- Keep Rust CI/reference intact during this foundation phase, but stop treating its package as the active firmware release.
 
-1. Keep the existing product identity, board-profile and partition-layout validation. Runtime-detected chip variant, silicon revision and flash identity must still gate compatibility.
-2. Keep the physical board-revision gate. Unknown physical revision must continue to block OTA; do not substitute a compile-time profile value.
-3. Keep Ed25519 signed release metadata verification, image digest verification and ESP image validation.
-4. Keep A/B OTA, pending-candidate tracking, first-boot confirmation and rollback behavior. Revalidate all transitions against the ESP-IDF bootloader actually selected.
-5. Use verified HTTPS for external OTA traffic. Certificate-chain and hostname verification must be enabled with a documented trusted-root strategy. Never carry forward the current trust-all/unverified TLS mode.
-6. Do not use the generic `esp_https_ota` one-call installer if it bypasses the project's signed-manifest preflight or image validation. ESP-IDF HTTP/TLS and OTA partition APIs may provide transport and flash primitives while the Rust transaction remains authoritative.
-7. Keep development and production trust domains separate. No production channel, release publishing, eFuse provisioning or deployment is enabled by this migration.
-8. Preserve Wi-Fi onboarding behavior: setup AP SSID `MoonLamp-Setup-xxxxxx`, shared setup password `moonlamp-setup`, captive DNS/DHCP and browser portal. Save replacement credentials only after successful station association and DHCP; retain old credentials on failure.
-9. No physical flashing or OTA activation is performed by CI or migration automation.
+**Exit:** clean CI build for `esp32`; partition geometry checks pass; image and memory budgets are recorded.
 
-## Flash and memory constraints
+### Phase 1 — platform services
+- Implement NVS initialization, versioned settings, migration and factory reset.
+- Implement station Wi-Fi, reconnect/backoff, DHCP readiness and network event handling.
+- Implement setup AP/provisioning, captive DNS/portal and safe credential replacement.
+- Verify setup AP is disabled in normal station mode.
+- Add deterministic host/unit tests for configuration and state transitions where possible.
 
-The current target prototype has 4 MiB flash. Its existing A/B application slots are each 0x120000 bytes (1,179,648 bytes); the latest observed image was approximately 1,016,144 bytes, or 86.14% of a slot.
+**Exit:** repeated connect/disconnect, invalid credentials, router outage, credential replacement and reboot scenarios have bounded recovery behavior.
 
-This is a major migration gate. An ESP-IDF build may be larger than the current `no_std` image. Do not assume the current partition table can accommodate it. First build a minimal ESP-IDF Rust image for the classic ESP32 and measure:
-- bootloader, partition table and application image sizes;
-- static DRAM, IRAM, RTC memory and available heap;
-- minimum free heap under Wi-Fi station mode;
-- peak heap during AP provisioning, dashboard requests and TLS/OTA;
-- task stack high-water marks;
-- image headroom within both OTA slots.
+### Phase 2 — local control
+- Port the existing dashboard and API behavior to ESP-IDF HTTP server.
+- Replace mutating GET operations with explicit methods and validate inputs.
+- Bound concurrent sessions, request sizes, handler time and memory.
+- Add authentication/pairing before any production claim.
+- Verify repeated requests, slow clients, disconnects and simultaneous polling.
 
-Do not shrink OTA slots, remove rollback, reduce security checks or change flash offsets just to make the first build fit. If the existing 4 MiB layout cannot provide safe headroom, evaluate a larger-flash production module as a hardware/product decision. Keep the current board as a development target only if its limits can be handled safely.
+**Exit:** dashboard remains responsive over sustained sessions without heap drift, task starvation or listener loss.
 
-## Migration sequence
+### Phase 3 — signed OTA and recovery
+- Port the canonical manifest format and trust anchor into the ESP-IDF firmware and host release tooling.
+- Verify manifest signature and all compatibility/version constraints before erasing the inactive slot.
+- Download through bounded buffers; verify exact length and digest; validate the ESP image; activate only the inactive slot.
+- Use ESP-IDF bootloader rollback/pending-verification behavior and explicit application health milestones.
+- Add host tests and fault-injection tests for interrupted download, power loss, corrupted metadata/image, failed first boot and rollback.
+- Review the current TLS certificate-verification policy explicitly. Do not silently weaken or silently change the documented trust model during porting.
 
-### Phase 0 — Freeze and preserve the known baseline
+**Exit:** host and emulator tests pass, then an explicitly authorized physical test completes manifest fetch, signature verification, image download, flash/readback, activation, health confirmation and rollback scenarios. Until that physical gate passes, OTA remains development-only.
 
-- Keep the existing `firmware/rust` implementation intact as the reference until the new platform passes acceptance.
-- Keep all work on `experimental`; do not modify `main` or `dev`.
-- Record the current board profile, partition table, toolchain, bootloader, image size, and known physical behavior.
-- Do not publish signed OTA assets or flash hardware.
+### Phase 4 — product hardening
+- Authenticate local control and define pairing/reset behavior.
+- Define credential protection, Secure Boot/flash-encryption strategy and manufacturing provisioning/recovery. No eFuse changes without explicit approval.
+- Measure 24/7 current, temperature, heap/stack high-water marks, watchdog behavior and reconnect stability.
+- Finalize LED driver and board profile.
+- Qualify all intended MCU/module/flash variants independently.
 
-### Phase 1 — Minimal ESP-IDF Rust platform proof
+**Exit:** production readiness checklist signed off; only then consider retiring the Rust reference and promoting the ESP-IDF firmware.
 
-Create an isolated `firmware/esp-idf` application with a pinned ESP-IDF version and pinned Rust wrapper versions. Build for the existing classic ESP32 target first.
+## CI and release policy during migration
 
-The first image should only:
-- boot reliably and report chip/flash identity;
-- initialize ESP-IDF event loop and Wi-Fi;
-- connect to a configured test network;
-- expose a minimal native ESP-IDF HTTP server;
-- report heap and task stack high-water marks.
+- Add an ESP-IDF-specific CI workflow pinned to the exact framework version and build target.
+- CI must build, run static/config/partition checks, test portable logic, report app size and archive build evidence.
+- Do not publish Rust flashing packages as if they were the active firmware once the ESP-IDF project becomes the primary development target.
+- Do not publish ESP-IDF flashing artifacts or signed OTA releases automatically until the new build and release process is reviewed and explicitly enabled.
+- Signed OTA publishing remains manual and requires explicit authorization.
+- CI green is not permission to flash hardware.
 
-CI must build this image and enforce image-size reporting. It must not flash or deploy it.
+## Known behavior to port from the Rust prototype
 
-**Exit gate:** reproducible CI build; known ESP-IDF and wrapper versions; measured binary and memory footprint; no impact on the existing firmware artifacts.
+- Wi-Fi setup SSID format: `MoonLamp-Setup-xxxxxx`.
+- Shared setup AP WPA2 password currently approved: `moonlamp-setup`. This is a prototype convenience and a known shared-secret risk; do not present it as production-grade device security.
+- Captive portal address in AP mode: `192.168.4.1`.
+- Station mode should not keep provisioning AP active.
+- Save replacement credentials only after successful station association and DHCP; retain previous working credentials if replacement fails.
+- Five consecutive failed station attempts should return the device to setup/recovery mode.
+- Dashboard currently exposes lamp state, brightness, scene, device/network status and OTA status. Preserve its user experience while correcting its API security and HTTP semantics.
 
-### Phase 2 — Product services and onboarding
+## Open design decisions
 
-Port Wi-Fi configuration, provisioning AP, captive DNS/DHCP, mDNS and dashboard using ESP-IDF services. Preserve the existing customer-visible onboarding contract and credential transaction rules.
-
-Use the native HTTP server and event-driven Wi-Fi state management. Add host tests for policy/state logic and integration tests for request handling where feasible.
-
-**Exit gate:** repeated dashboard requests, concurrent polling, client disconnects, reconnects and AP-to-station transitions behave correctly in automated tests; bounded heap and stack measurements are recorded.
-
-### Phase 3 — Storage and hardware adapters
-
-Port NVS/flash access behind project-owned storage interfaces. Preserve independent settings, credential and OTA state domains, migration rules, readback verification and power-loss recovery requirements.
-
-Implement board identity and hardware adapters using ESP-IDF APIs, while retaining the same fail-closed identity semantics.
-
-**Exit gate:** storage migration and power-cut tests pass; runtime partition validation matches the canonical board profile; no OTA metadata can be erased by ordinary preference writes.
-
-### Phase 4 — Signed OTA over ESP-IDF transport
-
-Use ESP-IDF's verified HTTP/TLS client and partition APIs. Keep Rust in charge of signed metadata, device compatibility, image digest, image-format validation, target selection and transaction state.
-
-Use native OTA APIs only after proving their boot-selection and rollback semantics match the existing safety model. Explicitly test redirects, DNS failures, TLS verification failures, truncated downloads, timeouts, flash errors, power loss and candidate rollback.
-
-**Exit gate:** complete automated download-to-boot state-machine and fault-injection tests; verified TLS; measured peak memory; preserved physical board-revision gate. No OTA release is published as part of this gate.
-
-### Phase 5 — Product qualification
-
-Only after CI and emulator tests pass, prepare a separately approved physical test plan. Hardware tests must cover cold boot, repeated dashboard use, Wi-Fi loss/recovery, AP recovery, 24/7 soak, brownout/power-cut behavior, thermal behavior and OTA rollback.
-
-Do not retire the old implementation or change the production branch until the new firmware passes the complete acceptance matrix.
-
-## Versioning and supply chain
-
-- Pin the ESP-IDF release, Rust toolchain, `esp-idf-sys`, `esp-idf-hal` and `esp-idf-svc` versions.
-- Record the ESP-IDF commit/release and sdkconfig used to produce every artifact.
-- Use immutable GitHub Action references and reproducible build inputs.
-- Keep the ESP-IDF component configuration and partition table generated or validated from the canonical board profile.
-- Treat changes to ESP-IDF, bootloader, partition layout or OTA APIs as security-sensitive migrations requiring explicit review.
-
-## References
-
-- ESP-IDF framework: https://github.com/espressif/esp-idf
-- ESP-IDF Rust ecosystem: https://github.com/esp-rs/esp-idf
-- ESP-IDF Rust crate versions: https://crates.io/crates/esp-idf-svc
-- ESP-IDF HTTPS OTA: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/esp_https_ota.html
-- ESP-IDF security guidance: https://docs.espressif.com/projects/esp-idf/en/latest/esp32/security/security.html
-- Rust ESP-IDF target support: https://doc.rust-lang.org/rustc/platform-support/esp-idf.html
-
-## Final acceptance rule
-
-ESP-IDF becomes the product platform only after the new implementation demonstrates correct behavior, memory/flash headroom and OTA safety on the target hardware. The migration is not complete merely because a minimal example compiles or a dashboard page loads once.
+- Final production MCU/module, flash capacity, crystal and board revision source.
+- Exact 4 MiB partition geometry after ESP-IDF image measurement.
+- Ed25519 library/component and key rotation format for ESP-IDF.
+- TLS server verification policy for OTA, revisited against the current documented threat model.
+- NVS encryption / flash encryption / Secure Boot deployment and recovery strategy.
+- Local dashboard authentication/pairing and customer factory-reset model.
+- Final warm-white LED strip and driver interface.

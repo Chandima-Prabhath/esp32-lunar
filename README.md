@@ -1,52 +1,43 @@
 # ESP32 Lunar
 
-ESP32 Lunar is the Rust firmware platform for the Moon Lamp product. Rust is the sole active device-firmware and OTA release implementation. The active workspace is `firmware/rust/`.
+ESP32 Lunar is the firmware platform for the Moon Lamp product. The active device-firmware migration is to **native Espressif ESP-IDF (C/C++)** under `firmware/esp-idf/`. The previous Rust/esp-hal/Embassy implementation is retained as a read-only engineering reference during migration; it is not the target runtime.
 
 ## Repository map
 
-- `firmware/rust/`: `no_std` firmware and Cargo workspace.
-- `firmware/rust/crates/`: portable product, board-configuration and storage crates.
-- `firmware/rust/src/platform/`: ESP-HAL, Embassy, network, flash and board adapters.
-- `firmware/rust/boards/`: board profiles and partition layouts.
-- `firmware/rust/tools/release/`: signed OTA package tool.
-- `relay/`: legacy Cloudflare Worker source; not used by the current firmware OTA path.
-- `docs/`: current architecture, validation, release and production-status documentation.
-- `docs/audits/`: dated historical audit evidence; read alongside the current technical-debt register.
+- `firmware/esp-idf/`: native ESP-IDF application (active migration target).
+- `firmware/rust/`: previous prototype implementation, retained temporarily for behavioral and protocol reference only.
+- `firmware/rust/boards/`: historical board profiles and partition evidence; migrate authoritative geometry into the ESP-IDF project before retiring this directory.
+- `relay/`: legacy Cloudflare Worker source; not assumed to be part of the new OTA architecture.
+- `docs/`: architecture, migration, validation, release and production-status documentation.
 - `POLICIES.md`: engineering, security, release and manufacturing rules.
-
-There is no active TinyGo device runtime or Go OTA release tool.
 
 ## Branch model
 
-- `experimental`: active engineering and development.
+- `experimental`: active engineering and migration.
 - `dev`: integration branch.
 - `main`: production branch; promotion requires explicit approval and qualification.
 
-## Firmware overview
+## Platform direction
 
-- `no_std` Rust on ESP-HAL and Embassy.
-- Classic ESP32 Wi-Fi station, DHCP and local HTTP control.
-- Versioned settings storage with journaled commits.
-- Explicit chip-family build features and canonical TOML board profiles.
-- Signed single-image OTA manifest, Ed25519 signature verification and SHA-256 image digest.
-- Bounded image streaming into the inactive OTA slot, flash readback and bootloader rollback support.
+- Native ESP-IDF, pinned to a reviewed stable release.
+- ESP-IDF owns Wi-Fi, TCP/IP, DNS, HTTP server/client, TLS, NVS, timers/tasks and OTA flash operations.
+- Use Espressif's supported components before introducing third-party networking stacks.
+- Keep product behavior separated from board-specific GPIO, LED-driver and hardware identity configuration.
+- The first physical target remains the classic ESP32 prototype with 4 MiB flash. Other MCU families require explicit board profiles and qualification.
 
-The LED output remains simulated pending selection of the final strip and electrical driver.
+## Product requirements to preserve
 
-## OTA transport decision
+- Credential-only customer Wi-Fi onboarding with captive portal and safe recovery.
+- Local dashboard and API, with bounded requests and authenticated state-changing operations before production.
+- Versioned persistent configuration and safe credential replacement.
+- Signed OTA metadata, image digest verification, inactive-slot installation, boot validation and rollback.
+- Runtime hardware compatibility checks; unknown or mismatched hardware must fail closed.
+- 24/7 operation with measured memory, watchdog, current and thermal margins.
 
-The device uses TLS 1.3 for encrypted transport, with server-certificate verification deliberately disabled. This is an explicit project trade-off, not an outstanding implementation requirement. Firmware authorization is provided by the Ed25519-signed manifest and image digest. The transport must not carry credentials, customer data or other secrets. See [OTA security](docs/OTA_SECURITY.md).
+## Migration status
 
-The current transport uses Nanofish over Embassy TCP/DNS and follows only explicitly allowlisted GitHub release-asset redirects. A physical test on 2026-12-28 connected to Wi-Fi and obtained DHCP, but the GitHub request failed with `TcpError(Other)`. This is not a successful OTA qualification; the failure layer remains under investigation.
+The migration plan and acceptance gates are in [ESP-IDF migration plan](docs/ESP_IDF_MIGRATION.md). No ESP-IDF image has been physically flashed or qualified yet. The existing Rust firmware is not a production release and remains untouched as historical reference until the ESP-IDF implementation has passed its replacement gates.
 
-## Development artifacts and releases
+## Safety boundaries
 
-Successful CI pushes publish a development USB-flashing package to the dedicated `rust-esp32-artifacts` branch. This package is not an OTA release and is not a client production release.
-
-Signed development OTA publishing is a separate manual workflow action. Ordinary CI does not publish OTA releases. See [OTA release operations](docs/OTA_RELEASES.md).
-
-## Production status
-
-This repository is an engineering prototype, not a client-ready release. Open work includes physical OTA qualification, runtime hardware identity, production signing-key custody, persistent hardware-backed anti-rollback, authenticated local control, protected Wi-Fi credentials, customer onboarding, final LED hardware, and 24/7 power/thermal qualification.
-
-CI success is necessary but does not prove physical hardware qualification. See [production readiness](docs/PRODUCTION_READINESS.md) and [technical debt](docs/TECH_DEBT.md).
+CI success is not physical qualification. No physical flashing, OTA deployment, signing-key operation, eFuse programming or production release is permitted without explicit approval. See [production readiness](docs/PRODUCTION_READINESS.md) and [technical debt](docs/TECH_DEBT.md).
