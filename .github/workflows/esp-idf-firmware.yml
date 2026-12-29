@@ -40,6 +40,8 @@ jobs:
         run: bash tools/test_host.sh
       - name: Check one-shot flasher syntax
         run: bash -n tools/flash-latest-linux.sh
+      - name: Test development Wi-Fi provisioning record encoder
+        run: python3 -m unittest discover -s tools/tests -p 'test_*.py'
 
   build-classic-esp32:
     name: Build native ESP-IDF application (classic ESP32)

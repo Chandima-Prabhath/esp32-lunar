@@ -34,6 +34,20 @@ The script checks that the target is a classic ESP32 with exactly 4 MiB flash be
 
 **Important:** This is a development flasher for the prototype layout. Updating the partition table and OTA selection metadata changes how existing flash regions are interpreted. It does not erase NVS bytes, but old firmware data may not be compatible with this layout. Keep a recovery path available. This build does not provide a credential-entry portal; without a valid credential record in the new `nvs_product` partition, Wi-Fi remains stopped. The command does not seed Wi-Fi credentials.
 
+## Development Wi-Fi credential provisioning
+
+The prototype has no customer setup portal yet. To seed a test network without embedding credentials in firmware or committing them to Git, activate the pinned ESP-IDF environment and run:
+
+```sh
+python3 tools/provision-wifi-linux.py --port /dev/ttyUSB0
+```
+
+The utility prompts for the SSID and reads the password without echoing it. It uses ESP-IDF's NVS partition generator to create the existing versioned `MLWC` credential blob under namespace `product`, key `wifi_v1`. Before writing, it checks the connected board reports exactly 4 MiB flash and requires the operator to type `WRITE`.
+
+**This operation replaces only the dedicated `nvs_product` partition** at offset `0x379000` (32 KiB). It does not touch the bootloader, partition table, OTA metadata, system NVS, eFuses or any other partition. It is a development utility, not customer provisioning or a secure manufacturing process. The partition is currently unencrypted; physical flash access can expose credentials. Use only disposable test credentials on a network you control.
+
+After successful provisioning, reset the board. The firmware should load the record and start station-only connectivity. Do not run the utility unless you intend to overwrite the existing `nvs_product` contents.
+
 ## Current scope
 
 The application currently:
