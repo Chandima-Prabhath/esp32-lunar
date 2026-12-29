@@ -24,7 +24,7 @@ On Linux x86_64, the latest successful CI build can be downloaded, checksum-veri
 curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/esp-idf/rebuild/firmware/esp-idf/tools/flash-latest-linux.sh | bash
 ```
 
-The default serial port is `/dev/ttyUSB0`. Pass another port as the script argument when needed:
+The script requires an authenticated GitHub CLI session (`gh auth login`) or a `GH_TOKEN`/`GITHUB_TOKEN` with permission to read Actions artifacts, because GitHub requires authentication to download this repository's build artifacts. The default serial port is `/dev/ttyUSB0`. Pass another port as the script argument when needed:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/esp-idf/rebuild/firmware/esp-idf/tools/flash-latest-linux.sh | bash -s -- /dev/ttyUSB1

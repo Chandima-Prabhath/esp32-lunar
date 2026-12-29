@@ -91,13 +91,31 @@ ARTIFACT_ID="${BUILD_INFO[1]}"
 BUILD_SHA="${BUILD_INFO[2]}"
 
 echo "Selected CI run $RUN_ID ($BUILD_SHA)"
-echo "Downloading and verifying the firmware package..."
-curl --fail --silent --show-error --location \
-  -H "Accept: application/vnd.github+json" \
-  "$API/actions/artifacts/$ARTIFACT_ID/zip" \
-  --output "$TMP/flash-package.zip"
+echo "Downloading the private GitHub Actions artifact using authenticated access..."
 mkdir -p "$TMP/package"
-unzip -q "$TMP/flash-package.zip" -d "$TMP/package"
+
+if command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1; then
+  gh run download "$RUN_ID" --repo "$REPO" --name "$ARTIFACT_NAME" --dir "$TMP/package"
+elif [[ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
+  AUTH_TOKEN="${GH_TOKEN:-$GITHUB_TOKEN}"
+  curl --fail --silent --show-error --location \
+    -H "Accept: application/vnd.github+json" \
+    -H "Authorization: Bearer $AUTH_TOKEN" \
+    "$API/actions/artifacts/$ARTIFACT_ID/zip" \
+    --output "$TMP/flash-package.zip"
+  unzip -q "$TMP/flash-package.zip" -d "$TMP/package"
+else
+  cat >&2 <<'EOF'
+This repository's Actions artifacts require GitHub authentication.
+Authenticate GitHub CLI first:
+  gh auth login
+or export a token with Actions read access:
+  export GH_TOKEN=...
+Then rerun the same one-shot command.
+EOF
+  exit 1
+fi
+
 cd "$TMP/package"
 
 for file in bootloader.bin partition-table.bin ota_data_initial.bin esp32_lunar.bin BUILD_INFO SHA256SUMS; do
