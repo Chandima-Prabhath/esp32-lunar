@@ -1,0 +1,48 @@
+name: Native ESP-IDF firmware CI
+
+on:
+  push:
+    branches: [esp-idf/rebuild]
+    paths:
+      - "firmware/esp-idf/**"
+      - ".github/workflows/esp-idf-firmware.yml"
+  pull_request:
+    branches: [dev]
+    paths:
+      - "firmware/esp-idf/**"
+      - ".github/workflows/esp-idf-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: esp-idf-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-classic-esp32:
+    name: Build native ESP-IDF application (classic ESP32)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.1.1
+    defaults:
+      run:
+        working-directory: firmware/esp-idf
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Verify pinned ESP-IDF release
+        run: |
+          set -eu
+          idf.py --version
+          idf.py --version | grep -F "v6.1.1"
+
+      - name: Build
+        run: idf.py build
+
+      - name: Report image and component sizes
+        run: |
+          idf.py size
+          idf.py size-components

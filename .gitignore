@@ -7,5 +7,11 @@ ota_private_key.txt
 *.elf
 *.bin
 
+# ESP-IDF generated build/configuration state
+**/build/
+**/sdkconfig
+**/sdkconfig.old
+**/managed_components/
+
 # Local OTA signing material (never commit)
 firmware/rust/.ota-development-signing-seed.hex

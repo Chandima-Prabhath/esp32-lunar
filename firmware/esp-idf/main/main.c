@@ -1,0 +1,48 @@
+#include <inttypes.h>
+#include <stdint.h>
+
+#include "esp_app_desc.h"
+#include "esp_err.h"
+#include "esp_flash.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_system.h"
+
+static const char *TAG = "moon_lamp";
+
+void app_main(void)
+{
+    const esp_app_desc_t *app = esp_app_get_description();
+    esp_chip_info_t chip = {0};
+    uint32_t flash_bytes = 0;
+
+    esp_chip_info(&chip);
+
+    ESP_LOGI(TAG, "Moon Lamp native ESP-IDF foundation starting");
+    ESP_LOGI(TAG, "Application: %s %s", app->project_name, app->version);
+    ESP_LOGI(TAG, "ESP-IDF: %s", app->idf_ver);
+    ESP_LOGI(
+        TAG,
+        "Chip: cores=%d revision=%d features=0x%08" PRIx32,
+        chip.cores,
+        chip.revision,
+        chip.features
+    );
+    ESP_LOGI(TAG, "Reset reason: %d", (int)esp_reset_reason());
+
+    const esp_err_t flash_result = esp_flash_get_physical_size(NULL, &flash_bytes);
+    if (flash_result == ESP_OK) {
+        ESP_LOGI(TAG, "Physical flash: %" PRIu32 " bytes", flash_bytes);
+    } else {
+        ESP_LOGE(TAG, "Physical flash detection failed: %s", esp_err_to_name(flash_result));
+    }
+
+    ESP_LOGI(
+        TAG,
+        "Heap at app start: free=%u bytes minimum_free=%u bytes",
+        (unsigned)esp_get_free_heap_size(),
+        (unsigned)esp_get_minimum_free_heap_size()
+    );
+
+    ESP_LOGI(TAG, "Foundation ready; no networking or lamp output is enabled yet");
+}
