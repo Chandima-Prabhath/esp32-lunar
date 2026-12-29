@@ -1,4 +1,5 @@
 #include "moonlamp_connectivity.h"
+#include "moonlamp_reconnect_policy.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -14,8 +15,6 @@
 
 #define RECONNECT_TASK_STACK_BYTES 3072U
 #define RECONNECT_TASK_PRIORITY 4U
-#define RECONNECT_INITIAL_DELAY_MS 1000U
-#define RECONNECT_MAX_DELAY_MS 30000U
 #define CONNECT_ATTEMPT_TIMEOUT_MS 30000U
 
 #define CONNECTIVITY_EVENT_DISCONNECTED (1UL << 0)
@@ -116,7 +115,7 @@ static void on_ip_event(
 static void reconnect_task(void *argument)
 {
     (void)argument;
-    uint32_t retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
+    uint32_t retry_delay_ms = MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
 
     for (;;) {
         uint32_t events = 0U;
@@ -140,7 +139,7 @@ static void reconnect_task(void *argument)
                 esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
                 ip_info.ip.addr != 0U) {
                 set_connectivity_state(MOONLAMP_CONNECTIVITY_ONLINE);
-                retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
+                retry_delay_ms = MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
                 continue;
             }
 
@@ -209,9 +208,8 @@ static void reconnect_task(void *argument)
             }
 
             const esp_err_t result = esp_wifi_connect();
-            retry_delay_ms = retry_delay_ms >= RECONNECT_MAX_DELAY_MS / 2U
-                                 ? RECONNECT_MAX_DELAY_MS
-                                 : retry_delay_ms * 2U;
+            retry_delay_ms =
+                moonlamp_reconnect_policy_next_delay_ms(retry_delay_ms);
             if (result == ESP_OK) {
                 break; /* The bounded attempt wait handles association + DHCP. */
             }
