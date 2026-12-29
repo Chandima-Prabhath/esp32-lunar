@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   host-tests:
-    name: Host-test credential record codec
+    name: Host-test credential and reconnect policies
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,7 +36,7 @@ jobs:
         run: |
           set -eu
           cc --version
-      - name: Test credential record codec with sanitizers
+      - name: Test credential and reconnect policies with sanitizers
         run: bash tools/test_host.sh
 
   build-classic-esp32:
