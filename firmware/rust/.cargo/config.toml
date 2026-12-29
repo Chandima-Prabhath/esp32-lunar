@@ -1,8 +1,8 @@
 # OTA's nested TLS and signature-verification call paths execute on the shared
-# Embassy main-task stack. Require a 16 KiB minimum at link time; the linker
-# reserves the remaining available internal DRAM for the main stack.
+# Embassy main-task stack. Reclaim internal DRAM from the general heap below and
+# require a 32 KiB minimum stack at link time. Stack guard/range checks stay on.
 [env]
-ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "16384"
+ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "32768"
 
 # Chip-specific target triples are selected explicitly by CI and local builds.
 # Do not set a global default target: host-side lunar-core tests must remain native.

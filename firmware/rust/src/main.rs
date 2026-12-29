@@ -176,9 +176,10 @@ async fn main(spawner: Spawner) -> ! {
     // Wi-Fi's driver and scheduler require dynamic memory. Reclaim the
     // dedicated uninitialized RAM region and add a second bounded heap.
     esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
-    // The OTA task now keeps its large TLS/TCP workspace on-demand. Reuse
-    // part of the recovered static RAM for a larger general-purpose heap.
-    esp_alloc::heap_allocator!(size: 64 * 1024);
+    // Keep a bounded general-purpose heap while reserving more internal DRAM
+    // for the shared Embassy main-task stack. Physical OTA testing showed that
+    // nested TLS and Ed25519 verification need at least 32 KiB of stack.
+    esp_alloc::heap_allocator!(size: 48 * 1024);
 
     crate::log_info_auto!("main", "ESP32 Lunar Rust experiment");
     crate::log_info_auto!("main", "Target: {TARGET_LABEL} (selected by an explicit build feature)");
