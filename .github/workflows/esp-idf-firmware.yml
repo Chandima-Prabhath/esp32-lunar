@@ -27,8 +27,8 @@ jobs:
     container:
       image: espressif/idf:v6.1.1
     defaults:
-      run:
-        working-directory: firmware/esp-idf
+      working-directory: firmware/esp-idf
+      shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -36,13 +36,17 @@ jobs:
       - name: Verify pinned ESP-IDF release
         run: |
           set -eu
+          source "$IDF_PATH/export.sh"
           idf.py --version
           idf.py --version | grep -F "v6.1.1"
 
       - name: Build
-        run: idf.py build
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py build
 
       - name: Report image and component sizes
         run: |
+          source "$IDF_PATH/export.sh"
           idf.py size
           idf.py size-components
