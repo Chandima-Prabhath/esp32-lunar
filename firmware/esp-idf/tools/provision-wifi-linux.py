@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Provision one development Wi-Fi record into the dedicated nvs_product partition.
+"""Provision one development Wi-Fi record into nvs_product without ESP-IDF installed.
 
-Requires an activated ESP-IDF environment (IDF_PATH, esptool Python module).
-This intentionally writes only the 32 KiB nvs_product partition at 0x379000.
+Uses Espressif's standalone NVS partition generator in an isolated temporary
+Python target, plus esptool. No toolchain activation or persistent pip install.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import tempfile
 
 PARTITION_OFFSET = 0x379000
 PARTITION_SIZE = 0x8000
+NVS_GENERATOR_VERSION = "0.4.0"
 RECORD_HEADER = b"MLWC\x01"
 
 
@@ -38,13 +39,14 @@ def encode_record(ssid: str, password: str) -> bytes:
     return RECORD_HEADER + bytes((len(ssid_bytes), len(password_bytes))) + ssid_bytes + password_bytes
 
 
-def run(command: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
+def run(command: list[str], *, capture: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         check=True,
         text=True,
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.STDOUT if capture else None,
+        env=env,
     )
 
 
@@ -55,18 +57,11 @@ def main() -> int:
     parser.add_argument("--port", default="/dev/ttyUSB0", help="serial port (default: /dev/ttyUSB0)")
     args = parser.parse_args()
 
-    idf_path = os.environ.get("IDF_PATH")
-    if not idf_path:
-        parser.error("Activate ESP-IDF first; IDF_PATH is not set.")
-    generator = Path(idf_path) / "components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
-    if not generator.is_file():
-        parser.error(f"ESP-IDF NVS partition generator not found: {generator}")
-
     try:
         version = run([sys.executable, "-m", "esptool", "version"], capture=True)
         print(version.stdout.strip())
     except (subprocess.CalledProcessError, FileNotFoundError):
-        parser.error("esptool is unavailable. Activate the pinned ESP-IDF Python environment.")
+        parser.error("esptool is unavailable. Install it with: python3 -m pip install esptool==5.1.0")
 
     ssid = input("Test Wi-Fi SSID: ")
     password = getpass.getpass("Wi-Fi password (blank for open network): ")
@@ -87,18 +82,29 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="moonlamp-wifi-") as temporary:
         temp = Path(temporary)
+        python_target = temp / "python"
         record_path = temp / "wifi-record.bin"
         csv_path = temp / "nvs.csv"
         image_path = temp / "nvs_product.bin"
         record_path.write_bytes(record)
         with csv_path.open("w", encoding="utf-8", newline="") as csv_file:
-            writer = csv.writer(csv_file, lineterminator="\n")
+            writer = csv.writer(csv_file, lineterminator="\\n")
             writer.writerow(("key", "type", "encoding", "value"))
             writer.writerow(("product", "namespace", "", ""))
             writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
 
-        run([sys.executable, str(generator), "generate", str(csv_path),
-             str(image_path), hex(PARTITION_SIZE)])
+        print(f"Installing temporary Espressif NVS generator {NVS_GENERATOR_VERSION}...")
+        run([
+            sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+            "--quiet", "--target", str(python_target),
+            f"esp-idf-nvs-partition-gen=={NVS_GENERATOR_VERSION}",
+        ])
+        generator_env = os.environ.copy()
+        generator_env["PYTHONPATH"] = str(python_target) + os.pathsep + generator_env.get("PYTHONPATH", "")
+        run([
+            sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
+            str(csv_path), str(image_path), hex(PARTITION_SIZE),
+        ], env=generator_env)
         if image_path.stat().st_size != PARTITION_SIZE:
             raise RuntimeError("Generated NVS image does not match the 32 KiB partition size.")
 
@@ -108,7 +114,7 @@ def main() -> int:
             "--port", port, "--baud", "115200", "flash-id",
         ], capture=True)
         print(flash_info.stdout)
-        if not re.search(r"Detected flash size:\s*4MB", flash_info.stdout, re.IGNORECASE):
+        if not re.search(r"Detected flash size:\\s*4MB", flash_info.stdout, re.IGNORECASE):
             raise RuntimeError("Refusing to write: connected board did not report exactly 4 MiB flash.")
 
         print("Writing only nvs_product...")
@@ -119,7 +125,6 @@ def main() -> int:
             hex(PARTITION_OFFSET), str(image_path),
         ])
 
-    # Best-effort clear Python references; temporary files are removed by the context manager.
     password = ""
     record = b""
     print("Credential partition written. Reset the board to let the firmware load the record.")

@@ -36,13 +36,13 @@ The script checks that the target is a classic ESP32 with exactly 4 MiB flash be
 
 ## Development Wi-Fi credential provisioning
 
-The prototype has no customer setup portal yet. To seed a test network without embedding credentials in firmware or committing them to Git, activate the pinned ESP-IDF environment and run:
+The prototype has no customer setup portal yet. Provision test Wi-Fi credentials from ordinary Linux with Python and `esptool`; **ESP-IDF does not need to be installed or activated**:
 
 ```sh
-python3 tools/provision-wifi-linux.py --port /dev/ttyUSB0
+python3 firmware/esp-idf/tools/provision-wifi-linux.py --port /dev/ttyUSB0
 ```
 
-The utility prompts for the SSID and reads the password without echoing it. It uses ESP-IDF's NVS partition generator to create the existing versioned `MLWC` credential blob under namespace `product`, key `wifi_v1`. Before writing, it checks the connected board reports exactly 4 MiB flash and requires the operator to type `WRITE`.
+The utility prompts for the SSID and reads the password without echoing it. It installs Espressif's standalone NVS partition generator into a temporary directory, generates the existing versioned `MLWC` credential blob under namespace `product`, key `wifi_v1`, and removes the temporary package when finished. No ESP-IDF toolchain is installed or modified. It requires network access for the temporary Python package download and an existing `esptool==5.1.0` installation. Before writing, it checks the connected board reports exactly 4 MiB flash and requires the operator to type `WRITE`.
 
 **This operation replaces only the dedicated `nvs_product` partition** at offset `0x379000` (32 KiB). It does not touch the bootloader, partition table, OTA metadata, system NVS, eFuses or any other partition. It is a development utility, not customer provisioning or a secure manufacturing process. The partition is currently unencrypted; physical flash access can expose credentials. Use only disposable test credentials on a network you control.
 
