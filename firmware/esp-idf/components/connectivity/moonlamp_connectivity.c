@@ -16,12 +16,14 @@
 #define RECONNECT_TASK_PRIORITY 4U
 #define RECONNECT_INITIAL_DELAY_MS 1000U
 #define RECONNECT_MAX_DELAY_MS 30000U
+#define CONNECT_ATTEMPT_TIMEOUT_MS 30000U
 
 #define CONNECTIVITY_EVENT_DISCONNECTED (1UL << 0)
 #define CONNECTIVITY_EVENT_GOT_IP       (1UL << 1)
 
 static const char *TAG = "moon_connect";
 static TaskHandle_t s_reconnect_task;
+static esp_netif_t *s_sta_netif;
 static portMUX_TYPE s_state_lock = portMUX_INITIALIZER_UNLOCKED;
 static moonlamp_connectivity_state_t s_connectivity_state = MOONLAMP_CONNECTIVITY_STOPPED;
 static bool s_started;
@@ -97,7 +99,56 @@ static void reconnect_task(void *argument)
 
     for (;;) {
         uint32_t events = 0U;
-        (void)xTaskNotifyWait(0U, UINT32_MAX, &events, portMAX_DELAY);
+        const BaseType_t notified = xTaskNotifyWait(
+            0U, UINT32_MAX, &events,
+            pdMS_TO_TICKS(CONNECT_ATTEMPT_TIMEOUT_MS));
+
+        if (notified != pdTRUE &&
+            get_connectivity_state() != MOONLAMP_CONNECTIVITY_ONLINE) {
+            /*
+             * A successful esp_wifi_connect() only confirms that the request
+             * was accepted. Association and DHCP may still be pending. Bound
+             * that entire attempt so a silent/missing DHCP response cannot
+             * leave the lifecycle waiting forever.
+             *
+             * Check the netif as well as the event-driven state: the IPv4
+             * event may be queued while the address is already installed.
+             */
+            esp_netif_ip_info_t ip_info = {0};
+            if (s_sta_netif != NULL &&
+                esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
+                ip_info.ip.addr != 0U) {
+                set_connectivity_state(MOONLAMP_CONNECTIVITY_ONLINE);
+                retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
+                continue;
+            }
+
+            if (get_connectivity_state() == MOONLAMP_CONNECTIVITY_ONLINE) {
+                retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
+                continue;
+            }
+
+            ESP_LOGW(TAG,
+                     "No IPv4 address within %" PRIu32
+                     " ms; restarting station attempt",
+                     (uint32_t)CONNECT_ATTEMPT_TIMEOUT_MS);
+            set_connectivity_state(MOONLAMP_CONNECTIVITY_RECONNECTING);
+            const esp_err_t disconnect_result = esp_wifi_disconnect();
+            if (disconnect_result != ESP_OK) {
+                ESP_LOGW(TAG, "Timed-out station disconnect request: %s",
+                         esp_err_to_name(disconnect_result));
+            }
+
+            /*
+             * Wake the owner even if the driver does not emit a disconnect
+             * event (for example, when the attempt never associated). A later
+             * driver event coalesces into the same notification bit.
+             */
+            xTaskNotify(s_reconnect_task,
+                        CONNECTIVITY_EVENT_DISCONNECTED, eSetBits);
+            continue;
+        }
+
         if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
         }
@@ -118,7 +169,7 @@ static void reconnect_task(void *argument)
                                  ? RECONNECT_MAX_DELAY_MS
                                  : retry_delay_ms * 2U;
             if (result == ESP_OK) {
-                break; /* Next driver disconnect advances the backoff. */
+                break; /* The bounded attempt wait handles association + DHCP. */
             }
             ESP_LOGW(TAG, "Reconnect request failed: %s",
                      esp_err_to_name(result));
@@ -152,7 +203,8 @@ esp_err_t moonlamp_connectivity_start(
     if (result != ESP_OK) {
         return result;
     }
-    if (esp_netif_create_default_wifi_sta() == NULL) {
+    s_sta_netif = esp_netif_create_default_wifi_sta();
+    if (s_sta_netif == NULL) {
         return ESP_FAIL;
     }
 

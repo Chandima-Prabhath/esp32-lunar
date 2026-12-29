@@ -59,12 +59,19 @@ Never log SSID passwords or dump the credential NVS blob.
 | C-08 | Extended outage | Keep AP unavailable for at least 30 minutes | Retry interval never exceeds 30 seconds; no retry storm or reset |
 | C-09 | Repeated recovery | Repeat AP interruption/recovery cycles | No progressive heap loss, task growth or connectivity-triggered reboot |
 | C-10 | Extended soak | Run representative station-only workload for 72 hours with planned router faults | No connectivity-triggered reboot; resource/current/temperature remain within approved limits |
+| C-11 | DHCP offers absent | Keep the AP available and allow association, but suppress DHCP offers; restore DHCP later | Each association/IP attempt is bounded to 30 seconds; the station is deliberately disconnected and retried with backoff; it eventually acquires IPv4 without a reboot |
+
+## Reconnect behavior under qualification
+
+A successful `esp_wifi_connect()` return means the request was accepted; it does not mean association or DHCP has completed. The firmware therefore bounds each association-plus-IPv4 attempt to 30 seconds. At timeout, the reconnect task checks the station netif for an already-installed IPv4 address before requesting a disconnect, then schedules recovery through the same bounded backoff path.
+
+`IP_EVENT_STA_LOST_IP` is not treated as a command to reconnect. ESP-IDF documents it as a delayed notification after the IPv4-lost timer expires; Wi-Fi disconnect events and the bounded attempt timeout remain the recovery triggers. The station lifecycle must still be verified against the pinned ESP-IDF build and real AP/DHCP behavior.
 
 ## Proposed acceptance targets
 
 These are provisional engineering targets, not measured guarantees:
 
-- Reacquire local IPv4 within 60 seconds after the known AP returns.
+- Reacquire local IPv4 within 60 seconds after the known AP and DHCP service return.
 - Retry delay is bounded at 30 seconds.
 - No device reboot during router outages or WAN-only outages.
 - At least 32 KiB free heap reserve at steady state, plus a healthy largest-free-block margin.
