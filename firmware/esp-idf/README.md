@@ -29,7 +29,7 @@ The application currently:
 - reconnects after station disconnect with exponential backoff capped at 30 seconds;
 - keeps Wi-Fi driver credential storage in RAM so product NVS remains the authoritative copy.
 
-It does not yet implement customer provisioning, a recovery input, local control, mDNS, OTA transport, production security or lamp output. If no valid credentials exist, networking remains stopped; no setup AP is started. The recovery input is intentionally not assigned until the production board interface is selected.
+It does not yet implement customer provisioning, a recovery input, local control, mDNS, OTA transport, production security or lamp output. The station-only hardware test sequence and safety constraints are documented in [the connectivity hardware qualification plan](../../docs/CONNECTIVITY_HARDWARE_QUALIFICATION.md). If no valid credentials exist, networking remains stopped; no setup AP is started. The recovery input is intentionally not assigned until the production board interface is selected.
 
 ## Persistence and security
 

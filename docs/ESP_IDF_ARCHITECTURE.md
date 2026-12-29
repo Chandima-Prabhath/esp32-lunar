@@ -1,6 +1,6 @@
 # Native ESP-IDF architecture proposal
 
-**Status:** requirements-led architecture proposal; Phase-A diagnostic firmware builds in CI  
+**Status:** requirements-led architecture; native ESP-IDF station-only foundation builds in CI  
 **Active branch:** `esp-idf/rebuild`  
 **Framework baseline:** ESP-IDF v6.1.1, pinned in the CI container  
 **Initial target:** classic ESP32 prototype, 4 MiB flash
@@ -62,7 +62,7 @@ Keep candidate credentials separate from active credentials until the new statio
 
 BLE provisioning is not the default: Espressif documents a materially larger runtime memory cost for BLE provisioning. Reconsider only if a dedicated mobile-app experience becomes a product requirement.
 
-A dedicated design note records the proposed lifecycle, browser flow, transactional credential replacement, security boundaries, fault matrix and measurable acceptance targets: [Connectivity and browser provisioning design](CONNECTIVITY_PROVISIONING_DESIGN.md). Do not implement Wi-Fi until the open product/security decisions in that note are resolved.
+A dedicated design note records the proposed lifecycle, browser flow, transactional credential replacement, security boundaries, fault matrix and measurable acceptance targets: [Connectivity and browser provisioning design](CONNECTIVITY_PROVISIONING_DESIGN.md). The station-only runtime slice is implemented and CI-validated; customer provisioning remains blocked on the open product/security decisions in that note. The hardware test sequence is documented in [Connectivity hardware qualification plan](CONNECTIVITY_HARDWARE_QUALIFICATION.md).
 
 ## 4. Local control and discovery
 
@@ -133,7 +133,7 @@ The logical lamp model must not know about GPIO numbers, LEDC channels, PWM freq
 
 ## 9. Phase-A build and measurement plan
 
-Before networking or OTA implementation:
+Before expanding networking or implementing OTA:
 - pin an exact ESP-IDF release/toolchain and component dependencies;
 - create the smallest native project for the classic ESP32 target;
 - build against the prototype's actual 4 MiB flash configuration and two-slot OTA candidate;
@@ -200,3 +200,26 @@ The design above is based on the ESP-IDF v6.1.1 documentation. Verify API detail
 - [OTA and application rollback](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/ota.html)
 - [ESP HTTPS OTA](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/esp_https_ota.html)
 - [ESP32 security overview](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/security/security.html)
+
+
+## 13. Station connectivity and status interface (2026-12-29)
+
+The native station-only connectivity slice now builds in CI on ESP-IDF v6.1.1. It uses the default event loop, station netif and Wi-Fi driver, retains application-owned NVS as the persistent credential source, and reconnects with a bounded retry delay.
+
+The public connectivity component exposes a read-only status snapshot:
+- `STOPPED`: station lifecycle not started;
+- `CONNECTING`: initial station connection is in progress;
+- `ONLINE`: IPv4 has been acquired; this does not imply WAN/Internet reachability;
+- `RECONNECTING`: the station has disconnected and recovery is in progress.
+
+State reads and updates use a short SMP-safe critical section. This is an application-facing lifecycle indicator, not a second network stack or independent state machine. The ESP-IDF Wi-Fi and IP events remain the source of truth.
+
+CI validation for commit `5cf6590` passed:
+- host credential-record tests with address/undefined-behavior sanitizers;
+- native classic-ESP32 build;
+- generated partition geometry and image-budget validation;
+- application image: 779,568 bytes;
+- smallest OTA slot: 1,740,800 bytes, leaving 961,232 bytes of headroom;
+- bootloader image: 25,984 bytes.
+
+The documentation-only follow-up added the hardware qualification plan. No hardware has been flashed or tested. The station implementation remains compile-validated, not hardware-qualified.
