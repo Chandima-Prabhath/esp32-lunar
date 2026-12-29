@@ -120,7 +120,7 @@ Do not copy the Rust partition CSV. The first native baseline has been measured,
 
 The partition-table offset is moved from the default `0x8000` to `0x10000`. This reserves a larger bootloader region for the production security configuration. Espressif documents that Secure Boot V2 still has an absolute bootloader-size ceiling of 48 KiB (excluding its signature), so the bootloader must be measured again when security features are enabled. All application offsets in the built-in large-OTA table are auto-aligned after the partition table.
 
-This is a measured-development candidate, not yet the production layout. The app is currently only a diagnostic baseline; networking, provisioning, local control, TLS and OTA logic will increase its size. CI must verify that the generated table really describes a 4 MiB target and that both slots retain sufficient growth margin as features are added. Reassess data/security partitions and image headroom before calling the layout production-qualified. A/B OTA recovery remains mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
+This is a measured-development candidate, not yet the production layout. The app is currently only a diagnostic baseline; networking, provisioning, local control, TLS and OTA logic will increase its size. CI decodes the generated partition-table binary and asserts the exact reviewed partition names, types, subtypes, offsets and sizes, checks non-overlap and the 4 MiB boundary, verifies that both OTA slots and `otadata` exist, and reports app/bootloader headroom. It also guards the current bootloader against exceeding the documented 48 KiB Secure Boot V2 ceiling (signature excluded). Reassess data/security partitions and image headroom before calling the layout production-qualified. A/B OTA recovery remains mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
 
 ## 8. Lamp output boundary
 
@@ -142,13 +142,28 @@ Then implement one subsystem at a time against its own design note and acceptanc
 
 ## 10. Phase-A baseline (2026-12-29)
 
-The first successful native ESP-IDF v6.1.1 CI build produced:
+The native ESP-IDF v6.1.1 CI build for the classic ESP32 4 MiB target passed with the reviewed two-slot OTA layout and bootloader application rollback enabled.
 
-- Application binary: `0x22EC0` bytes (143,040 bytes); the ELF size report totals 142,923 bytes.
-- Bootloader binary: `0x6530` bytes with the default `0x8000` partition-table offset; only `0xAD0` bytes remained before the partition table.
-- Initial CI configuration: ESP-IDF default 2 MiB flash setting and a single 1 MiB factory application partition. This was a compile baseline only, not representative of the prototype or OTA design.
+Generated partition table:
 
-The next baseline corrects the flash setting to 4 MiB, selects the two-large-OTA-slot layout, enables bootloader application rollback support, and moves the partition-table offset to `0x10000` to reserve bootloader growth room for security features. CI will report the resulting real geometry and sizes. This does not enable Secure Boot, Flash Encryption, production signing, eFuse changes or deployment.
+| Name | Type/subtype | Offset | Size |
+|---|---|---:|---:|
+| `nvs` | data/nvs | `0x11000` | 24 KiB |
+| `otadata` | data/ota | `0x17000` | 8 KiB |
+| `phy_init` | data/phy | `0x19000` | 4 KiB |
+| `ota_0` | app/ota_0 | `0x20000` | 1700 KiB |
+| `ota_1` | app/ota_1 | `0x1D0000` | 1700 KiB |
+
+Measured image sizes from CI:
+
+- Application binary: `0x22EC0` bytes (143,040 bytes); the ELF size report totals 142,915 bytes.
+- Smallest OTA app slot: `0x1A9000` bytes; current image leaves `0x186140` bytes free (92%).
+- Bootloader binary: `0x6580` bytes (25,984 bytes); `0x8A80` bytes remain before the partition table at `0x10000`.
+- The current bootloader is 23,168 bytes below the documented 48 KiB Secure Boot V2 size ceiling, excluding signature allowance.
+
+The earlier compile-only baseline used the default 2 MiB flash setting and a single 1 MiB factory app; it was not representative of the prototype or OTA design. The current CI validator decodes the actual generated partition-table binary and guards the reviewed geometry, OTA metadata, 4 MiB flash boundary, app fit and bootloader size budget.
+
+This remains a development baseline, not production qualification. Secure Boot, Flash Encryption, production signing, eFuse changes, deployment, full OTA implementation and physical recovery testing remain disabled/outstanding.
 
 ## 11. Decisions still open
 

@@ -29,6 +29,6 @@ It does not initialize Wi-Fi, create FreeRTOS application tasks, drive an LED, e
 
 ## Partition layout
 
-The initial 4 MiB prototype configuration uses ESP-IDF's two-large-OTA-slot layout (two 1700 KiB app slots) with application rollback enabled. The partition-table offset is `0x10000` to reserve more room for the bootloader's future security configuration. This is a development capacity candidate, not a production-qualified partition table; app growth, NVS encryption/key storage, Secure Boot V2 bootloader size, recovery, and manufacturing requirements still need validation.
+The initial 4 MiB prototype configuration uses ESP-IDF's two-large-OTA-slot layout (two 1700 KiB app slots), an 8 KiB `otadata` partition, and application rollback. The partition-table offset is `0x10000` to reserve more room for the bootloader's future security configuration. CI decodes and validates the generated partition table and checks app/bootloader size budgets. This is a development capacity candidate, not a production-qualified partition table; app growth, NVS encryption/key storage, Secure Boot V2 bootloader size, recovery, and manufacturing requirements still need validation.
 
 The baseline does not enable Secure Boot, Flash Encryption, production signing, eFuse changes, or deployment. No hardware flashing or OTA installation is part of this project stage.
