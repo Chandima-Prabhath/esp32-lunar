@@ -115,7 +115,7 @@ static void on_ip_event(
 static void reconnect_task(void *argument)
 {
     (void)argument;
-    uint32_t retry_delay_ms = MOONLAMP_MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
+    uint32_t retry_delay_ms = MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
 
     for (;;) {
         uint32_t events = 0U;
@@ -139,7 +139,7 @@ static void reconnect_task(void *argument)
                 esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
                 ip_info.ip.addr != 0U) {
                 set_connectivity_state(MOONLAMP_CONNECTIVITY_ONLINE);
-                retry_delay_ms = MOONLAMP_MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
+                retry_delay_ms = MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
                 continue;
             }
 
