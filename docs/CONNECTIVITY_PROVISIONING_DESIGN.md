@@ -20,7 +20,7 @@ The initial implementation lives in `firmware/esp-idf/components/connectivity`.
 
 The station component copies credentials into the driver configuration and clears its temporary configuration buffer. The application clears its loaded credential structure after startup returns. The Wi-Fi driver's credential persistence remains RAM-only.
 
-The status snapshot is backed by a FreeRTOS event group, so readers in application tasks do not race a plain shared state variable. A stopped status means this component has not started station networking; the product layer separately knows whether credentials were absent or storage failed.
+The status snapshot is protected by a short SMP-safe critical section, so readers in application tasks cannot race state transitions. The reconnect task uses the same synchronized state instead of maintaining a second copy. A stopped status means this component has not started station networking; the product layer separately knows whether credentials were absent or storage failed.
 
 This is a first runtime slice, not yet hardware-qualified. Validate association, DHCP, disconnect/reconnect, changed DHCP address, router/WAN independence, heap/stack, current and temperature on the actual board before adding services.
 
