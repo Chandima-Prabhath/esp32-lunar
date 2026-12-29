@@ -98,12 +98,10 @@ def main() -> int:
         tool_env["PYTHONPATH"] = str(python_target) + os.pathsep + tool_env.get("PYTHONPATH", "")
         version = run([sys.executable, "-m", "esptool", "version"], capture=True, env=tool_env)
         print(version.stdout.strip())
-        generator_env = os.environ.copy()
-        generator_env["PYTHONPATH"] = str(python_target) + os.pathsep + generator_env.get("PYTHONPATH", "")
         run([
             sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate",
             str(csv_path), str(image_path), hex(PARTITION_SIZE),
-        ], env=generator_env)
+        ], env=tool_env)
         if image_path.stat().st_size != PARTITION_SIZE:
             raise RuntimeError("Generated NVS image does not match the 32 KiB partition size.")
 
@@ -111,7 +109,7 @@ def main() -> int:
         flash_info = run([
             sys.executable, "-m", "esptool", "--chip", "esp32",
             "--port", port, "--baud", "115200", "flash-id",
-        ], capture=True)
+        ], capture=True, env=tool_env)
         print(flash_info.stdout)
         if not re.search(r"Detected flash size:\s*4MB", flash_info.stdout, re.IGNORECASE):
             raise RuntimeError("Refusing to write: connected board did not report exactly 4 MiB flash.")
@@ -122,7 +120,7 @@ def main() -> int:
             "--port", port, "--baud", "460800", "write-flash",
             "--flash-mode", "dio", "--flash-freq", "40m", "--flash-size", "4MB",
             hex(PARTITION_OFFSET), str(image_path),
-        ])
+        ], env=tool_env)
 
     password = ""
     record = b""
