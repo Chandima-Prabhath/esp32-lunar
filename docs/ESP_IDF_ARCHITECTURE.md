@@ -80,6 +80,8 @@ The dashboard should expose only approved customer features. The old prototype d
 
 Use Espressif's maintained `espressif/mdns` component for `moonlamp-<device-id>.local` discovery. mDNS is best-effort because multicast support varies across client devices and routers. A fallback must be selected and tested before customer release. Candidates include a companion onboarding view that reports the current IP, router DHCP-client naming, or a local discovery mechanism; do not claim any one is universally reliable.
 
+The detailed local-control proposal covers the API contract, authorization/ownership, transport threat model, browser request limits, mDNS and fallback discovery, and acceptance tests: [Local control and device discovery design](LOCAL_CONTROL_DESIGN.md). Do not expose a mutating endpoint until the authentication and transport decisions in that note are approved.
+
 ## 5. Persistence
 
 Use ESP-IDF NVS rather than a custom flash journal. Define a small versioned schema and separate namespaces/keys for:
