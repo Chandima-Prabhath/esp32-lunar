@@ -90,7 +90,7 @@ def main() -> int:
         csv_path = temp / "nvs.csv"
         image_path = temp / "nvs_product.bin"
         record_path.write_bytes(record)
-        write_nvs_csv(csv_path, record_path))
+        write_nvs_csv(csv_path, record_path)
 
         print("Installing pinned flashing and NVS utilities into a temporary directory...")
         run([
