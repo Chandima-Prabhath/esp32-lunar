@@ -11,12 +11,15 @@ SPEC.loader.exec_module(MODULE)
 
 class CredentialRecordTests(unittest.TestCase):
     def test_open_network(self):
-        self.assertEqual(MODULE.encode_record("MoonLamp", ""), b"MLWC\\x01\\x08\\x00MoonLamp")
+        self.assertEqual(
+            MODULE.encode_record("MoonLamp", ""),
+            b"MLWC" + bytes((1, 8, 0)) + b"MoonLamp",
+        )
 
     def test_password_record(self):
         self.assertEqual(
             MODULE.encode_record("Home", "12345678"),
-            b"MLWC\\x01\\x04\\x0812345678Home".replace(b"12345678Home", b"Home12345678"),
+            b"MLWC" + bytes((1, 4, 8)) + b"Home12345678",
         )
 
     def test_maximum_ssid(self):
