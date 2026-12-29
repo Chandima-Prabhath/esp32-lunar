@@ -161,8 +161,8 @@ Generated partition table:
 
 Measured image sizes from CI:
 
-- Application binary: `0x22EC0` bytes (143,040 bytes); the ELF size report totals 142,915 bytes.
-- Smallest OTA app slot: `0x1A9000` bytes; current image leaves `0x186140` bytes free (92%).
+- Application binary: `0xBE790` bytes (780,176 bytes); the CI image-size report totals 780,060 bytes before binary padding.
+- Smallest OTA app slot: `0x1A9000` bytes (1,740,800 bytes); current image leaves `0xEA870` bytes free (960,624 bytes, approximately 55%).
 - Bootloader binary: `0x6580` bytes (25,984 bytes); `0x8A80` bytes remain before the partition table at `0x10000`.
 - The current bootloader is 23,168 bytes below the documented 48 KiB Secure Boot V2 size ceiling, excluding signature allowance.
 
