@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: esp-idf-firmware-${{ github.ref }}
@@ -38,6 +39,8 @@ jobs:
           cc --version
       - name: Test credential and reconnect policies with sanitizers
         run: bash tools/test_host.sh
+      - name: Check one-shot flasher syntax
+        run: bash -n tools/flash-latest-linux.sh
 
   build-classic-esp32:
     name: Build native ESP-IDF application (classic ESP32)
@@ -82,3 +85,32 @@ jobs:
           idf.py partition-table
           idf.py size
           idf.py size-components
+
+      - name: Package non-destructive classic ESP32 flash images
+        run: |
+          set -eu
+          mkdir -p dist
+          install -m 0644 build/bootloader/bootloader.bin dist/bootloader.bin
+          install -m 0644 build/partition_table/partition-table.bin dist/partition-table.bin
+          install -m 0644 build/esp32_lunar.bin dist/esp32_lunar.bin
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'target=esp32\n'
+            printf 'flash_size=4MB\n'
+            printf 'esp_idf=v6.1.1\n'
+            printf 'bootloader_offset=0x1000\n'
+            printf 'partition_table_offset=0x10000\n'
+            printf 'application_offset=0x20000\n'
+            printf 'nvs_partitions=not_written\n'
+            printf 'efuses=not_touched\n'
+          } > dist/BUILD_INFO
+          (cd dist && sha256sum bootloader.bin partition-table.bin esp32_lunar.bin BUILD_INFO > SHA256SUMS)
+          (cd dist && sha256sum --check SHA256SUMS)
+
+      - name: Upload one-shot flash package
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp-idf-classic-esp32
+          path: firmware/esp-idf/dist/
+          if-no-files-found: error
+          retention-days: 14

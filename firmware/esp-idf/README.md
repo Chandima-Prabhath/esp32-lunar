@@ -16,6 +16,24 @@ idf.py build
 idf.py size
 ```
 
+## One-shot development flasher
+
+On Linux x86_64, the latest successful CI build can be downloaded, checksum-verified, flashed and monitored with one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/esp-idf/rebuild/firmware/esp-idf/tools/flash-latest-linux.sh | bash
+```
+
+The default serial port is `/dev/ttyUSB0`. Pass another port as the script argument when needed:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chandima-Prabhath/esp32-lunar/esp-idf/rebuild/firmware/esp-idf/tools/flash-latest-linux.sh | bash -s -- /dev/ttyUSB1
+```
+
+The script checks that the target is a classic ESP32 with exactly 4 MiB flash before writing. It writes only the bootloader, partition table and OTA slot A at their configured offsets; it does not issue a full-chip erase and does not write either NVS partition. It never reads or modifies eFuses. It installs the pinned `esptool` into a temporary directory and removes the downloaded package when the monitor exits. Use a data-capable USB cable and ensure the current user has permission to access the serial port. Press `Ctrl+]` to exit the serial monitor.
+
+**Important:** This is a development flasher for the prototype layout. Updating the partition table changes how existing flash regions are interpreted. It does not erase NVS bytes, but old firmware data may not be compatible with this layout. Keep a recovery path available. This build does not provide a credential-entry portal; without a valid credential record in the new `nvs_product` partition, Wi-Fi remains stopped. The command does not seed Wi-Fi credentials.
+
 ## Current scope
 
 The application currently:
