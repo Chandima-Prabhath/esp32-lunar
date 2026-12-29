@@ -1,0 +1,146 @@
+# Native ESP-IDF architecture proposal
+
+**Status:** proposed architecture for review; no firmware implementation yet  
+**Active branch:** `esp-idf/rebuild`  
+**Framework baseline:** ESP-IDF v6.1.1, subject to a reproducible toolchain pin in Phase A  
+**Initial target:** classic ESP32 prototype, 4 MiB flash
+
+## 1. Design rules
+
+This is a native ESP-IDF product implementation. Use the framework's Wi-Fi driver, default event loop, `esp_netif`, lwIP, FreeRTOS, NVS, HTTP server, TLS and OTA APIs directly. Avoid a second framework layered over ESP-IDF and avoid wrapping every ESP-IDF API in a generic abstraction.
+
+Keep the application structure small and responsibility-led:
+- **Product model:** desired lamp state and validated product settings; no GPIO or networking assumptions.
+- **Board support:** chip/board identity, flash facts, and the eventual LED electrical driver.
+- **Connectivity:** ESP-IDF Wi-Fi and network-interface lifecycle, reacting to native events.
+- **Provisioning:** temporary customer setup experience.
+- **Control service:** local dashboard/API and authorization.
+- **Configuration:** versioned persistent product and network settings.
+- **Update service:** update policy and user-visible progress, delegating transfer/flash/boot selection to ESP-IDF.
+- **Diagnostics:** reset reason, health milestones, bounded logging and runtime measurements.
+
+These are ownership boundaries, not a mandate to create one FreeRTOS task per item. Start with `app_main`, ESP-IDF components and event handlers. Add application tasks only for work that genuinely needs independent blocking execution. Event callbacks must stay short; defer long work to an appropriate task or framework API.
+
+## 2. Boot and product lifecycle
+
+Use ESP-IDF startup and the default event loop. Initialize only the platform services required for local lamp operation and diagnostics. A network failure must not prevent the lamp from operating.
+
+The product lifecycle should distinguish outcomes, not mirror the old firmware's state machine:
+1. Platform initialization and configuration load.
+2. Lamp output initialization (when the electrical driver is selected).
+3. Network startup decision: normal station attempt or customer setup.
+4. Local control service available when station networking is usable.
+5. OTA candidate health validation, if the bootloader reports a pending image.
+6. Normal unattended operation with bounded recovery.
+
+A failed Wi-Fi association is a connectivity condition, not a reason to reboot the whole device. Watchdogs should detect genuinely stalled execution, not ordinary router outages.
+
+## 3. Connectivity and customer provisioning
+
+### Normal operation
+
+Use native `esp_wifi`, `esp_netif` and event-loop behavior. Wait for the station IP event before declaring IP connectivity or starting services that require an address. Treat disconnect and got-IP events as lifecycle boundaries: close or recreate affected network sessions as appropriate, then reconnect with bounded backoff. Do not run an independent TCP/IP stack or custom socket lifecycle.
+
+Use station mode during ordinary operation. Do not keep a setup AP, captive DNS service or provisioning endpoint alive after successful onboarding unless a documented recovery action requires it. This is both an attack-surface and power decision; actual current must be measured before choosing any Wi-Fi sleep policy.
+
+### Provisioning
+
+First evaluate ESP-IDF's unified Wi-Fi provisioning manager using SoftAP transport and its supported security scheme. The browser-only, credentials-focused UX is a hard product requirement: use the manager if its protocol and security model can support that UX cleanly; otherwise use native SoftAP plus ESP-IDF HTTP/DNS services rather than forcing a phone-app workflow.
+
+Provisioning must:
+- identify the device with a unique, non-secret label;
+- use per-device or otherwise securely authorized setup access, not the shared prototype PSK;
+- accept only the customer configuration needed for network access;
+- validate credentials and attempt association plus DHCP before replacing the active saved credentials;
+- retain the last working credentials when a replacement attempt fails;
+- terminate setup services after successful onboarding;
+- provide a deliberate, documented recovery/factory-reset entry point.
+
+Keep candidate credentials separate from active credentials until the new station connection has obtained an IP address. Do not log passwords or return them in status responses. Use RAM-only Wi-Fi driver credential storage if the application is responsible for the authoritative, transactional NVS copy; verify this against the selected ESP-IDF provisioning flow before implementation.
+
+BLE provisioning is not the default: Espressif documents a materially larger runtime memory cost for BLE provisioning. Reconsider only if a dedicated mobile-app experience becomes a product requirement.
+
+## 4. Local control and discovery
+
+Use ESP-IDF's `esp_http_server` for the browser dashboard if it meets measured concurrency and memory needs. Use the ESP Local Control component as a candidate for authenticated property/API access; validate its transport, security and client integration before selecting it. Do not expose the old unauthenticated, state-changing GET endpoints.
+
+The control contract should use explicit read operations and authenticated state-changing methods. Define:
+- pairing/ownership and credential recovery;
+- authorization for read versus write operations;
+- bounded request body, header and connection limits;
+- safe behavior on slow/disconnected clients;
+- idempotent state updates and clear error responses;
+- no secrets in logs, HTML, diagnostics or status payloads.
+
+The dashboard should expose only approved customer features. The old prototype displayed power, brightness, three scenes, device/network status and OTA progress. These are candidate product features, not automatically approved behavior; brightness semantics, scene behavior and the final lamp controls need product confirmation before implementation.
+
+Use Espressif's maintained `espressif/mdns` component for `moonlamp-<device-id>.local` discovery. mDNS is best-effort because multicast support varies across client devices and routers. A fallback must be selected and tested before customer release. Candidates include a companion onboarding view that reports the current IP, router DHCP-client naming, or a local discovery mechanism; do not claim any one is universally reliable.
+
+## 5. Persistence
+
+Use ESP-IDF NVS rather than a custom flash journal. Define a small versioned schema and separate namespaces/keys for:
+- active Wi-Fi credentials;
+- pending replacement credentials, if needed during onboarding;
+- customer lamp preferences;
+- pairing/ownership metadata;
+- update bookkeeping only where ESP-IDF boot metadata does not already provide the required truth.
+
+Use NVS transactions/commit semantics and power-cut tests. Schema migration must be explicit and preserve valid user settings. Corrupt or unknown-version data must lead to safe defaults and a recoverable setup path, not a boot loop.
+
+Credential-at-rest protection is a production requirement. ESP-IDF NVS encryption depends on a key-protection strategy and, for the standard flash-encryption-backed scheme, Flash Encryption. Design this with Secure Boot and the manufacturing flow together; do not invent a software-only obfuscation layer or burn eFuses during development.
+
+## 6. OTA and firmware trust
+
+Prefer ESP-IDF's native OTA partition APIs and `esp_https_ota`, with normal TLS server validation enabled. Never repeat the old choice to disable certificate/hostname validation.
+
+Use two OTA application slots and the OTA data partition for recoverable updates. Enable bootloader application rollback. Confirm a pending candidate only after defined application health checks, including essential local product startup and the ability to run the device without relying on cloud services.
+
+Separate three checks:
+1. **Transport identity:** HTTPS validates the server certificate/hostname.
+2. **Firmware authenticity:** production Secure Boot v2 validates signed application images against the device's trusted boot key.
+3. **Product compatibility:** a signed release manifest or equivalent authenticated metadata binds the image to product, board profile, supported chip/revision range, flash/layout requirements and release channel.
+
+The ESP image header already carries some chip/revision and security-version information; use native checks where they are sufficient. Add custom compatibility metadata only for product constraints not represented by the ESP image format. Do not carry over the old Ed25519 envelope by default: align signing and release tooling with the selected Secure Boot v2 strategy and supported classic-ESP32 cryptography.
+
+Anti-rollback is separate from ordinary rollback. Hardware eFuse anti-rollback is irreversible and must remain disabled until the security-version policy, rollback implications, recovery path and manufacturing process are approved. Development images must not be production-eligible.
+
+## 7. Board identity and partition strategy
+
+The classic ESP32 4 MiB board is the first validation profile, not the permanent product definition. The profile must state expected chip family/variant and revision range, flash size, board revision evidence, crystal and relevant electrical capabilities. Runtime identity checks must fail closed for an unsupported target.
+
+Do not copy the Rust partition CSV. First build a minimal native application and measure bootloader, partition table, application, NVS and security-key storage needs. Then compare:
+- two OTA slots with rollback and no factory app;
+- a factory/recovery app plus OTA slots, if the measured image fits;
+- serial/ROM recovery as a manufacturing/service fallback.
+
+A/B OTA recovery is mandatory unless an explicitly reviewed product decision replaces it. If 4 MiB cannot hold two adequately sized native app slots plus required data/security partitions with growth margin, report the trade-off and consider a larger-flash module rather than silently shrinking safety margins.
+
+## 8. Lamp output boundary
+
+The logical lamp model must not know about GPIO numbers, LEDC channels, PWM frequency, RMT or a driver IC. The warm-white strip and electrical interface are not finalized. Keep output disabled or represented as a test/simulation backend until the actual driver is selected and electrically reviewed. Do not invent board pin assignments.
+
+## 9. Phase-A build and measurement plan
+
+Before networking or OTA implementation:
+- pin an exact ESP-IDF release/toolchain and component dependencies;
+- create the smallest native project for the classic ESP32 target;
+- compile and report app/bootloader/partition sizes;
+- report reset reason, chip/revision, detected flash size and app descriptor;
+- measure free/minimum heap and task stack high-water marks at defined checkpoints;
+- validate partition CSV geometry and image fit in CI;
+- confirm reproducible clean builds in CI.
+
+Then implement one subsystem at a time against its own design note and acceptance tests. CI should be path-filtered so documentation-only changes do not run firmware builds. No build artifact should be automatically flashed, deployed or published as a production/OTA release.
+
+## 10. Decisions still open
+
+These require product/security decisions, not speculative code:
+- exact browser provisioning UX and per-device setup authorization;
+- local-control pairing and ownership-transfer/reset experience;
+- dashboard feature set and precise brightness/scene semantics;
+- fallback device discovery when mDNS is unavailable;
+- final LED strip, driver and electrical design;
+- production module/flash size and board-revision identity source;
+- Secure Boot/Flash Encryption/NVS encryption manufacturing and recovery plan;
+- whether a factory app is worth its flash cost;
+- numerical boot, reconnect, heap, stack, current, thermal, OTA and soak-test acceptance limits.

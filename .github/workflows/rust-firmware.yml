@@ -9,7 +9,6 @@ on:
       - "relay/**"
       - ".gitignore"
       - "POLICIES.md"
-      - "docs/**"
   pull_request:
     branches: [dev]
     paths:
@@ -19,9 +18,6 @@ on:
       - "ota/**"
       - "relay/**"
       - "go.mod"
-      - ".gitignore"
-      - "POLICIES.md"
-      - "docs/**"
   workflow_dispatch:
     inputs:
       publish_ota:

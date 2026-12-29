@@ -1,30 +1,20 @@
 # CI and build validation
 
-## Workflow scope
+## Workflow separation
 
-The Rust firmware workflow runs for pushes to `experimental` and pull requests targeting `dev`. Its jobs include:
+CI must be scoped to the implementation it validates.
 
-- portable Rust domain, manifest and release-tool tests;
-- classic ESP32 release build and eFuse fail-closed checks;
-- rollback-enabled ESP-IDF bootloader build;
-- ESP32 emulator tests for flash adapters, settings persistence, OTA rollback, candidate confirmation and version-floor handling;
-- Nanofish TLS/HTTP host integration tests;
-- ESP32-S3 compile/emulator portability checks.
-
-The legacy Worker tests may still run as regression coverage for `relay/`; they do not mean the Worker is in the current device OTA path.
+- The legacy Rust workflow is regression coverage for the retained `firmware/rust/` prototype and associated Rust release/relay tooling. It must not run for documentation-only changes.
+- The native ESP-IDF workflow will validate `firmware/esp-idf/`, its component/build configuration, partition definitions, and the workflow/tooling that builds it.
+- Documentation, product requirements and architecture-note changes should use lightweight Markdown/link checks only, not compile or package firmware.
+- Workflow dispatch is reserved for explicitly requested validation or release operations. A normal push must never publish OTA firmware or production artifacts.
 
 ## What CI does not prove
 
-Host tests isolate HTTP/TLS behavior from the radio. Emulator tests validate software integration and simulated flash behavior. Neither qualifies physical Wi-Fi, RF performance, GitHub transfer behavior on the ESP32, flash electrical characteristics, power/thermal behavior or manufacturing identity.
-
-The ESP32 emulator currently stalls in `WifiController::new()` before station association and DHCP. It is not an end-to-end Wi-Fi test.
+Host tests and emulators do not qualify physical Wi-Fi behavior, RF performance, real router interoperability, flash electrical characteristics, brownouts, power/thermal behavior or manufacturing identity. CI success is necessary but is not physical qualification.
 
 ## Reproducibility and artifacts
 
-`firmware/rust/Cargo.lock` is committed and builds use locked dependencies. Dependency updates are deliberate.
+Pin the ESP-IDF release, toolchain and external component versions. Validate partition alignment, overlap, flash bounds and image capacity from the actual build outputs. Keep ordinary CI artifacts separate from signed OTA release assets.
 
-A successful push to `experimental` publishes a development USB-flashing package to `rust-esp32-artifacts`. This is a validated build artifact, not a signed OTA release and not a production release.
-
-Signed development OTA publication is a separate manual workflow dispatch on `experimental`, requiring explicit inputs and the development signing secret. Ordinary pushes and pull requests do not publish OTA assets.
-
-CI does not flash physical hardware, deploy the legacy Worker, program physical eFuses or promote a production release.
+No CI workflow may flash physical hardware, deploy a service, program physical eFuses or promote a production release.

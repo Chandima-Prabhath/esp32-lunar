@@ -1,6 +1,6 @@
 # Moon Lamp product requirements and native ESP-IDF rebuild
 
-**Active branch:** `experimental`  
+**Active branch:** `esp-idf/rebuild`  
 **Target platform:** native Espressif ESP-IDF, C/C++  
 **Initial validation hardware:** classic ESP32, 4 MiB flash  
 **Framework baseline:** ESP-IDF v6.1.1, pinned for reproducibility  
