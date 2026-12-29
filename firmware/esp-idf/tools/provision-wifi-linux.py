@@ -114,7 +114,7 @@ def main() -> int:
             "--port", port, "--baud", "115200", "flash-id",
         ], capture=True)
         print(flash_info.stdout)
-        if not re.search(r"Detected flash size:\\s*4MB", flash_info.stdout, re.IGNORECASE):
+        if not re.search(r"Detected flash size:\s*4MB", flash_info.stdout, re.IGNORECASE):
             raise RuntimeError("Refusing to write: connected board did not report exactly 4 MiB flash.")
 
         print("Writing only nvs_product...")
