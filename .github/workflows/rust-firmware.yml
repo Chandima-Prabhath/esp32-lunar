@@ -230,7 +230,8 @@ jobs:
           grep -Fq 'pub struct OtaTransportWorkspace' src/platform/ota_transport.rs
           grep -Fq 'try_reserve_exact(OTA_WORKSPACE_SIZE)' src/platform/ota_transport.rs
           grep -Fq 'WIFI_DYNAMIC_RX_BUFFER_COUNT: u16 = 8;' src/platform/network.rs
-          grep -Fq 'heap_allocator!(size: 64 * 1024)' src/main.rs
+          grep -Fq 'heap_allocator!(size: 48 * 1024)' src/main.rs
+          grep -Fq 'ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "32768"' .cargo/config.toml
           grep -Fq 'const REDIRECT_BUFFER_SIZE: usize = 8192;' src/platform/ota_transport.rs
           grep -Fq 'const RESPONSE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
           grep -Fq 'const TLS_WRITE_BUFFER_SIZE: usize = 2048;' src/platform/ota_transport.rs
