@@ -144,6 +144,18 @@ static void reconnect_task(void *argument)
         }
 
         if (decision.action == MOONLAMP_RECONNECT_ACTION_RESTART_TIMEOUT) {
+            /*
+             * Close the window between the policy snapshot above and the
+             * driver call: GOT_IP may have been dispatched in that interval.
+             * This narrows, but cannot make atomic, the race with Wi-Fi events.
+             */
+            if (get_connectivity_state() == MOONLAMP_CONNECTIVITY_ONLINE ||
+                station_has_ipv4()) {
+                set_connectivity_state(MOONLAMP_CONNECTIVITY_ONLINE);
+                retry_delay_ms = MOONLAMP_RECONNECT_INITIAL_DELAY_MS;
+                continue;
+            }
+
             ESP_LOGW(TAG,
                      "No IPv4 address within %" PRIu32
                      " ms; restarting station attempt",
