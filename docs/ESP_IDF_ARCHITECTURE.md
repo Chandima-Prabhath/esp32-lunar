@@ -93,7 +93,7 @@ Use ESP-IDF NVS rather than a custom flash journal. Define a small versioned sch
 
 Use NVS transactions/commit semantics and power-cut tests. Schema migration must be explicit and preserve valid user settings. Corrupt or unknown-version data must lead to safe defaults and a recoverable setup path, not a boot loop.
 
-Credential-at-rest protection is a production requirement. ESP-IDF NVS encryption depends on a key-protection strategy and, for the standard flash-encryption-backed scheme, Flash Encryption. Design this with Secure Boot and the manufacturing flow together; do not invent a software-only obfuscation layer or burn eFuses during development.
+Credential-at-rest protection is a production requirement. For classic ESP32 on ESP-IDF v6.1.1, the documented NVS key-protection scheme stores XTS keys in a dedicated `nvs_keys` partition protected by Flash Encryption; Flash Encryption is therefore a prerequisite for this scheme. Design NVS encryption, Flash Encryption, Secure Boot v2 and manufacturing key provisioning together. Do not invent a software-only obfuscation layer or burn eFuses during development. The proposed 4 MiB split and reserved key partition are documented in [4 MiB flash layout and NVS partition proposal](FLASH_LAYOUT_DESIGN.md).
 
 The persistence proposal defines versioned records, credential replacement semantics, schema migration, corruption recovery, partition separation and key protection: [Persistent configuration and NVS design](PERSISTENCE_DESIGN.md). The current 24 KiB NVS partition remains provisional until system/product data separation and encryption overhead are measured.
 

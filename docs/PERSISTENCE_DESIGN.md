@@ -74,7 +74,7 @@ Avoid a multi-key pseudo-transaction where SSID, password and active-generation 
 
 ## 6. Secret protection and lifecycle
 
-Plain NVS is not a security boundary against someone with physical access to the flash chip. NVS encryption uses AES-XTS and must be integrated with a key-protection strategy. The standard production direction is to design NVS encryption, Flash Encryption and Secure Boot together.
+Plain NVS is not a security boundary against someone with physical access to the flash chip. On classic ESP32 with ESP-IDF v6.1.1, the documented NVS encryption scheme encrypts entries with XTS-AES and stores the encryption/tweak keys in a dedicated 4 KiB `nvs_keys` partition marked `encrypted`. Flash Encryption protects that key partition, so Flash Encryption is a prerequisite for this documented scheme. The same key configuration can initialize a custom encrypted product NVS partition using `nvs_flash_secure_init_partition()`. Treat NVS encryption, Flash Encryption, Secure Boot v2, signing, per-device provisioning and recovery as one production security design. See [4 MiB flash layout and NVS partition proposal](FLASH_LAYOUT_DESIGN.md).
 
 Open security/manufacturing work:
 - choose the NVS encryption scheme supported by the selected ESP32 target and ESP-IDF v6.1.1;
