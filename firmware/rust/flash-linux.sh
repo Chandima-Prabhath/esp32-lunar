@@ -36,9 +36,9 @@ fi
 cd "$SCRIPT_DIR"
 set +e
 if [[ $# -eq 1 ]]; then
-  "$FLASHER" --skip-update-check flash --chip esp32 --port "$1" --monitor "$IMAGE"
+  "$FLASHER" --skip-update-check flash --chip esp32 --port "$1" --baud 921600 --monitor "$IMAGE"
 else
-  "$FLASHER" --skip-update-check flash --chip esp32 --monitor "$IMAGE"
+  "$FLASHER" --skip-update-check flash --chip esp32 --baud 921600 --monitor "$IMAGE"
 fi
 status=$?
 set -e

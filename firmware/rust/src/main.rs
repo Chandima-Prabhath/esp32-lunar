@@ -86,15 +86,18 @@ async fn ota_button_task(
                     continue;
                 }
             }
-            let channel = if web_requested {
-                UpdateChannel::Stable
-            } else {
-                UpdateChannel::Development
+            // The selected board profile is the single source of truth for
+            // OTA channel policy. USB flashing and both OTA triggers therefore
+            // install firmware from the same explicitly configured channel.
+            let channel = match platform::board::RELEASE_CHANNEL {
+                "stable" => UpdateChannel::Stable,
+                "development" => UpdateChannel::Development,
+                other => panic!("Unsupported OTA release channel in board profile: {other}"),
             };
             crate::log_info_auto!(
                 "main",
                 "OTA requested through {} channel; fetching signed release from GitHub...",
-                if web_requested { "stable" } else { "development" }
+                platform::board::RELEASE_CHANNEL
             );
             platform::device_status::begin_update();
             let ota_future = platform::ota::check_and_install(stack, flash, table_buffer, channel);

@@ -185,8 +185,11 @@ pub async fn server(stack: Stack<'static>, store: &'static mut FlashConfigStore<
     // One TCP socket, fixed 512-byte RX/TX buffers, one bounded request and
     // one bounded response. The listener milestone is marked only after the
     // accept future has actually been polled into its listening state.
+    // Keep request memory small, but provide a multi-MSS transmit window.
+    // The embedded dashboard is a multi-kilobyte document; a 512-byte TCP
+    // window needlessly throttles its transfer over the local Wi-Fi link.
     let mut rx = [0u8; 512];
-    let mut tx = [0u8; 512];
+    let mut tx = [0u8; 4096];
     let mut request = [0u8; 256];
     let mut socket = TcpSocket::new(stack, &mut rx, &mut tx);
     socket.set_timeout(Some(Duration::from_secs(8)));
