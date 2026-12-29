@@ -1,8 +1,8 @@
 # Native ESP-IDF architecture proposal
 
-**Status:** proposed architecture for review; no firmware implementation yet  
+**Status:** requirements-led architecture proposal; Phase-A diagnostic firmware builds in CI  
 **Active branch:** `esp-idf/rebuild`  
-**Framework baseline:** ESP-IDF v6.1.1, subject to a reproducible toolchain pin in Phase A  
+**Framework baseline:** ESP-IDF v6.1.1, pinned in the CI container  
 **Initial target:** classic ESP32 prototype, 4 MiB flash
 
 ## 1. Design rules
@@ -45,7 +45,9 @@ Use station mode during ordinary operation. Do not keep a setup AP, captive DNS 
 
 ### Provisioning
 
-First evaluate ESP-IDF's unified Wi-Fi provisioning manager using SoftAP transport and its supported security scheme. The browser-only, credentials-focused UX is a hard product requirement: use the manager if its protocol and security model can support that UX cleanly; otherwise use native SoftAP plus ESP-IDF HTTP/DNS services rather than forcing a phone-app workflow.
+Use ESP-IDF's native SoftAP, `esp_http_server`, and captive-portal facilities for the initial browser-only, credentials-focused UX. ESP-IDF v6.1.1 includes a captive-portal example that combines the native HTTP server with DNS redirection and also demonstrates DHCP Option 114 (the standardized captive-portal API URI). This is a closer fit than the unified provisioning manager's protocomm/mobile-app-oriented workflow. Keep the page and API small and local; do not build a general-purpose web framework. Revisit the unified provisioning manager only if a native companion-app flow becomes a real product requirement.
+
+The captive portal is an onboarding transport, not a credential-security design by itself. Before implementation, choose per-device SoftAP authentication and onboarding authorization; never reuse the old shared prototype password. Limit concurrent clients, validate the candidate credentials by joining the customer network and obtaining DHCP, and do not expose setup endpoints during normal operation.
 
 Provisioning must:
 - identify the device with a unique, non-secret label;
@@ -142,7 +144,7 @@ Then implement one subsystem at a time against its own design note and acceptanc
 
 The first successful native ESP-IDF v6.1.1 CI build produced:
 
-- Application binary: `0x22EC0` bytes (142,? bytes; verify the exact ELF total from the CI size report rather than inferring it from the padded binary).
+- Application binary: `0x22EC0` bytes (143,040 bytes); the ELF size report totals 142,923 bytes.
 - Bootloader binary: `0x6530` bytes with the default `0x8000` partition-table offset; only `0xAD0` bytes remained before the partition table.
 - Initial CI configuration: ESP-IDF default 2 MiB flash setting and a single 1 MiB factory application partition. This was a compile baseline only, not representative of the prototype or OTA design.
 
@@ -166,7 +168,8 @@ These require product/security decisions, not speculative code:
 The design above is based on the ESP-IDF v6.1.1 documentation. Verify API details against the pinned release during implementation.
 
 - [Wi-Fi driver overview and event lifecycle](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/wifi-driver/overview.html)
-- [Unified provisioning](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/provisioning/provisioning.html)
+- [Captive portal example (HTTP server, DNS redirect and DHCP Option 114)](https://github.com/espressif/esp-idf/tree/v6.1.1/examples/protocols/http_server/captive_portal)
+- [Unified provisioning](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32/api-reference/provisioning/provisioning.html)
 - [HTTP server](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/esp_http_server.html)
 - [ESP Local Control](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/esp_local_ctrl.html)
 - [mDNS component](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/mdns.html)
