@@ -2,7 +2,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).with_name("provision-wifi-linux.py")
+SCRIPT = Path(__file__).parent.parent / "provision-wifi-linux.py"
 SPEC = importlib.util.spec_from_file_location("provision_wifi", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
