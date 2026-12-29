@@ -27,8 +27,9 @@ jobs:
     container:
       image: espressif/idf:v6.1.1
     defaults:
-      working-directory: firmware/esp-idf
-      shell: bash
+      run:
+        working-directory: firmware/esp-idf
+        shell: bash
     steps:
       - name: Check out source
         uses: actions/checkout@v4
