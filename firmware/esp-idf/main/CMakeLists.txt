@@ -8,5 +8,6 @@ idf_component_register(
         esp_system
         heap
         log
+        product_config
         spi_flash
 )
