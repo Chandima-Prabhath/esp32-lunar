@@ -62,6 +62,8 @@ Keep candidate credentials separate from active credentials until the new statio
 
 BLE provisioning is not the default: Espressif documents a materially larger runtime memory cost for BLE provisioning. Reconsider only if a dedicated mobile-app experience becomes a product requirement.
 
+A dedicated design note records the proposed lifecycle, browser flow, transactional credential replacement, security boundaries, fault matrix and measurable acceptance targets: [Connectivity and browser provisioning design](CONNECTIVITY_PROVISIONING_DESIGN.md). Do not implement Wi-Fi until the open product/security decisions in that note are resolved.
+
 ## 4. Local control and discovery
 
 Use ESP-IDF's `esp_http_server` for the browser dashboard if it meets measured concurrency and memory needs. Use the ESP Local Control component as a candidate for authenticated property/API access; validate its transport, security and client integration before selecting it. Do not expose the old unauthenticated, state-changing GET endpoints.
@@ -168,6 +170,8 @@ This remains a development baseline, not production qualification. Secure Boot, 
 ## 11. Decisions still open
 
 These require product/security decisions, not speculative code:
+- recovery input and per-device setup-secret manufacturing/protection;
+- setup transport threat model and open-network policy;
 - exact browser provisioning UX and per-device setup authorization;
 - local-control pairing and ownership-transfer/reset experience;
 - dashboard feature set and precise brightness/scene semantics;

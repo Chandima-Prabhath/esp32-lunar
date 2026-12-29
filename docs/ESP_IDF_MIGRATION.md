@@ -93,6 +93,8 @@ These values must be proposed and justified during design, then made measurable 
 
 Do not invent arbitrary numbers just to make CI green. Record the chosen limits and their rationale.
 
+The current subsystem design notes are maintained alongside this requirements document. Connectivity and browser provisioning are specified in [CONNECTIVITY_PROVISIONING_DESIGN.md](CONNECTIVITY_PROVISIONING_DESIGN.md); implementation remains blocked on the explicit product/security decisions listed there.
+
 ## 4. Native ESP-IDF design process
 
 For each subsystem, write a short design note before implementation:
@@ -183,7 +185,7 @@ When old behavior conflicts with a better product design, prefer the product req
 
 ## 8. Engineering and release safety
 
-- Work only on `experimental`; never change `main` or `dev` without explicit approval.
+- Work only on `esp-idf/rebuild`; never change `main`, `dev` or `experimental` without explicit approval.
 - Batch related changes into coherent commits; after each push, monitor CI to completion and address failures before the next push.
 - No physical flashing, OTA deployment, production release, signing-key change or eFuse operation without explicit authorization.
 - CI green is not physical qualification.
