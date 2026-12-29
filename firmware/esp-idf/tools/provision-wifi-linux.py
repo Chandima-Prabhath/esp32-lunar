@@ -92,7 +92,7 @@ def main() -> int:
         image_path = temp / "nvs_product.bin"
         record_path.write_bytes(record)
         with csv_path.open("w", encoding="utf-8", newline="") as csv_file:
-            writer = csv.writer(csv_file, lineterminator="\\n")
+            writer = csv.writer(csv_file, lineterminator="\n")
             writer.writerow(("key", "type", "encoding", "value"))
             writer.writerow(("product", "namespace", "", ""))
             writer.writerow(("wifi_v1", "file", "binary", str(record_path)))
@@ -108,7 +108,7 @@ def main() -> int:
             "--port", port, "--baud", "115200", "flash-id",
         ], capture=True)
         print(flash_info.stdout)
-        if not re.search(r"Detected flash size:\\s*4MB", flash_info.stdout, re.IGNORECASE):
+        if not re.search(r"Detected flash size:\s*4MB", flash_info.stdout, re.IGNORECASE):
             raise RuntimeError("Refusing to write: connected board did not report exactly 4 MiB flash.")
 
         print("Writing only nvs_product...")
