@@ -20,6 +20,7 @@
 
 #define CONNECTIVITY_EVENT_DISCONNECTED (1UL << 0)
 #define CONNECTIVITY_EVENT_GOT_IP       (1UL << 1)
+#define CONNECTIVITY_EVENT_IP_LOST      (1UL << 2)
 
 static const char *TAG = "moon_connect";
 static TaskHandle_t s_reconnect_task;
@@ -89,6 +90,12 @@ static void on_ip_event(
         if (s_reconnect_task != NULL) {
             xTaskNotify(s_reconnect_task, CONNECTIVITY_EVENT_GOT_IP, eSetBits);
         }
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_LOST_IP) {
+        set_connectivity_state(MOONLAMP_CONNECTIVITY_RECONNECTING);
+        ESP_LOGW(TAG, "Station lost its IPv4 address");
+        if (s_reconnect_task != NULL) {
+            xTaskNotify(s_reconnect_task, CONNECTIVITY_EVENT_IP_LOST, eSetBits);
+        }
     }
 }
 
@@ -149,7 +156,33 @@ static void reconnect_task(void *argument)
             continue;
         }
 
-        if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U) {
+        if ((events & CONNECTIVITY_EVENT_IP_LOST) != 0U) {
+            /*
+             * LOST_IP is a delayed notification, not a reconnect command.
+             * Confirm that the netif still has no address, then let this task
+             * own the disconnect/reconnect sequence. A concurrent GOT_IP can
+             * make the notification stale, so prefer the live netif snapshot.
+             */
+            esp_netif_ip_info_t ip_info = {0};
+            if (s_sta_netif != NULL &&
+                esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
+                ip_info.ip.addr != 0U) {
+                set_connectivity_state(MOONLAMP_CONNECTIVITY_ONLINE);
+                retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
+                continue;
+            }
+
+            set_connectivity_state(MOONLAMP_CONNECTIVITY_RECONNECTING);
+            const esp_err_t disconnect_result = esp_wifi_disconnect();
+            if (disconnect_result != ESP_OK) {
+                ESP_LOGW(TAG, "Lost-IP disconnect request: %s",
+                         esp_err_to_name(disconnect_result));
+            }
+            events |= CONNECTIVITY_EVENT_DISCONNECTED;
+        }
+
+        if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U &&
+            (events & CONNECTIVITY_EVENT_IP_LOST) == 0U) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
         }
         if ((events & CONNECTIVITY_EVENT_DISCONNECTED) == 0U) {
