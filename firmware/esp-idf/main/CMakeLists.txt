@@ -4,6 +4,7 @@ idf_component_register(
     PRIV_REQUIRES
         app_update
         esp_app_format
+        esp_hw_support
         esp_system
         heap
         log

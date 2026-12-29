@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "esp_app_desc.h"
+#include "esp_chip_info.h"
 #include "esp_err.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
