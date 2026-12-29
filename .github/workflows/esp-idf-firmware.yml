@@ -38,6 +38,8 @@ jobs:
           cc --version
       - name: Test credential and reconnect policies with sanitizers
         run: bash tools/test_host.sh
+      - name: Check one-shot flasher syntax
+        run: bash -n tools/flash-latest-linux.sh
 
   build-classic-esp32:
     name: Build native ESP-IDF application (classic ESP32)

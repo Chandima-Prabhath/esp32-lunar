@@ -162,6 +162,12 @@ python3 -m esptool \
   0x20000 esp32_lunar.bin
 
 echo
-echo "Flash completed. Opening the 115200-baud serial monitor."
-echo "Press Ctrl+] to exit the monitor."
-python3 -m serial.tools.miniterm "$PORT" 115200 --raw
+echo "Flash completed."
+if [[ -t 0 && -t 1 ]]; then
+  echo "Opening the 115200-baud serial monitor. Press Ctrl+] to exit."
+  python3 -m serial.tools.miniterm "$PORT" 115200 --raw
+else
+  echo "Skipping the interactive serial monitor because stdin/stdout is not a TTY."
+  echo "To view the board output, open a terminal and run:"
+  printf '  python3 -m serial.tools.miniterm %q 115200 --raw\n' "$PORT"
+fi
