@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "moonlamp_connectivity.h"
 #include "moonlamp_product_config_storage.h"
 
 static const char *TAG = "moon_lamp";
@@ -61,16 +62,25 @@ void app_main(void)
             moonlamp_product_config_load_wifi_credentials(
                 &credentials, &has_credentials);
 
-        if (load_result == ESP_OK) {
-            ESP_LOGI(TAG, "Product configuration ready; Wi-Fi credentials present=%s",
-                     has_credentials ? "yes" : "no");
-        } else {
+        if (load_result != ESP_OK) {
             ESP_LOGE(TAG,
                      "Product configuration read failed; stored data preserved: %s",
                      esp_err_to_name(load_result));
+        } else if (!has_credentials) {
+            ESP_LOGI(TAG,
+                     "No saved Wi-Fi credentials; station networking remains stopped");
+        } else {
+            const esp_err_t connectivity_result =
+                moonlamp_connectivity_start(&credentials);
+            if (connectivity_result != ESP_OK) {
+                ESP_LOGE(TAG, "Station startup failed: %s",
+                         esp_err_to_name(connectivity_result));
+            }
         }
+
+        /* Credential bytes are never logged and are not retained by the app. */
         clear_credentials(&credentials);
     }
 
-    ESP_LOGI(TAG, "Foundation ready; no networking or lamp output is enabled yet");
+    ESP_LOGI(TAG, "Foundation ready; lamp output remains disabled");
 }

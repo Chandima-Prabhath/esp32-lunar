@@ -18,17 +18,26 @@ idf.py size
 
 ## Current scope
 
-The initial application deliberately does only platform bring-up and baseline diagnostics:
+The application currently:
 
-- reports the application and ESP-IDF versions;
-- reports chip core count, silicon revision and feature flags;
-- detects physical flash capacity;
-- reports reset reason and initial free/minimum heap.
+- reports application/framework version, chip identity, reset reason and physical flash capacity;
+- initializes the dedicated `nvs_product` partition without automatic erase;
+- loads the bounded, versioned Wi-Fi credential record and never logs credential contents;
+- starts native ESP-IDF station-only Wi-Fi when saved credentials exist;
+- distinguishes station association from successful IPv4 acquisition;
+- reconnects after station disconnect with exponential backoff capped at 30 seconds;
+- keeps Wi-Fi driver credential storage in RAM so product NVS remains the authoritative copy.
 
-It does not initialize Wi-Fi, create FreeRTOS application tasks, drive an LED, enable OTA, or configure production security. A host-tested, versioned Wi-Fi credential-record codec defines bounded serialization only; it is not connected to NVS or the Wi-Fi driver and does not provide encryption.
+It does not yet implement customer provisioning, a recovery input, local control, mDNS, OTA transport, production security or lamp output. If no valid credentials exist, networking remains stopped; no setup AP is started. The recovery input is intentionally not assigned until the production board interface is selected.
+
+## Persistence and security
+
+The `nvs_product` partition is separate from framework NVS. The credential record is a bounded binary format stored as one NVS blob. NVS initialization/corruption errors are reported without automatically erasing data.
+
+This development build uses unencrypted NVS. Credentials are plaintext in flash and are not protected against physical flash access. No Secure Boot, Flash Encryption, NVS encryption, production key provisioning or eFuse operation is enabled.
 
 ## Partition layout
 
-The initial 4 MiB prototype configuration uses ESP-IDF's two-large-OTA-slot layout (two 1700 KiB app slots), an 8 KiB `otadata` partition, and application rollback. The partition-table offset is `0x10000` to reserve more room for the bootloader's future security configuration. CI decodes and validates the generated partition table and checks app/bootloader size budgets. This is a development capacity candidate, not a production-qualified partition table; app growth, NVS encryption/key storage, Secure Boot V2 bootloader size, recovery, and manufacturing requirements still need validation.
+The 4 MiB prototype configuration uses two 1700 KiB OTA app slots, an 8 KiB `otadata` partition, 24 KiB system NVS, 32 KiB product NVS, a reserved 4 KiB `nvs_keys` partition and unallocated flash reserve. CI decodes and validates the generated partition table and checks app/bootloader size budgets.
 
-The baseline does not enable Secure Boot, Flash Encryption, production signing, eFuse changes, or deployment. No hardware flashing or OTA installation is part of this project stage.
+This is a development capacity candidate, not a production-qualified partition table. App growth, NVS encryption/key storage, Secure Boot V2 bootloader size, recovery and manufacturing requirements still need validation. The `nvs_keys` partition is reserved only; it does not provide confidentiality in this build.

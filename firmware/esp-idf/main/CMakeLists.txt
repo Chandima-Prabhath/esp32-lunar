@@ -3,6 +3,7 @@ idf_component_register(
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         app_update
+        connectivity
         esp_app_format
         esp_hw_support
         esp_system
