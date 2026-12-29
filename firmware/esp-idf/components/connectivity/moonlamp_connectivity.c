@@ -156,13 +156,15 @@ static void reconnect_task(void *argument)
             continue;
         }
 
-        if ((events & CONNECTIVITY_EVENT_IP_LOST) != 0U) {
-            /*
-             * LOST_IP is a delayed notification, not a reconnect command.
-             * Confirm that the netif still has no address, then let this task
-             * own the disconnect/reconnect sequence. A concurrent GOT_IP can
-             * make the notification stale, so prefer the live netif snapshot.
-             */
+        /*
+         * LOST_IP is a delayed indication, not a reconnect command. The
+         * callback has already moved public status out of ONLINE. Do not
+         * disconnect here: a GOT_IP event may be arriving concurrently after
+         * the lost-IP notification was queued. Return to the bounded wait;
+         * its timeout checks the live netif before restarting the station.
+         * If GOT_IP was coalesced into this notification, it wins.
+         */
+        if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U) {
             esp_netif_ip_info_t ip_info = {0};
             if (s_sta_netif != NULL &&
                 esp_netif_get_ip_info(s_sta_netif, &ip_info) == ESP_OK &&
@@ -171,18 +173,13 @@ static void reconnect_task(void *argument)
                 retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
                 continue;
             }
-
-            set_connectivity_state(MOONLAMP_CONNECTIVITY_RECONNECTING);
-            const esp_err_t disconnect_result = esp_wifi_disconnect();
-            if (disconnect_result != ESP_OK) {
-                ESP_LOGW(TAG, "Lost-IP disconnect request: %s",
-                         esp_err_to_name(disconnect_result));
-            }
-            events |= CONNECTIVITY_EVENT_DISCONNECTED;
+        }
+        if ((events & CONNECTIVITY_EVENT_IP_LOST) != 0U &&
+            (events & CONNECTIVITY_EVENT_DISCONNECTED) == 0U) {
+            continue;
         }
 
-        if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U &&
-            (events & CONNECTIVITY_EVENT_IP_LOST) == 0U) {
+        if ((events & CONNECTIVITY_EVENT_GOT_IP) != 0U) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
         }
         if ((events & CONNECTIVITY_EVENT_DISCONNECTED) == 0U) {
@@ -251,8 +248,13 @@ esp_err_t moonlamp_connectivity_start(
     if (result != ESP_OK) {
         return result;
     }
+    /*
+     * The handler processes both GOT_IP and LOST_IP. Register for the IP
+     * event base rather than only GOT_IP, otherwise lease-loss recovery is
+     * silently unreachable.
+     */
     result = esp_event_handler_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, &on_ip_event, NULL);
+        IP_EVENT, ESP_EVENT_ANY_ID, &on_ip_event, NULL);
     if (result != ESP_OK) {
         return result;
     }
