@@ -11,13 +11,16 @@ The initial implementation lives in `firmware/esp-idf/components/connectivity`.
 - Uses ESP-IDF's default event loop, default station netif and native Wi-Fi driver.
 - Sets `WIFI_STORAGE_RAM`; the application-owned `nvs_product` credential record remains the sole persistent credential copy.
 - Starts only when a valid saved credential record exists. No saved credentials means Wi-Fi remains stopped; there is no implicit setup AP.
-- `WIFI_EVENT_STA_DISCONNECTED` means the link is down, not that the product should reboot.
-- `IP_EVENT_STA_GOT_IP` is the first event logged as usable IPv4 connectivity. Association alone is not treated as online.
-- Disconnects trigger a separate small reconnect task. Retry delay starts at one second, doubles after immediate API failures and caps at 30 seconds. A successful IP event resets the delay.
+- Exposes a read-only connectivity snapshot: `STOPPED`, `CONNECTING`, `ONLINE` or `RECONNECTING`.
+- `ONLINE` means the station acquired IPv4 through DHCP; it does not claim Internet/WAN reachability.
+- `WIFI_EVENT_STA_DISCONNECTED` changes state to `RECONNECTING`; `IP_EVENT_STA_GOT_IP` changes it to `ONLINE`.
+- Disconnects trigger a separate small reconnect task. Retry delay starts at one second, doubles after each failed attempt and caps at 30 seconds. A successful IP event resets the delay.
 - Event callbacks only update small state and notify the reconnect task; they do not perform NVS writes or blocking network work.
 - No local server, mDNS, DNS redirector, captive portal or customer recovery GPIO is started.
 
 The station component copies credentials into the driver configuration and clears its temporary configuration buffer. The application clears its loaded credential structure after startup returns. The Wi-Fi driver's credential persistence remains RAM-only.
+
+The status snapshot is backed by a FreeRTOS event group, so readers in application tasks do not race a plain shared state variable. A stopped status means this component has not started station networking; the product layer separately knows whether credentials were absent or storage failed.
 
 This is a first runtime slice, not yet hardware-qualified. Validate association, DHCP, disconnect/reconnect, changed DHCP address, router/WAN independence, heap/stack, current and temperature on the actual board before adding services.
 
@@ -108,4 +111,4 @@ Hardware qualification is required for RF, DHCP, power, thermal and long-duratio
 2. Define per-device setup-secret generation, provisioning, protection and recovery.
 3. Approve setup transport threat model and open-network policy.
 4. Decide whether SSID discovery is required or manual SSID entry is sufficient.
-5. Approve numerical reconnect, heap, current, thermal and soak limits after measurement.
+5. Approve numerical reconnect, heap, current, thermal and soak-test acceptance limits after measurement.

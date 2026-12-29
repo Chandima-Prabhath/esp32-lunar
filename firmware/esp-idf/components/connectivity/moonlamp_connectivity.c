@@ -20,7 +20,10 @@
 
 #define CONNECTIVITY_EVENT_DISCONNECTED (1UL << 0)
 #define CONNECTIVITY_EVENT_GOT_IP       (1UL << 1)
-#define CONNECTIVITY_STATE_HAS_IP       (1UL << 0)
+#define CONNECTIVITY_STATE_MASK         (3UL << 0)
+#define CONNECTIVITY_STATE_CONNECTING   (1UL << 0)
+#define CONNECTIVITY_STATE_ONLINE       (2UL << 0)
+#define CONNECTIVITY_STATE_RECONNECTING (3UL << 0)
 
 static const char *TAG = "moon_connect";
 static TaskHandle_t s_reconnect_task;
@@ -36,6 +39,14 @@ static void clear_bytes(void *buffer, size_t length)
     }
 }
 
+static void set_connectivity_state(EventBits_t state)
+{
+    if (s_state_events != NULL) {
+        xEventGroupClearBits(s_state_events, CONNECTIVITY_STATE_MASK);
+        xEventGroupSetBits(s_state_events, state);
+    }
+}
+
 static void on_wifi_event(
     void *argument, esp_event_base_t event_base, int32_t event_id,
     void *event_data)
@@ -44,9 +55,7 @@ static void on_wifi_event(
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *event =
             (const wifi_event_sta_disconnected_t *)event_data;
-        if (s_state_events != NULL) {
-            xEventGroupClearBits(s_state_events, CONNECTIVITY_STATE_HAS_IP);
-        }
+        set_connectivity_state(CONNECTIVITY_STATE_RECONNECTING);
         ESP_LOGW(TAG, "Station disconnected; reason=%u",
                  event != NULL ? (unsigned)event->reason : 0U);
         if (s_reconnect_task != NULL) {
@@ -64,9 +73,7 @@ static void on_ip_event(
     if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *event =
             (const ip_event_got_ip_t *)event_data;
-        if (s_state_events != NULL) {
-            xEventGroupSetBits(s_state_events, CONNECTIVITY_STATE_HAS_IP);
-        }
+        set_connectivity_state(CONNECTIVITY_STATE_ONLINE);
         if (event != NULL) {
             ESP_LOGI(TAG, "Station acquired IPv4 address: " IPSTR,
                      IP2STR(&event->ip_info.ip));
@@ -95,12 +102,12 @@ static void reconnect_task(void *argument)
         }
 
         while ((xEventGroupGetBits(s_state_events) &
-                CONNECTIVITY_STATE_HAS_IP) == 0U) {
+                CONNECTIVITY_STATE_MASK) != CONNECTIVITY_STATE_ONLINE) {
             ESP_LOGI(TAG, "Reconnect scheduled in %" PRIu32 " ms",
                      retry_delay_ms);
             vTaskDelay(pdMS_TO_TICKS(retry_delay_ms));
             if ((xEventGroupGetBits(s_state_events) &
-                 CONNECTIVITY_STATE_HAS_IP) != 0U) {
+                 CONNECTIVITY_STATE_MASK) == CONNECTIVITY_STATE_ONLINE) {
                 break;
             }
 
@@ -115,7 +122,7 @@ static void reconnect_task(void *argument)
                      esp_err_to_name(result));
         }
         if ((xEventGroupGetBits(s_state_events) &
-             CONNECTIVITY_STATE_HAS_IP) != 0U) {
+             CONNECTIVITY_STATE_MASK) == CONNECTIVITY_STATE_ONLINE) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
         }
     }
@@ -187,6 +194,7 @@ esp_err_t moonlamp_connectivity_start(
     if (s_state_events == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    set_connectivity_state(CONNECTIVITY_STATE_CONNECTING);
 
     if (xTaskCreate(reconnect_task, "moon_reconnect",
                     RECONNECT_TASK_STACK_BYTES, NULL,
@@ -209,10 +217,41 @@ esp_err_t moonlamp_connectivity_start(
 
     result = esp_wifi_connect();
     if (result != ESP_OK) {
+        set_connectivity_state(CONNECTIVITY_STATE_RECONNECTING);
         ESP_LOGW(TAG, "Initial connect request failed: %s",
                  esp_err_to_name(result));
         xTaskNotify(s_reconnect_task, CONNECTIVITY_EVENT_DISCONNECTED, eSetBits);
     }
     ESP_LOGI(TAG, "Station-only connectivity started");
+    return ESP_OK;
+}
+
+esp_err_t moonlamp_connectivity_get_status(
+    moonlamp_connectivity_status_t *status)
+{
+    if (status == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_state_events == NULL) {
+        status->state = MOONLAMP_CONNECTIVITY_STOPPED;
+        return ESP_OK;
+    }
+
+    const EventBits_t state =
+        xEventGroupGetBits(s_state_events) & CONNECTIVITY_STATE_MASK;
+    switch (state) {
+    case CONNECTIVITY_STATE_CONNECTING:
+        status->state = MOONLAMP_CONNECTIVITY_CONNECTING;
+        break;
+    case CONNECTIVITY_STATE_ONLINE:
+        status->state = MOONLAMP_CONNECTIVITY_ONLINE;
+        break;
+    case CONNECTIVITY_STATE_RECONNECTING:
+        status->state = MOONLAMP_CONNECTIVITY_RECONNECTING;
+        break;
+    default:
+        status->state = MOONLAMP_CONNECTIVITY_STOPPED;
+        break;
+    }
     return ESP_OK;
 }

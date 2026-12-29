@@ -24,7 +24,8 @@ The application currently:
 - initializes the dedicated `nvs_product` partition without automatic erase;
 - loads the bounded, versioned Wi-Fi credential record and never logs credential contents;
 - starts native ESP-IDF station-only Wi-Fi when saved credentials exist;
-- distinguishes station association from successful IPv4 acquisition;
+- exposes a read-only connectivity state snapshot: stopped, connecting, online or reconnecting;
+- considers the station online only after IPv4 acquisition, not merely Wi-Fi association;
 - reconnects after station disconnect with exponential backoff capped at 30 seconds;
 - keeps Wi-Fi driver credential storage in RAM so product NVS remains the authoritative copy.
 
