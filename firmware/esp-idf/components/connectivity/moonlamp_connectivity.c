@@ -97,14 +97,16 @@ static void reconnect_task(void *argument)
             }
 
             const esp_err_t result = esp_wifi_connect();
-            if (result == ESP_OK) {
-                break;
-            }
-            ESP_LOGW(TAG, "Reconnect request failed: %s",
-                     esp_err_to_name(result));
             retry_delay_ms = retry_delay_ms >= RECONNECT_MAX_DELAY_MS / 2U
                                  ? RECONNECT_MAX_DELAY_MS
                                  : retry_delay_ms * 2U;
+            if (result == ESP_OK) {
+                break; /* Next driver disconnect advances the backoff. */
+            }
+            ESP_LOGW(TAG, "Reconnect request failed: %s",
+                     esp_err_to_name(result));
+            xTaskNotify(s_reconnect_task,
+                        CONNECTIVITY_EVENT_DISCONNECTED, eSetBits);
         }
         if (s_has_ip) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
