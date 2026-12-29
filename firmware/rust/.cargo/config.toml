@@ -1,8 +1,9 @@
-# OTA's nested TLS and signature-verification call paths execute on the shared
-# Embassy main-task stack. Require enough headroom at link time rather than
-# relying on the toolchain's smaller default minimum.
+# OTA's nested TLS, HTTP parsing, and signature-verification call paths execute
+# on the shared Embassy main-task stack. Physical testing showed that 16 KiB
+# minimum is insufficient; require a 32 KiB main stack at link time. Keep the
+# range/guard overflow checks enabled rather than masking a real overflow.
 [env]
-ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "16384"
+ESP_HAL_CONFIG_ENSURE_MAIN_STACK_MINIMUM = "32768"
 
 # Chip-specific target triples are selected explicitly by CI and local builds.
 # Do not set a global default target: host-side lunar-core tests must remain native.
