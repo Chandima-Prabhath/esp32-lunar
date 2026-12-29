@@ -1,7 +1,6 @@
 #include "moonlamp_connectivity.h"
 
 #include <inttypes.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -10,6 +9,7 @@
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
 #include "freertos/task.h"
 
 #define RECONNECT_TASK_STACK_BYTES 3072U
@@ -19,10 +19,11 @@
 
 #define CONNECTIVITY_EVENT_DISCONNECTED (1UL << 0)
 #define CONNECTIVITY_EVENT_GOT_IP       (1UL << 1)
+#define CONNECTIVITY_STATE_HAS_IP       (1UL << 0)
 
 static const char *TAG = "moon_connect";
 static TaskHandle_t s_reconnect_task;
-static bool s_has_ip;
+static EventGroupHandle_t s_state_events;
 static bool s_started;
 
 static void clear_bytes(void *buffer, size_t length)
@@ -42,7 +43,9 @@ static void on_wifi_event(
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *event =
             (const wifi_event_sta_disconnected_t *)event_data;
-        s_has_ip = false;
+        if (s_state_events != NULL) {
+            xEventGroupClearBits(s_state_events, CONNECTIVITY_STATE_HAS_IP);
+        }
         ESP_LOGW(TAG, "Station disconnected; reason=%u",
                  event != NULL ? (unsigned)event->reason : 0U);
         if (s_reconnect_task != NULL) {
@@ -60,7 +63,9 @@ static void on_ip_event(
     if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *event =
             (const ip_event_got_ip_t *)event_data;
-        s_has_ip = true;
+        if (s_state_events != NULL) {
+            xEventGroupSetBits(s_state_events, CONNECTIVITY_STATE_HAS_IP);
+        }
         if (event != NULL) {
             ESP_LOGI(TAG, "Station acquired IPv4 address: " IPSTR,
                      IP2STR(&event->ip_info.ip));
@@ -88,11 +93,13 @@ static void reconnect_task(void *argument)
             continue;
         }
 
-        while (!s_has_ip) {
+        while ((xEventGroupGetBits(s_state_events) &
+                CONNECTIVITY_STATE_HAS_IP) == 0U) {
             ESP_LOGI(TAG, "Reconnect scheduled in %" PRIu32 " ms",
                      retry_delay_ms);
             vTaskDelay(pdMS_TO_TICKS(retry_delay_ms));
-            if (s_has_ip) {
+            if ((xEventGroupGetBits(s_state_events) &
+                 CONNECTIVITY_STATE_HAS_IP) != 0U) {
                 break;
             }
 
@@ -108,7 +115,8 @@ static void reconnect_task(void *argument)
             xTaskNotify(s_reconnect_task,
                         CONNECTIVITY_EVENT_DISCONNECTED, eSetBits);
         }
-        if (s_has_ip) {
+        if ((xEventGroupGetBits(s_state_events) &
+             CONNECTIVITY_STATE_HAS_IP) != 0U) {
             retry_delay_ms = RECONNECT_INITIAL_DELAY_MS;
         }
     }
@@ -176,10 +184,17 @@ esp_err_t moonlamp_connectivity_start(
         return result;
     }
 
+    s_state_events = xEventGroupCreate();
+    if (s_state_events == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
     if (xTaskCreate(reconnect_task, "moon_reconnect",
                     RECONNECT_TASK_STACK_BYTES, NULL,
                     RECONNECT_TASK_PRIORITY, &s_reconnect_task) != pdPASS) {
         s_reconnect_task = NULL;
+        vEventGroupDelete(s_state_events);
+        s_state_events = NULL;
         return ESP_ERR_NO_MEM;
     }
 
@@ -187,6 +202,8 @@ esp_err_t moonlamp_connectivity_start(
     if (result != ESP_OK) {
         vTaskDelete(s_reconnect_task);
         s_reconnect_task = NULL;
+        vEventGroupDelete(s_state_events);
+        s_state_events = NULL;
         return result;
     }
     s_started = true;
