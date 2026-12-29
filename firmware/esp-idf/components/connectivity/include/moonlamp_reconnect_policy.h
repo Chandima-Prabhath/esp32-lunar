@@ -9,7 +9,8 @@
 /*
  * Return the next bounded exponential-backoff delay.
  *
- * A zero or out-of-range input is normalized safely. The function has no
+ * A zero input returns the initial delay. Values at or above half the maximum
+ * clamp to the maximum before doubling could overflow. The function has no
  * ESP-IDF or FreeRTOS dependency and is suitable for deterministic host tests.
  */
 uint32_t moonlamp_reconnect_policy_next_delay_ms(uint32_t current_delay_ms);
