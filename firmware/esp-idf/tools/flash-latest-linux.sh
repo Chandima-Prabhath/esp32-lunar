@@ -35,6 +35,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode
 
 api, branch, workflow, artifact_name = sys.argv[1:]
 
@@ -45,20 +46,29 @@ def get_json(url):
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "esp32-lunar-one-shot-flasher",
+            "Cache-Control": "no-cache",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 try:
-    runs_url = (
-        f"{api}/actions/workflows/{workflow}/runs"
-        f"?branch={branch}&status=success&per_page=10"
-    )
+    query = urlencode({"branch": branch, "status": "completed", "per_page": 100})
+    runs_url = f"{api}/actions/workflows/{workflow}/runs?{query}"
     runs = get_json(runs_url).get("workflow_runs", [])
-    for run in runs:
-        if run.get("conclusion") != "success":
-            continue
+    # GitHub's list endpoint is not guaranteed to return the newest run first.
+    # Filter completed successful runs on the exact branch and sort explicitly.
+    candidates = sorted(
+        (
+            run for run in runs
+            if run.get("head_branch") == branch
+            and run.get("status") == "completed"
+            and run.get("conclusion") == "success"
+        ),
+        key=lambda run: (run.get("run_number", 0), run.get("created_at", "")),
+        reverse=True,
+    )
+    for run in candidates:
         artifacts_url = f"{api}/actions/runs/{run['id']}/artifacts?per_page=100"
         artifacts = get_json(artifacts_url).get("artifacts", [])
         match = next(
@@ -73,6 +83,7 @@ try:
             print(run["id"])
             print(match["id"])
             print(run["head_sha"])
+            print(run["run_number"], file=sys.stderr)
             break
     else:
         raise RuntimeError("No successful build with a non-expired flash package was found.")
