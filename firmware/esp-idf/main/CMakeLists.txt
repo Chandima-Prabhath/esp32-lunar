@@ -4,6 +4,7 @@ idf_component_register(
     PRIV_REQUIRES
         app_update
         connectivity
+        dashboard
         esp_app_format
         esp_hw_support
         esp_system

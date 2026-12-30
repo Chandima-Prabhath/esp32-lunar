@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "moonlamp_connectivity.h"
+#include "moonlamp_dashboard.h"
 #include "moonlamp_product_config_storage.h"
 
 static const char *TAG = "moon_lamp";
@@ -31,7 +32,7 @@ void app_main(void)
 
     esp_chip_info(&chip);
 
-    ESP_LOGI(TAG, "Moon Lamp native ESP-IDF foundation starting");
+    ESP_LOGI(TAG, "Moon Lamp firmware starting");
     ESP_LOGI(TAG, "Application: %s %s", app->project_name, app->version);
     ESP_LOGI(TAG, "ESP-IDF: %s", app->idf_ver);
     ESP_LOGI(TAG, "Chip: cores=%d revision=%d features=0x%08" PRIx32,
@@ -78,9 +79,14 @@ void app_main(void)
             }
         }
 
-        /* Credential bytes are never logged and are not retained by the app. */
         clear_credentials(&credentials);
     }
 
-    ESP_LOGI(TAG, "Foundation ready; lamp output remains disabled");
+    const esp_err_t dashboard_result = moonlamp_dashboard_init();
+    if (dashboard_result != ESP_OK) {
+        ESP_LOGE(TAG, "Local dashboard initialization failed: %s",
+                 esp_err_to_name(dashboard_result));
+    }
+
+    ESP_LOGI(TAG, "Firmware startup complete; lamp output remains disabled");
 }
