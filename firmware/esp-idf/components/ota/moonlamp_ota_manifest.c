@@ -7,7 +7,11 @@ static uint32_t u32le(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1
 static bool valid_id(const uint8_t *p, size_t n) {
  bool ended=false, any=false;
  for(size_t i=0;i<n;i++){uint8_t c=p[i]; if(c==0){ended=true;continue;}
- if(ended || !((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-')) return false; any=true;}
+ if (ended || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+   return false;
+  }
+  any = true;
+ }
  return any;
 }
 bool moonlamp_ota_manifest_parse(const uint8_t *raw,size_t length,moonlamp_ota_manifest_t *out) {
