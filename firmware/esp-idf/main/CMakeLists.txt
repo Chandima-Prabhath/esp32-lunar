@@ -10,6 +10,7 @@ idf_component_register(
         esp_system
         heap
         log
+        ota
         product_config
         spi_flash
 )

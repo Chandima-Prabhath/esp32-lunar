@@ -20,3 +20,10 @@ COMMON_FLAGS=(-std=c11 -Wall -Wextra -Werror -pedantic
   "$ROOT/components/connectivity/tests/test_reconnect_policy.c" \
   -o "$BUILD_DIR/test_reconnect_policy"
 "$BUILD_DIR/test_reconnect_policy"
+
+"$CC" "${COMMON_FLAGS[@]}" \
+  -I"$ROOT/components/ota/include" \
+  "$ROOT/components/ota/moonlamp_ota_manifest.c" \
+  "$ROOT/components/ota/tests/test_manifest.c" \
+  -o "$BUILD_DIR/test_ota_manifest"
+"$BUILD_DIR/test_ota_manifest"
